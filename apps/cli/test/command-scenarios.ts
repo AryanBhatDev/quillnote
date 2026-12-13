@@ -1,7 +1,8 @@
 import { expect } from "vitest";
-import { note, type Scenario } from "./scenarios.js";
+import { note, type Scenario, stored } from "./scenarios.js";
 
 const ANSI = /\u001b\[/;
+const ids = (notes: { id: string }[]) => notes.map((n) => n.id);
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 const groceries = note({
@@ -164,5 +165,70 @@ export const commandScenarios: Scenario[] = [
     argv: ["find"],
     code: 2,
     stderr: '  ✗ What should quill look for?\n    Give some text, e.g. quill find milk\n',
+  },
+
+  // rm
+  {
+    name: "rm --yes deletes the note without asking",
+    notes: [groceries, ideas],
+    argv: ["rm", "k3f9a2", "--yes"],
+    code: 0,
+    stdout: "  ✓ Deleted k3f9a2  Groceries\n",
+    then: async (_, run) => expect(ids(await stored(run))).toEqual(["p7q2m1"]),
+  },
+  {
+    name: "rm -y works by id prefix",
+    notes: [groceries, ideas],
+    argv: ["rm", "p7", "-y"],
+    code: 0,
+    stdout: "  ✓ Deleted p7q2m1  Ideas\n",
+    then: async (_, run) => expect(ids(await stored(run))).toEqual(["k3f9a2"]),
+  },
+  {
+    name: "rm without --yes when it can't ask is a usage error and deletes nothing",
+    notes: [groceries],
+    argv: ["rm", "k3f9a2"],
+    code: 2,
+    stdout: "",
+    stderr: "  ✗ quill rm needs --yes when it can't ask first.\n    Run quill rm k3f9a2 --yes to delete it.\n",
+    then: async (_, run) => expect(ids(await stored(run))).toEqual(["k3f9a2"]),
+  },
+  {
+    name: "rm on a terminal asks first, naming the note and the consequence",
+    notes: [groceries],
+    argv: ["rm", "k3f"],
+    isTTY: true,
+    env: { NO_COLOR: "1" },
+    stdin: "y\n",
+    code: 0,
+    // The terminal echoes the answer and its newline; quill doesn't print them itself.
+    stdout: `  Delete "Groceries"? It can't be undone. (y/N)   ✓ Deleted k3f9a2  Groceries\n`,
+    then: async (_, run) => expect(await stored(run)).toEqual([]),
+  },
+  {
+    name: "rm on a terminal keeps the note unless the answer is yes",
+    notes: [groceries],
+    argv: ["rm", "k3f9a2"],
+    isTTY: true,
+    env: { NO_COLOR: "1" },
+    stdin: "\n",
+    code: 0,
+    stdout: `  Delete "Groceries"? It can't be undone. (y/N)   Nothing deleted.\n`,
+    then: async (_, run) => expect(ids(await stored(run))).toEqual(["k3f9a2"]),
+  },
+  {
+    name: "rm with an ambiguous prefix deletes nothing",
+    notes: [groceries, plans],
+    argv: ["rm", "k3", "--yes"],
+    code: 1,
+    stderr: /^  ✗ "k3" matches 2 notes\./,
+    then: async (_, run) => expect(await stored(run)).toHaveLength(2),
+  },
+  {
+    name: "rm with an unknown id is a two-line error",
+    notes: [groceries],
+    argv: ["rm", "zzz", "--yes"],
+    code: 1,
+    stderr: '  ✗ No note has the id "zzz".\n    Run quill list to see note ids.\n',
   },
 ];
