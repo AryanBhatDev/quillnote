@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isPermissionError } from "../config.js";
 import { QuillError } from "../errors.js";
-import { createNote, type NewNote, type Note } from "../note.js";
+import { createNote, type NewNote, type Note, type NoteChanges, updateNote } from "../note.js";
 import type { Store } from "./store.js";
 
 export const JSON_FILE = "notes.json";
@@ -65,6 +65,15 @@ export function jsonStore(dir: string, now: () => Date = () => new Date()): Stor
       const note = createNote(input, new Set(file.notes.map((n) => n.id)), now());
       await write({ version: VERSION, notes: [...file.notes, note] });
       return note;
+    },
+
+    async update(id: string, changes: NoteChanges) {
+      const file = await read();
+      const existing = file.notes.find((n) => n.id === id);
+      if (!existing) return undefined;
+      const saved = updateNote(existing, changes, now());
+      await write({ version: VERSION, notes: file.notes.map((n) => (n.id === id ? saved : n)) });
+      return saved;
     },
 
     async remove(id: string) {
