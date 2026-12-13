@@ -37,6 +37,26 @@ const note = (id: string, title: string, updatedAt: string) => ({
   updatedAt,
 });
 
+describe("quill new with more than one line", () => {
+  it("uses the first line as the title and the rest as the body", async () => {
+    const dir = await tempDir();
+
+    await quill(["new", "Shopping\n\n- milk\n- eggs"], { env: { NOTE_DIR: dir } });
+
+    const [note] = JSON.parse(await readFile(join(dir, "notes.json"), "utf8")).notes;
+    expect(note.title).toBe("Shopping");
+    expect(note.body).toBe("- milk\n- eggs");
+  });
+
+  it("joins unquoted words into one title", async () => {
+    const dir = await tempDir();
+
+    const result = await quill(["new", "Buy", "milk"], { env: { NOTE_DIR: dir } });
+
+    expect(result.stdout).toMatch(/Saved \w{6}  Buy milk\n$/);
+  });
+});
+
 describe("quill list", () => {
   it("shows a note saved with quill new", async () => {
     const dir = await tempDir();

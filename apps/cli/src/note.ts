@@ -30,9 +30,13 @@ export function newId(taken: ReadonlySet<string>): string {
   }
 }
 
-/** Turns free text into a note: a single line becomes the title with an empty body. */
+/**
+ * Turns free text into a note: a single line becomes the title with an empty
+ * body; with more lines, the first is the title and the rest is the body.
+ */
 export function noteFromText(text: string): NewNote {
-  return { title: text.trim(), body: "", tags: [] };
+  const [first = "", ...rest] = text.trim().split(/\r?\n/);
+  return { title: first.trim(), body: rest.join("\n").trim(), tags: [] };
 }
 
 export function createNote(input: NewNote, taken: ReadonlySet<string>, now: Date): Note {
