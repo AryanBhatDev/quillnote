@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isPermissionError } from "../config.js";
 import { QuillError } from "../errors.js";
 import { createNote, type NewNote, type Note } from "../note.js";
 import type { Store } from "./store.js";
@@ -36,13 +37,19 @@ export function jsonStore(dir: string, now: () => Date = () => new Date()): Stor
   }
 
   async function write(file: JsonFile): Promise<void> {
-    await mkdir(dir, { recursive: true });
     const temp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
     try {
+      await mkdir(dir, { recursive: true });
       await writeFile(temp, `${JSON.stringify(file, null, 2)}\n`, "utf8");
       await rename(temp, path);
     } catch (error) {
       await rm(temp, { force: true });
+      if (isPermissionError(error)) {
+        throw new QuillError(
+          `Can't write to ${dir}.`,
+          "Pick a folder you can write to with quill config --dir <folder>, or fix its permissions.",
+        );
+      }
       throw error;
     }
   }

@@ -15,6 +15,8 @@ export interface RunOptions {
   stdout: Writable;
   stderr: Writable;
   isTTY: boolean;
+  /** The folder quill runs in, for relative paths. The bin passes process.cwd(). */
+  cwd: string;
 }
 
 /**
@@ -51,7 +53,8 @@ export async function run(options: RunOptions): Promise<number> {
         stdout,
         stderr,
         isTTY: options.isTTY,
-        store: () => openStore(options.env),
+        cwd: options.cwd,
+        store: () => openStore(options.env, options.cwd),
       },
       args,
     );

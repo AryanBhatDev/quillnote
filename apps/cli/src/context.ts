@@ -1,4 +1,5 @@
 import type { Readable } from "node:stream";
+import { resolveConfig } from "./config.js";
 import { QuillError } from "./errors.js";
 import { jsonStore } from "./store/json.js";
 import type { Store } from "./store/store.js";
@@ -13,18 +14,42 @@ export interface Context {
   stdout: Output;
   stderr: Output;
   isTTY: boolean;
+  /** The folder quill was run in; relative paths given by the user resolve against it. */
+  cwd: string;
   /** Opens the notes store, or fails with a two-line error when there's no notes folder. */
   store(): Store;
 }
 
-/** For now the notes folder comes only from NOTE_DIR; config arrives in a later ticket. */
-export function openStore(env: Env): Store {
-  const dir = env.NOTE_DIR;
-  if (!dir) {
-    throw new QuillError(
-      "No notes folder is set.",
-      'Set NOTE_DIR to the folder for your notes, e.g. NOTE_DIR=~/Notes quill new "Buy milk"',
-    );
-  }
-  return jsonStore(dir);
+/**
+ * Opens the notes store for this run. The folder and format are resolved
+ * (NOTE_DIR → config file → setup) on the first store call, so commands that
+ * never touch notes never need a config.
+ */
+export function openStore(env: Env, cwd: string): Store {
+  return lazyStore(async () => {
+    const { dir, format } = await resolveConfig(env, cwd);
+    if (format === "sqlite") {
+      throw new QuillError(
+        "SQLite storage isn't available in this version yet.",
+        "Switch back with quill config --format json.",
+      );
+    }
+    return jsonStore(dir);
+  });
+}
+
+/** A Store whose methods wait for `open()` (run once) and then delegate to it. */
+function lazyStore(open: () => Promise<Store>): Store {
+  let store: Promise<Store> | undefined;
+  return new Proxy({} as Store, {
+    get(_, key) {
+      // Not a thenable: `await ctx.store()` must give back the store itself.
+      if (key === "then") return undefined;
+      return async (...args: unknown[]) => {
+        const target = await (store ??= open());
+        const method = target[key as keyof Store] as (...a: unknown[]) => unknown;
+        return method.apply(target, args);
+      };
+    },
+  });
 }
