@@ -6,6 +6,8 @@ import { QuillError } from "./errors.js";
 
 export const FORMATS = ["json", "sqlite"] as const;
 export type Format = (typeof FORMATS)[number];
+/** The SQLite notes file's name (the adapter arrives in a later ticket). */
+export const SQLITE_FILE = "notes.db";
 
 /** What the config file stores. */
 export interface Config {

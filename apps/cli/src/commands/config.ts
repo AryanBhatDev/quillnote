@@ -1,4 +1,8 @@
-import { configPath, expandPath, type Format, prepareFolder, readConfig, writeConfig } from "../config.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { configPath, expandPath, FORMATS, type Format, prepareFolder, readConfig, SQLITE_FILE, writeConfig } from "../config.js";
+import { QuillError, UsageError } from "../errors.js";
+import { jsonStore } from "../store/json.js";
 import type { Context } from "../context.js";
 import { displayWidth, padEnd } from "../ui/format.js";
 import type { Command } from "./command.js";
@@ -10,6 +14,7 @@ export const configCommand: Command = {
   summary: "Show or change where notes live and in what format",
   options: [
     { flags: "--dir <path>", description: "Keep notes in this folder (created if missing)" },
+    { flags: "--format json|sqlite", description: "Store notes as JSON or SQLite (before you have notes)" },
     { flags: "--json", description: "Print the settings as JSON" },
   ],
   examples: [
@@ -19,20 +24,47 @@ export const configCommand: Command = {
 
   async run(ctx, args) {
     const parsed = await parseArgs("config", args, (y) =>
-      y.option("dir", { type: "string" }).option("json", { type: "boolean" }),
+      y
+        .option("dir", { type: "string" })
+        .option("format", { type: "string" })
+        .option("json", { type: "boolean" }),
     );
     const saved = await readConfig(ctx.env);
-    if (parsed.dir !== undefined) {
-      const dir = expandPath(parsed.dir, ctx.env, ctx.cwd);
-      await prepareFolder(dir);
-      await writeConfig(ctx.env, { dir, format: saved?.format ?? "json" });
-      ctx.stdout.success(`Notes folder set to ${dir}`);
+    const format = parsed.format;
+    if (format !== undefined && !isFormat(format)) {
+      throw new UsageError(`Unknown format "${format}".`, "Use --format json or --format sqlite.");
+    }
+    if (parsed.dir === undefined && format === undefined) {
+      show(ctx, saved, Boolean(parsed.json));
       return 0;
     }
-    show(ctx, saved, Boolean(parsed.json));
+
+    const dir = parsed.dir === undefined ? saved?.dir : expandPath(parsed.dir, ctx.env, ctx.cwd);
+    if (dir === undefined) {
+      throw new QuillError("No notes folder is set up yet.", `Run quill config --dir ~/Notes --format ${format} to set both.`);
+    }
+    if (parsed.dir !== undefined) await prepareFolder(dir);
+    const current = saved?.format ?? "json";
+    if (format !== undefined && format !== current && (await hasNotes(dir, current))) {
+      throw new QuillError(`${dir} already has notes in ${current}.`, `Run quill migrate --to ${format} to convert them.`);
+    }
+
+    await writeConfig(ctx.env, { dir, format: format ?? current });
+    if (parsed.dir !== undefined) ctx.stdout.success(`Notes folder set to ${dir}`);
+    if (format !== undefined) {
+      ctx.stdout.success(format === current && saved ? `Format is already ${format}` : `Format set to ${format}`);
+    }
     return 0;
   },
 };
+
+const isFormat = (value: string): value is Format => (FORMATS as readonly string[]).includes(value);
+
+/** Whether `dir` already holds notes in `format`, so switching would hide them. */
+async function hasNotes(dir: string, format: Format): Promise<boolean> {
+  if (format === "json") return (await jsonStore(dir).list()).length > 0;
+  return existsSync(join(dir, SQLITE_FILE));
+}
 
 function show(ctx: Context, saved: { dir: string; format: Format } | undefined, json: boolean): void {
   const path = configPath(ctx.env);

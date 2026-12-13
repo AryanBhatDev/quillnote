@@ -314,3 +314,101 @@ describe("the notes folder", () => {
     );
   });
 });
+
+describe("quill config --format", () => {
+  const readConfigFile = async (home: string) =>
+    JSON.parse(await readFile(join(home, ".config", "note", "config.json"), "utf8"));
+
+  it("switches the format while the folder has no notes yet", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Notes"], { home });
+
+    const result = await quill(["config", "--format", "sqlite"], { home });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe("  ✓ Format set to sqlite\n");
+    expect(await readConfigFile(home)).toEqual({ dir: join(home, "Notes"), format: "sqlite" });
+  });
+
+  it("points at quill migrate once the folder has notes", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Notes"], { home });
+    await quill(["new", "Keep me"], { home });
+
+    const result = await quill(["config", "--format", "sqlite"], { home });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      `  ✗ ${join(home, "Notes")} already has notes in json.\n` +
+        "    Run quill migrate --to sqlite to convert them.\n",
+    );
+    expect((await readConfigFile(home)).format).toBe("json");
+  });
+
+  it("does nothing when the format is already set", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Notes"], { home });
+    await quill(["new", "Keep me"], { home });
+
+    const result = await quill(["config", "--format", "json"], { home });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe("  ✓ Format is already json\n");
+  });
+
+  it("sets folder and format together", async () => {
+    const home = await tempDir();
+
+    const result = await quill(["config", "--dir", "~/Notes", "--format", "sqlite"], { home });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(`  ✓ Notes folder set to ${join(home, "Notes")}\n  ✓ Format set to sqlite\n`);
+    expect(await readConfigFile(home)).toEqual({ dir: join(home, "Notes"), format: "sqlite" });
+  });
+
+  it("checks the new folder, not the old one, when both change", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Old"], { home });
+    await quill(["new", "Old note"], { home });
+
+    const result = await quill(["config", "--dir", "~/New", "--format", "sqlite"], { home });
+
+    expect(result.code).toBe(0);
+    expect(await readConfigFile(home)).toEqual({ dir: join(home, "New"), format: "sqlite" });
+  });
+
+  it("needs a folder first", async () => {
+    const home = await tempDir();
+
+    const result = await quill(["config", "--format", "sqlite"], { home });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      "  ✗ No notes folder is set up yet.\n" +
+        "    Run quill config --dir ~/Notes --format sqlite to set both.\n",
+    );
+  });
+
+  it("is a usage error for anything but json or sqlite", async () => {
+    const home = await tempDir();
+
+    const result = await quill(["config", "--format", "xml"], { home });
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe('  ✗ Unknown format "xml".\n    Use --format json or --format sqlite.\n');
+  });
+});
+
+describe("a sqlite format before SQLite storage exists", () => {
+  it("is a two-line error, not a crash", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Notes", "--format", "sqlite"], { home });
+
+    const result = await quill(["list"], { home });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      "  ✗ SQLite storage isn't available in this version yet.\n    Switch back with quill config --format json.\n",
+    );
+  });
+});
