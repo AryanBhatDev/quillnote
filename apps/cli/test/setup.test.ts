@@ -156,17 +156,19 @@ describe("first-run setup on a terminal", () => {
     expect(result.stdout).toContain("One");
   });
 
-  it("quill with no arguments sets up first, then shows help", async () => {
+  it("quill with no arguments sets up first, then opens the notes browser", async () => {
     const home = await tempDir();
     const t = await terminal([], { home });
     await t.waitFor("Where should quill keep your notes?");
     await t.press(KEY.enter);
     await t.waitFor("How should quill store your notes?");
     await t.press(KEY.enter);
+    await t.waitFor("No notes yet.");
+    await t.press("q");
     const result = await t.result;
 
     expect(result.code).toBe(0);
     expect((await readConfig(home)).dir).toBe(join(home, "Notes"));
-    expect(result.stdout).toContain("quill: notes in your terminal");
+    expect(result.stdout).toContain("✓ Saved to");
   });
 });
