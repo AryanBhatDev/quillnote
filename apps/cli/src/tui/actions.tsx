@@ -1,16 +1,19 @@
-import { Text, useInput } from "ink";
+import { Box, Text, useInput } from "ink";
 import { useCallback, useEffect, useState } from "react";
 import { QuillError } from "../errors.js";
 import type { Note } from "../note.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
-import { Confirm, KeyHints, StatusLine, type Status } from "../ui/kit/index.js";
+import { Confirm, ErrorBox, KeyHints, Prompt, StatusLine, TextField, type Status } from "../ui/kit/index.js";
 
 /**
  * #19: the TUI's write actions. Each one is a task that takes over the notes
  * area while it runs (the browser stops listening to keys), and reports its
  * outcome in the footer.
  */
-export type Task = { kind: "delete"; note: Note };
+export type Task =
+  /** `n`: the title is asked first; once given, the body. */
+  | { kind: "new"; title?: string }
+  | { kind: "delete"; note: Note };
 
 /** How long a ✓ stays in the footer before the key hints come back (direction.md § Terminal). */
 export const SUCCESS_HOLD = 1200;
@@ -65,5 +68,54 @@ export function DeleteQuestion({ note, onAnswer }: { note: Note; onAnswer(confir
       verb="Delete note"
       onSubmit={onAnswer}
     />
+  );
+}
+
+/** The footer's keys while a task has the screen. */
+export function taskKeys(task: Task): ReadonlyArray<readonly [string, string]> {
+  if (task.kind === "delete") return DELETE_KEYS;
+  return [
+    ["Enter", task.title === undefined ? "next" : "save"],
+    ["Esc", "cancel"],
+  ];
+}
+
+export interface NewNoteBoxProps {
+  /** Set once the title step is done. */
+  title: string | undefined;
+  onTitle(title: string): void;
+  onSave(draft: { title: string; body: string }): void;
+  onCancel(): void;
+}
+
+/**
+ * `n`: a short note written inside the TUI, like `quill new`'s form: a title
+ * (required, with an inline error when empty), then an optional one-line body.
+ * Esc or Ctrl+C cancels without saving.
+ */
+export function NewNoteBox({ title, onTitle, onSave, onCancel }: NewNoteBoxProps) {
+  const [empty, setEmpty] = useState(false);
+  useInput((input, key) => {
+    if (key.escape || (key.ctrl && input === "c")) onCancel();
+  });
+  return (
+    <Box flexDirection="column" rowGap={1}>
+      {title === undefined ? (
+        <Prompt label="Title">
+          <TextField
+            onChange={() => setEmpty(false)}
+            onSubmit={(value) => (value.trim() ? onTitle(value.trim()) : setEmpty(true))}
+          />
+        </Prompt>
+      ) : (
+        <>
+          <Text wrap="truncate">Title  {title}</Text>
+          <Prompt label="Body (optional)" detail="One line. Press e on the note later for more.">
+            <TextField key="body" onSubmit={(body) => onSave({ title, body: body.trim() })} />
+          </Prompt>
+        </>
+      )}
+      {empty ? <ErrorBox message="A note needs a title." hint="Type one, or press Esc to cancel." /> : null}
+    </Box>
   );
 }

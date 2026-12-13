@@ -82,3 +82,146 @@ describe("d in the TUI", () => {
     expect((await t.result).code).toBe(0);
   });
 });
+
+describe("n in the TUI", () => {
+  it("writes a note in a text box: title, then a one-line body; it's saved, selected and confirmed", async () => {
+    const t = await tui([groceries, standup]);
+    await t.waitFor("› Groceries");
+    await t.press("j", "n");
+
+    const form = await t.waitFor("Title");
+    expect(form).toContain("Enter next · Esc cancel");
+    await t.press("Call ", "mum", KEY.enter);
+    await t.waitFor("Body (optional)");
+    await t.press("about Sunday", KEY.enter);
+
+    const after = await t.waitFor(/✓ Saved \w{6} {2}Call mum/);
+    expect(after).toContain("› Call mum");
+    expect(after).toContain("about Sunday");
+    const saved = await t.stored();
+    expect(saved).toHaveLength(3);
+    expect(saved.find((n) => n.title === "Call mum")).toMatchObject({ body: "about Sunday", tags: [] });
+
+    await t.press("q");
+    expect(await t.result).toEqual({ code: 0, stdout: "", stderr: "" });
+  });
+
+  it("works in an empty notebook, and the empty state gives way to the new note", async () => {
+    const t = await tui([]);
+    await t.waitFor("No notes yet.");
+    await t.press("n");
+    await t.waitFor("Title");
+    await t.press("First", KEY.enter, KEY.enter);
+    const after = await t.waitFor("› First");
+    expect(after).not.toContain("No notes yet.");
+    await t.press("q");
+    await t.result;
+  });
+
+  it("an empty title is an inline error under the field, and nothing is saved", async () => {
+    const t = await tui([groceries]);
+    await t.waitFor("› Groceries");
+    await t.press("n");
+    await t.waitFor("Title");
+    await t.press("  ", KEY.enter);
+    const error = await t.waitFor("✗ A note needs a title.");
+    expect(error).toContain("Type one, or press Esc to cancel.");
+    await t.press("x");
+    expect(await t.waitFor(/Title\n.*x/)).not.toContain("A note needs a title.");
+    await t.press(KEY.escape);
+    await t.waitFor("› Groceries");
+    expect(await t.stored()).toHaveLength(1);
+    await t.press("q");
+    await t.result;
+  });
+
+  it.each([
+    ["Esc on the title", [KEY.escape]],
+    ["Esc on the body", ["Half", KEY.enter, KEY.escape]],
+    ["Ctrl+C", ["Half", KEY.ctrlC]],
+  ])("%s cancels: nothing is saved and the list is back", async (_, keys) => {
+    const t = await tui([groceries]);
+    await t.waitFor("› Groceries");
+    await t.press("n");
+    await t.waitFor("Title");
+    await t.press(...keys);
+    expect(await t.waitFor("n new · e edit")).toContain("› Groceries");
+    expect(await t.stored()).toEqual([groceries]);
+    await t.press("q");
+    expect((await t.result).code).toBe(0);
+  });
+
+  it("typing q, j or d in the box is text, not a command", async () => {
+    const t = await tui([groceries]);
+    await t.waitFor("› Groceries");
+    await t.press("n");
+    await t.waitFor("Title");
+    await t.press("q", "j", "d", "n", "e");
+    await t.waitFor("qjdne");
+    await t.press(KEY.enter, KEY.enter);
+    await t.waitFor("✓ Saved");
+    expect((await t.stored()).map((n) => n.title)).toContain("qjdne");
+    await t.press("q");
+    expect((await t.result).code).toBe(0);
+  });
+
+  it("a title over the limit fails in the footer with ✗ and two lines; the list is unchanged", async () => {
+    const t = await tui([groceries]);
+    await t.waitFor("› Groceries");
+    await t.press("n");
+    await t.waitFor("Title");
+    await t.press("x".repeat(201), KEY.enter, KEY.enter);
+    const screen = await t.waitFor("✗");
+    const lines = screen.split("\n");
+    const cross = lines.findIndex((l) => l.includes("✗"));
+    expect(lines[cross + 1]?.trim()).not.toBe("");
+    expect(screen).toContain("› Groceries");
+    expect(await t.stored()).toEqual([groceries]);
+    await t.press("j");
+    await t.waitFor("n new · e edit");
+    await t.press("q");
+    expect((await t.result).code).toBe(0);
+  });
+});
+
+describe("footer feedback", () => {
+  const many = Array.from({ length: 30 }, (_, i) =>
+    note({ id: `n${String(i).padStart(5, "0")}`, title: `Note ${i + 1}`, updatedAt: new Date(Date.UTC(2026, 0, 1) - i * 60_000).toISOString() }),
+  );
+
+  it("a two-line error fits: the screen keeps its height and the list doesn't move", async () => {
+    const t = await tui(many, { rows: 12 });
+    const before = await t.waitFor("› Note 1");
+    const rowOf = (screen: string, text: string) => screen.split("\n").findIndex((l) => l.includes(text));
+    expect(before.split("\n").length).toBeLessThanOrEqual(12);
+
+    await t.press("n");
+    await t.waitFor("Title");
+    await t.press("x".repeat(201), KEY.enter, KEY.enter);
+    const error = await t.waitFor("✗");
+
+    const lines = error.split("\n");
+    expect(lines.length).toBeLessThanOrEqual(12);
+    // The footer stays on the bottom line and grows upwards into a row the notes never use,
+    // keeping one blank line between the notes and the footer.
+    const cross = rowOf(error, "✗");
+    expect(rowOf(before, "n new")).toBe(cross + 1);
+    expect(lines[cross + 1]).toContain("Shorten the first line.");
+    expect(lines[cross - 1]).toBe("");
+    expect(lines.slice(0, cross)).toEqual(before.split("\n").slice(0, cross));
+    await t.press("q");
+    await t.result;
+  });
+
+  it("✓ gives way to the key hints after a moment", async () => {
+    const t = await tui([groceries, standup]);
+    await t.waitFor("› Groceries");
+    await t.press("d", "y");
+    await t.waitFor("✓ Deleted aaaaa1  Groceries");
+    expect(t.screen()).not.toContain("n new");
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(await t.waitFor("n new · e edit")).not.toContain("✓");
+    await t.press("q");
+    await t.result;
+  });
+});

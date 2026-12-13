@@ -3,9 +3,9 @@ import { useReducer, useState } from "react";
 import type { Env } from "../context.js";
 import type { Note } from "../note.js";
 import type { Store } from "../store/store.js";
-import { formatDate, truncate } from "../ui/format.js";
+import { formatDate, MAX_TITLE, truncate } from "../ui/format.js";
 import { Dim, Pointer } from "../ui/kit/index.js";
-import { DELETE_KEYS, DeleteQuestion, failure, Footer, type Task, useFeedback } from "./actions.js";
+import { DeleteQuestion, failure, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
 import { commandFor, FOOTER_KEYS } from "./keys.js";
 import { type Layout, LIST_PREVIEW_GAP, layoutFor } from "./layout.js";
 import { initialState, reduce, scrollTop } from "./state.js";
@@ -56,6 +56,8 @@ export function Browser({ notes, store, env, onQuit }: BrowserProps) {
           return dispatch({ type: "move", by: command.by, rows: layout.listRows });
         case "page":
           return dispatch({ type: "move", by: command.direction * layout.listRows, rows: layout.listRows });
+        case "new":
+          return setTask({ kind: "new" });
         case "delete":
           return selected && setTask({ kind: "delete", note: selected });
       }
@@ -69,14 +71,26 @@ export function Browser({ notes, store, env, onQuit }: BrowserProps) {
   return (
     <Box flexDirection="column" paddingLeft={2} paddingTop={1} rowGap={1} height={rows}>
       <Box flexGrow={1} flexDirection={layout.kind === "split" ? "row" : "column"} columnGap={LIST_PREVIEW_GAP} rowGap={1}>
-        {task?.kind === "delete" ? (
+        {task?.kind === "new" ? (
+          <NewNoteBox
+            title={task.title}
+            onTitle={(title) => setTask({ kind: "new", title })}
+            onCancel={() => setTask(undefined)}
+            onSave={(draft) =>
+              write("Saving…", async () => {
+                const note = await store.create({ ...draft, tags: [] });
+                return { done: `Saved ${note.id}  ${truncate(note.title, MAX_TITLE)}`, select: note.id };
+              })
+            }
+          />
+        ) : task?.kind === "delete" ? (
           <DeleteQuestion
             note={task.note}
             onAnswer={(yes) =>
               yes
                 ? write("Deleting…", async () => {
                     await store.remove(task.note.id);
-                    return { done: `Deleted ${task.note.id}  ${task.note.title}` };
+                    return { done: `Deleted ${task.note.id}  ${truncate(task.note.title, MAX_TITLE)}` };
                   })
                 : setTask(undefined)
             }
@@ -90,7 +104,7 @@ export function Browser({ notes, store, env, onQuit }: BrowserProps) {
           <Empty />
         )}
       </Box>
-      <Footer feedback={feedback} keys={task ? DELETE_KEYS : FOOTER_KEYS} />
+      <Footer feedback={feedback} keys={task ? taskKeys(task) : FOOTER_KEYS} />
     </Box>
   );
 }
