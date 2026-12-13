@@ -2,8 +2,16 @@ import { useInput } from "ink";
 import type { ReactElement, ReactNode } from "react";
 import { KitProvider } from "./theme.js";
 
+export interface RenderOptions {
+  /** Take over the whole terminal (the alternate screen); leaving restores what was there. */
+  fullScreen?: boolean;
+}
+
 /** Draws an interactive screen. Ink's `render` in the bin; ink-testing-library's in tests. */
-export type Renderer = (tree: ReactElement) => { unmount(): void; waitUntilExit?(): Promise<unknown> };
+export type Renderer = (
+  tree: ReactElement,
+  options?: RenderOptions,
+) => { unmount(): void; waitUntilExit?(): Promise<unknown> };
 
 /** What commands need to ask the user something. */
 export interface Ui {
@@ -29,6 +37,25 @@ export interface Answer<T> {
  * at any point rejects with `Cancelled(cancelMessage)`.
  */
 export function ask<T>(ui: Ui, cancelMessage: string, screen: (answer: Answer<T>) => ReactElement): Promise<T> {
+  return mount<T>(ui, {}, (done, cancel) => (
+    <CtrlC onCancel={() => cancel(new Cancelled(cancelMessage))}>{screen({ done })}</CtrlC>
+  ));
+}
+
+/**
+ * Shows a full-screen app (the alternate screen) until it calls `done(value)`;
+ * leaving puts the terminal back as it was. Unlike `ask`, Ctrl+C is the
+ * screen's own key: a browser treats it as quit, not as a cancelled question.
+ */
+export function fullScreen<T>(ui: Ui, screen: (answer: Answer<T>) => ReactElement): Promise<T> {
+  return mount<T>(ui, { fullScreen: true }, (done) => screen({ done }));
+}
+
+function mount<T>(
+  ui: Ui,
+  options: RenderOptions,
+  screen: (done: (value: T) => void, cancel: (error: Error) => void) => ReactElement,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let finished = false;
     let instance: ReturnType<Renderer> | undefined;
@@ -44,10 +71,12 @@ export function ask<T>(ui: Ui, cancelMessage: string, screen: (answer: Answer<T>
     };
     instance = ui.render(
       <KitProvider color={ui.color}>
-        <CtrlC onCancel={() => finish(() => reject(new Cancelled(cancelMessage)))}>
-          {screen({ done: (value) => finish(() => resolve(value)) })}
-        </CtrlC>
+        {screen(
+          (value) => finish(() => resolve(value)),
+          (error) => finish(() => reject(error)),
+        )}
       </KitProvider>,
+      options,
     );
   });
 }

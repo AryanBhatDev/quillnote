@@ -1,13 +1,14 @@
 import type { Readable, Writable } from "node:stream";
 import { render as inkRender } from "ink";
 import { commands } from "./commands/index.js";
-import { type Env, openStore } from "./context.js";
+import { listCommand } from "./commands/list.js";
+import { type Context, type Env, openStore } from "./context.js";
 import { ExitCode, QuillError, UsageError } from "./errors.js";
 import pkg from "../package.json" with { type: "json" };
 import { printCommandHelp, printHelp } from "./help.js";
 import { closest } from "./suggest.js";
-import { resolveConfig } from "./config.js";
 import { runSetup } from "./setup/setup.js";
+import { browse } from "./tui/index.js";
 import { output, useColor } from "./ui/format.js";
 import { Cancelled, type Renderer, type Ui } from "./ui/kit/index.js";
 
@@ -40,11 +41,23 @@ export async function run(options: RunOptions): Promise<number> {
   const ui: Ui = { color, render: options.render ?? inkRenderer(options) };
   const setup = interactive ? () => runSetup(ui, options.env, options.cwd, stdout) : undefined;
 
+  const ctx: Context = {
+    env: options.env,
+    stdin: options.stdin,
+    stdout,
+    stderr,
+    isTTY: options.isTTY,
+    interactive,
+    ui,
+    cwd: options.cwd,
+    store: () => openStore(options.env, options.cwd, setup),
+  };
+
   try {
     const [name, ...args] = argv;
-    if (name === undefined || isHelp(name)) {
-      // A first `quill` on a terminal sets up before anything else (the TUI replaces help here later).
-      if (name === undefined && setup) await resolveConfig(options.env, options.cwd, setup);
+    // Bare `quill`: the notes browser on a terminal (setting up first if needed), else the plain list.
+    if (name === undefined) return interactive ? await browse(ctx) : await listCommand.run(ctx, []);
+    if (isHelp(name)) {
       printHelp(stdout, commands);
       return ExitCode.ok;
     }
@@ -58,20 +71,7 @@ export async function run(options: RunOptions): Promise<number> {
       printCommandHelp(stdout, command);
       return ExitCode.ok;
     }
-    return await command.run(
-      {
-        env: options.env,
-        stdin: options.stdin,
-        stdout,
-        stderr,
-        isTTY: options.isTTY,
-        interactive,
-        ui,
-        cwd: options.cwd,
-        store: () => openStore(options.env, options.cwd, setup),
-      },
-      args,
-    );
+    return await command.run(ctx, args);
   } catch (error) {
     if (error instanceof Cancelled) {
       stderr.line(error.message);
@@ -99,8 +99,9 @@ function unknownCommand(name: string): UsageError {
 }
 
 function inkRenderer(options: RunOptions): Renderer {
-  return (tree) =>
+  return (tree, { fullScreen = false } = {}) =>
     inkRender(tree, {
+      alternateScreen: fullScreen,
       stdin: options.stdin,
       stdout: options.stdout,
       stderr: options.stderr,
