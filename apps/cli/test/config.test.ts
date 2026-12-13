@@ -168,3 +168,83 @@ describe("a config file quill can't use", () => {
     expect(result.stderr).toContain("isn't valid JSON");
   });
 });
+
+describe("quill config (show)", () => {
+  it("prints the folder, format and config path, label first", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Notes"], { home });
+
+    const result = await quill(["config"], { home });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(
+      [
+        `  Folder  ${join(home, "Notes")}`,
+        "  Format  json",
+        `  Config  ${join(home, ".config", "note", "config.json")}`,
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("says when NOTE_DIR is overriding the folder", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Notes"], { home });
+
+    const result = await quill(["config"], { home, env: { NOTE_DIR: "/tmp/project" } });
+
+    expect(result.stdout).toContain("  Folder  /tmp/project (from NOTE_DIR)\n");
+  });
+
+  it("teaches the next step when nothing is set up yet", async () => {
+    const home = await tempDir();
+
+    const result = await quill(["config"], { home });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(
+      [
+        "  Folder  not set",
+        "  Format  json",
+        `  Config  ${join(home, ".config", "note", "config.json")} (not created yet)`,
+        "",
+        "  Pick a folder with quill config --dir ~/Notes.",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("dims the labels on a terminal and stays plain with NO_COLOR", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Notes"], { home });
+
+    const colored = await quill(["config"], { home, isTTY: true });
+    const plain = await quill(["config"], { home, isTTY: true, env: { NO_COLOR: "1" } });
+
+    expect(colored.stdout).toMatch(/\u001b\[2mFolder/);
+    expect(plain.stdout).not.toMatch(/\u001b\[/);
+  });
+
+  it("prints JSON with --json", async () => {
+    const home = await tempDir();
+    await quill(["config", "--dir", "~/Notes"], { home });
+
+    const result = await quill(["config", "--json"], { home });
+
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      dir: join(home, "Notes"),
+      format: "json",
+      source: "config",
+      configPath: join(home, ".config", "note", "config.json"),
+    });
+  });
+
+  it("prints null for the folder in JSON when nothing is set up", async () => {
+    const home = await tempDir();
+
+    const result = await quill(["config", "--json"], { home });
+
+    expect(JSON.parse(result.stdout)).toMatchObject({ dir: null, format: "json", source: null });
+  });
+});
