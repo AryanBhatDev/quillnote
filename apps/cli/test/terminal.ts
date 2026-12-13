@@ -1,9 +1,10 @@
-import type { EventEmitter } from "node:events";
+import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { render } from "ink-testing-library";
+import { render as inkRender } from "ink";
 import type { ReactElement } from "react";
 import { run } from "../src/run.js";
+import type { RenderOptions } from "../src/ui/kit/index.js";
 import { collect, tempDir, type Result } from "./helpers.js";
 
 /** Raw key sequences a terminal sends. */
@@ -44,6 +45,13 @@ export interface Terminal {
   press(...keys: string[]): Promise<void>;
   /** Resizes the terminal, as when the user drags the window. */
   resize(columns: number, rows: number): void;
+  /** The terminal's modes right now: whether quill has it in raw mode and on the alternate screen. */
+  tty(): TtyState;
+}
+
+export interface TtyState {
+  rawMode: boolean;
+  alternateScreen: boolean;
 }
 
 /**
@@ -54,6 +62,7 @@ export interface Terminal {
 export async function terminal(args: string[], options: TerminalOptions = {}): Promise<Terminal> {
   const home = options.home ?? (await tempDir());
   const screens: ReturnType<typeof render>[] = [];
+  const tty: TtyState = { rawMode: false, alternateScreen: false };
   const size = { columns: options.columns ?? 100, rows: options.rows ?? 30 };
   const stdin = Object.assign(new PassThrough(), { isTTY: true });
   const stdout = collect();
@@ -66,8 +75,8 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
     stderr: stderr.stream,
     isTTY: true,
     cwd: options.cwd ?? home,
-    render: (tree: ReactElement) => {
-      const instance = render(tree);
+    render: (tree: ReactElement, renderOptions?: RenderOptions) => {
+      const instance = render(tree, tty, renderOptions);
       screens.push(instance);
       setSize(instance.stdout, size);
       return instance;
@@ -103,7 +112,77 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
         current.stdin.write(key);
       }
     },
+    tty: () => ({ ...tty }),
   };
+}
+
+const ALT_SCREEN_ON = "\u001b[?1049h";
+const ALT_SCREEN_OFF = "\u001b[?1049l";
+/** Cursor, erase and mode sequences Ink writes between frames. */
+const CONTROL = /\u001b\[[0-9;?<>=]*[A-Za-z]/g;
+
+/**
+ * Ink drawing into fake terminal streams, like ink-testing-library but as a
+ * real interactive TTY: stdout says it's a TTY (so full screens use the
+ * alternate screen and `suspendTerminal` really hands the terminal over), and
+ * stdin records raw mode. `tty` tracks both modes as Ink switches them.
+ */
+function render(tree: ReactElement, tty: TtyState, options: RenderOptions = {}) {
+  const stdout = new FakeStdout(tty);
+  const stdin = new FakeStdin(tty);
+  const instance = inkRender(tree, {
+    stdout: stdout as unknown as NodeJS.WriteStream,
+    stderr: new FakeStdout({ rawMode: false, alternateScreen: false }) as unknown as NodeJS.WriteStream,
+    stdin: stdin as unknown as NodeJS.ReadStream,
+    // Every frame is written whole, so the last write is the screen.
+    debug: true,
+    interactive: true,
+    exitOnCtrlC: false,
+    patchConsole: false,
+    alternateScreen: options.fullScreen ?? false,
+  });
+  return { ...instance, stdout, stdin, lastFrame: () => stdout.frame };
+}
+
+class FakeStdout extends EventEmitter {
+  readonly isTTY = true;
+  frame: string | undefined;
+  constructor(private readonly tty: TtyState) {
+    super();
+  }
+  write = (data: string) => {
+    if (data.includes(ALT_SCREEN_ON)) this.tty.alternateScreen = true;
+    if (data.includes(ALT_SCREEN_OFF)) this.tty.alternateScreen = false;
+    // Mode switches and erases aren't frames.
+    if (data === "" || data.replace(CONTROL, "") !== "") this.frame = data.replace(CONTROL, "");
+    return true;
+  };
+}
+
+class FakeStdin extends EventEmitter {
+  readonly isTTY = true;
+  private data: string | null = null;
+  constructor(private readonly tty: TtyState) {
+    super();
+  }
+  write = (data: string) => {
+    this.data = data;
+    this.emit("readable");
+    this.emit("data", data);
+  };
+  read = () => {
+    const { data } = this;
+    this.data = null;
+    return data;
+  };
+  setRawMode(on: boolean) {
+    this.tty.rawMode = on;
+  }
+  setEncoding() {}
+  resume() {}
+  pause() {}
+  ref() {}
+  unref() {}
 }
 
 /**
