@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { SQLITE_FILE } from "../config.js";
 import { QuillError } from "../errors.js";
-import { createNote, type NewNote, type Note } from "../note.js";
+import { createNote, type NewNote, type Note, type NoteChanges, updateNote } from "../note.js";
 import type { Store } from "./store.js";
 
 /** Bumped (with a migration step in `open`) whenever the table changes. Stored as `PRAGMA user_version`. */
@@ -118,6 +118,21 @@ export function sqliteStore(dir: string, now: () => Date = () => new Date()): St
         const note = createNote(input, taken, now());
         insert(db, [note]);
         return note;
+      }),
+
+    update: (id: string, changes: NoteChanges) =>
+      withDb(false, undefined, (db) => {
+        const row = db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as Row | undefined;
+        if (!row) return undefined;
+        const saved = updateNote(toNote(row), changes, now());
+        db.prepare("UPDATE notes SET title = ?, body = ?, tags = ?, updated_at = ? WHERE id = ?").run(
+          saved.title,
+          saved.body,
+          JSON.stringify(saved.tags),
+          saved.updatedAt,
+          id,
+        );
+        return saved;
       }),
 
     remove: (id: string) =>

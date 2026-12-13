@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { editScenarios } from "./edit-scenarios.js";
 import { note, type Scenario, stored } from "./scenarios.js";
 
 const ANSI = /\u001b\[/;
@@ -401,4 +402,6 @@ export const commandScenarios: Scenario[] = [
       expect(lines.slice(12)).toEqual(["    and 18 more"]);
     },
   },
+
+  ...editScenarios,
 ];
