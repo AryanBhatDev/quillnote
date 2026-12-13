@@ -12,6 +12,9 @@ export function idArgument(command: string, positionals: readonly (string | numb
   return id.toLowerCase();
 }
 
+/** An ambiguous prefix lists at most this many matches, so a short prefix can't flood the terminal. */
+const SHOWN_MATCHES = 10;
+
 /** The note whose id is `prefix`, or the one note whose id starts with it. */
 export async function resolveNote(store: Store, prefix: string): Promise<Note> {
   const notes = await store.list();
@@ -26,6 +29,9 @@ export async function resolveNote(store: Store, prefix: string): Promise<Note> {
   throw new QuillError(
     `"${prefix}" matches ${matches.length} notes.`,
     "Type more of the id to pick one:",
-    matches.map((n) => `${n.id}  ${truncate(n.title, MAX_TITLE)}`),
+    [
+      ...matches.slice(0, SHOWN_MATCHES).map((n) => `${n.id}  ${truncate(n.title, MAX_TITLE)}`),
+      ...(matches.length > SHOWN_MATCHES ? [`and ${matches.length - SHOWN_MATCHES} more`] : []),
+    ],
   );
 }

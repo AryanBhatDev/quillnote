@@ -17,6 +17,19 @@ const groceries = note({
 const plans = note({ id: "k3a001", title: "Weekend plans", updatedAt: "2026-01-04T12:00:00.000Z" });
 const ideas = note({ id: "p7q2m1", title: "Ideas", updatedAt: "2026-01-01T12:00:00.000Z" });
 
+// Worst-case data (DESIGN-DIRECTIONS §8): emoji, right-to-left text, very long titles, 1,000 notes.
+const party = note({ id: "e1e1e1", title: "🎉 Launch party 👩‍👩‍👧", body: "Bring 🍰 and 🇯🇵 snacks", tags: ["🎉"] });
+const hebrew = note({ id: "r7r7r7", title: "רשימת קניות", body: "חלב וביצים", tags: ["בית"] });
+const long = note({ id: "l0l0l0", title: `${"Very long title ".repeat(40)}end` });
+const thousand = Array.from({ length: 1000 }, (_, i) =>
+  note({
+    id: `n${i.toString(36).padStart(5, "0")}`,
+    title: `Note number ${i}`,
+    body: i === 777 ? "the needle" : "hay",
+    updatedAt: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString(),
+  }),
+);
+
 /**
  * The command scenario table. Every row runs once per storage format
  * (commands.test.ts), so rows only use quill itself to set up and check state.
@@ -300,5 +313,83 @@ export const commandScenarios: Scenario[] = [
     argv: ["list", "--tag", "err"],
     code: 0,
     stdout: '  No notes tagged "err".\n  Run quill list to see every note.\n',
+  },
+
+  // Worst-case data
+  {
+    name: "show prints emoji and right-to-left text as they are",
+    notes: [party, hebrew],
+    argv: ["show", "r7"],
+    code: 0,
+    stdout: "  רשימת קניות\n  r7r7r7 · בית · edited 2026-01-01 09:00\n\n  חלב וביצים\n",
+  },
+  {
+    name: "new keeps emoji and right-to-left text intact",
+    argv: ["new", "🎉 מסיבה 👩‍👩‍👧", "-t", "🎉,בית"],
+    code: 0,
+    then: async (_, run) =>
+      expect(await stored(run)).toEqual([expect.objectContaining({ title: "🎉 מסיבה 👩‍👩‍👧", tags: ["🎉", "בית"] })]),
+  },
+  {
+    name: "find matches emoji and right-to-left text",
+    notes: [party, hebrew, groceries],
+    argv: ["find", "🍰", "--json"],
+    code: 0,
+    then: (result) => expect(ids(JSON.parse(result.stdout))).toEqual(["e1e1e1"]),
+  },
+  {
+    name: "list cuts a very long title at the column edge",
+    notes: [long],
+    argv: ["list"],
+    code: 0,
+    stdout: `  l0l0l0  ${"Very long title ".repeat(4).slice(0, 49)}…  2026-01-01 09:00\n`,
+  },
+  {
+    name: "show prints a very long title in full",
+    notes: [long],
+    argv: ["show", "l0"],
+    code: 0,
+    stdout: new RegExp(`^  ${long.title}\n`),
+  },
+  {
+    name: "rm's question cuts a very long title",
+    notes: [long],
+    argv: ["rm", "l0"],
+    isTTY: true,
+    env: { NO_COLOR: "1" },
+    stdin: "n\n",
+    code: 0,
+    stdout: `  Delete "${"Very long title ".repeat(4).slice(0, 49)}…"? It can't be undone. (y/N)   Nothing deleted.\n`,
+  },
+  {
+    name: "list prints all of 1,000 notes, newest first",
+    notes: thousand,
+    argv: ["list"],
+    code: 0,
+    then: (result) => {
+      const lines = result.stdout.split("\n").filter(Boolean);
+      expect(lines).toHaveLength(1000);
+      expect(lines[0]).toMatch(/^  n000rr  Note number 999  /);
+      expect(lines[999]).toMatch(/^  n00000  Note number 0    /);
+    },
+  },
+  {
+    name: "find picks one note out of 1,000",
+    notes: thousand,
+    argv: ["find", "needle"],
+    code: 0,
+    stdout: /^  n000ll  Note number 777  2026-01-01 12:57\n$/,
+  },
+  {
+    name: "an ambiguous prefix among 1,000 notes lists the first 10 matches and counts the rest",
+    notes: thousand,
+    argv: ["show", "n000r"],
+    code: 1,
+    then: (result) => {
+      const lines = result.stderr.split("\n").filter(Boolean);
+      expect(lines[0]).toBe('  ✗ "n000r" matches 28 notes.');
+      expect(lines.slice(2, 12)).toHaveLength(10);
+      expect(lines.slice(12)).toEqual(["    and 18 more"]);
+    },
   },
 ];
