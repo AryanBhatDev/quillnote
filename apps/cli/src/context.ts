@@ -1,7 +1,6 @@
 import type { Readable } from "node:stream";
 import { resolveConfig } from "./config.js";
-import { sqliteStore } from "./store/sqlite.js";
-import { jsonStore } from "./store/json.js";
+import { storeFor } from "./store/formats.js";
 import type { Store } from "./store/store.js";
 import type { Output } from "./ui/format.js";
 
@@ -28,7 +27,7 @@ export interface Context {
 export function openStore(env: Env, cwd: string): Store {
   return lazyStore(async () => {
     const { dir, format } = await resolveConfig(env, cwd);
-    return format === "sqlite" ? sqliteStore(dir) : jsonStore(dir);
+    return storeFor(format, dir);
   });
 }
 
