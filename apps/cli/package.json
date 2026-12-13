@@ -1,0 +1,24 @@
+{
+  "name": "quillnote",
+  "version": "0.1.0",
+  "description": "Take notes from your terminal. Stored as JSON or SQLite, on your machine.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "quill": "./main.js",
+    "note": "./main.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "yargs": "^18.0.0"
+  },
+  "devDependencies": {
+    "@quillnote/tsconfig": "workspace:*",
+    "vitest": "^4.1.0"
+  }
+}

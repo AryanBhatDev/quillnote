@@ -1,13 +1,12 @@
-import { jest } from "@jest/globals";
+import { beforeEach, expect, test, vi } from "vitest";
+import { getDB, insert, saveDB } from "../src/db.js";
+import { getAllNotes, newNote, removeNote } from "../src/notes.js";
 
-jest.unstable_mockModule("../src/db.js", () => ({
-  insert: jest.fn(),
-  getDB: jest.fn(),
-  saveDB: jest.fn(),
+vi.mock("../src/db.js", () => ({
+  insert: vi.fn(),
+  getDB: vi.fn(),
+  saveDB: vi.fn(),
 }));
-
-const { insert, getDB, saveDB } = await import("../src/db.js");
-const { newNote, getAllNotes, removeNote } = await import("../src/notes.js");
 
 beforeEach(() => {
   insert.mockClear();
@@ -45,9 +44,10 @@ test("removeNote does nothing if id is not found", async () => {
     { id: 2, content: "note 2" },
     { id: 3, content: "note 3" },
   ];
-  saveDB.mockResolvedValue(notes);
+  getDB.mockResolvedValue({ notes });
 
   const idToRemove = 4;
   const result = await removeNote(idToRemove);
   expect(result).toBeUndefined();
+  expect(saveDB).not.toHaveBeenCalled();
 });

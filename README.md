@@ -1,131 +1,37 @@
-# Note CLI
+# quillnote
 
-A simple and elegant command-line note-taking application built with Node.js. Create, search, and manage your notes directly from the terminal, or view them in a beautiful web interface.
+Take notes from your terminal. Notes are stored on your machine, as JSON or SQLite.
 
-## Features
+> **Work in progress.** This repo is being rebuilt as `quillnote` on the `feat/quillnote` branch. Progress is tracked in [#9](https://github.com/AryanBhatDev/note-taking-cli-in-js/issues/9).
 
-- **Create Notes** - Add new notes with optional tags for organization
-- **List Notes** - View all your saved notes
-- **Search Notes** - Find notes by content
-- **Remove Notes** - Delete individual notes or clear everything
-- **Web Interface** - Launch a local server to view notes in your browser
+## Layout
 
-## Installation
+This is a [pnpm](https://pnpm.io) workspace driven by [Turborepo](https://turborepo.com).
+
+```
+apps/
+  cli/              # the quillnote CLI (npm package `quillnote`, command `quill`)
+  web/              # the install site (Next.js), coming in #5
+packages/
+  tsconfig/         # shared TypeScript config
+```
+
+## Development
+
+Requires Node 22.13 or newer and pnpm 10.
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/intro-to-node-v3.git
-cd intro-to-node-v3
-
-# Install dependencies
-npm install
-
-# Link the CLI globally (optional)
-npm link
+pnpm install
+pnpm test          # run every package's tests
+pnpm build         # build every package
 ```
 
-## Usage
-
-After linking globally, you can use the `note` command directly. Otherwise, use `node main.js` instead.
-
-### Create a Note
+Run the CLI from source:
 
 ```bash
-note new "Your note content here"
-
-# With tags
-note new "Remember to buy groceries" --tags "shopping,personal"
-# or
-note new "Meeting at 3pm" -t "work,urgent"
+node apps/cli/main.js --help
 ```
 
-### List All Notes
+## License
 
-```bash
-note all
-```
-
-Output:
-
-```
-id:  1720000000000
-tags:  work, urgent
-note:  Meeting at 3pm
-```
-
-### Search Notes
-
-```bash
-note find "meeting"
-```
-
-### Remove a Note
-
-```bash
-note remove 1720000000000
-```
-
-### Remove All Notes
-
-```bash
-note clean
-```
-
-### View Notes in Browser
-
-```bash
-note web
-
-# Specify a custom port
-note web 3000
-```
-
-This launches a local HTTP server and opens your default browser to display all notes.
-
-## Project Structure
-
-```
-intro-to-node-v3/
-├── main.js           # CLI entry point
-├── src/
-│   ├── commands.js   # CLI command definitions (yargs)
-│   ├── notes.js      # Note CRUD operations
-│   ├── db.js         # JSON database operations
-│   ├── server.js     # HTTP server for web view
-│   └── template.html # HTML template for web interface
-├── tests/
-│   └── notes.test.js # Unit tests
-├── db.json           # JSON database file
-└── package.json
-```
-
-## Tech Stack
-
-- **Node.js** - Runtime environment (ES Modules)
-- **[yargs](https://yargs.js.org/)** - CLI argument parsing
-- **[open](https://github.com/sindresorhus/open)** - Cross-platform browser opening
-- **[Jest](https://jestjs.io/)** - Testing framework
-
-## Running Tests
-
-```bash
-npm test
-```
-
-## How It Works
-
-Notes are stored in a local `db.json` file with the following structure:
-
-```json
-{
-  "notes": [
-    {
-      "id": 1720000000000,
-      "content": "Your note content",
-      "tags": ["tag1", "tag2"]
-    }
-  ]
-}
-```
-
-Each note is assigned a unique ID based on the timestamp when it was created.
+MIT
