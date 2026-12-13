@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the web app's Docker image (#24): the build context is clean, the
 # image builds from the repo root, serves the site on port 3000, runs as a
-# non-root user, and holds only the standalone output and static assets.
+# non-root user, and holds only the standalone output, static assets and public/.
 #
 #   scripts/test-docker.sh            # build and check quillnote-web:test
 #   IMAGE=my/tag scripts/test-docker.sh
@@ -64,6 +64,14 @@ if [[ -n "$css" ]] && curl -fsS -o /dev/null "http://localhost:$PORT$css"; then
   pass "serves static assets ($css)"
 else
   fail "static assets not served"
+fi
+
+# Files under apps/web/public (e.g. the Rive hero scene, #25) are served from /.
+riv_bytes=$(curl -fsS "http://localhost:$PORT/cli.riv" 2>/dev/null | wc -c | tr -d ' ' || true)
+if [[ "$riv_bytes" == "$(wc -c < apps/web/public/cli.riv | tr -d ' ')" ]]; then
+  pass "serves public assets (/cli.riv, $riv_bytes bytes)"
+else
+  fail "public asset /cli.riv not served (got ${riv_bytes:-0} bytes)"
 fi
 
 echo "contents"
