@@ -11,6 +11,11 @@ export interface Format {
   name: string;
   /** Environment that makes quill use `dir` in this format. */
   env(dir: string): Record<string, string>;
+  /**
+   * Optional: prepares the scenario's HOME before any command runs, e.g. writes
+   * a config file choosing this format (the format can't come from the env).
+   */
+  setup?(home: string, dir: string): Promise<void>;
   /** Writes `notes` into the store in `dir` as they are, ids and timestamps included. */
   seed(dir: string, notes: Note[]): Promise<void>;
 }
@@ -51,9 +56,12 @@ export function runScenarios(format: Format, scenarios: readonly Scenario[]): vo
     for (const scenario of scenarios) {
       it(scenario.name, async () => {
         const dir = await tempDir();
+        // One HOME per scenario, shared by its commands, so a config written in setup is seen by all of them.
+        const home = await tempDir();
+        await format.setup?.(home, dir);
         if (scenario.notes) await format.seed(dir, scenario.notes);
         const env = { ...format.env(dir), ...scenario.env };
-        const run: Quill = (argv, options = {}) => quill(argv, { ...options, env });
+        const run: Quill = (argv, options = {}) => quill(argv, { ...options, env, home });
 
         const result = await run(scenario.argv, {
           ...(scenario.stdin === undefined ? {} : { stdin: scenario.stdin }),

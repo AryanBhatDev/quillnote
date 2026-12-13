@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -399,16 +400,17 @@ describe("quill config --format", () => {
   });
 });
 
-describe("a sqlite format before SQLite storage exists", () => {
-  it("is a two-line error, not a crash", async () => {
+describe("a sqlite format", () => {
+  it("keeps notes in notes.db in the folder", async () => {
     const home = await tempDir();
     await quill(["config", "--dir", "~/Notes", "--format", "sqlite"], { home });
 
+    expect((await quill(["new", "Hello"], { home })).code).toBe(0);
     const result = await quill(["list"], { home });
 
-    expect(result.code).toBe(1);
-    expect(result.stderr).toBe(
-      "  ✗ SQLite storage isn't available in this version yet.\n    Switch back with quill config --format json.\n",
-    );
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Hello");
+    expect(existsSync(join(home, "Notes", "notes.db"))).toBe(true);
+    expect(existsSync(join(home, "Notes", "notes.json"))).toBe(false);
   });
 });
