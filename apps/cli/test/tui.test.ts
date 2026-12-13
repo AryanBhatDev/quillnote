@@ -130,4 +130,29 @@ describe("quill with no arguments on a terminal", () => {
       expect((await t.result).code).toBe(0);
     });
   });
+
+  it("narrow: the list and the preview stack in one column, and a resize redraws", async () => {
+    const t = await tui([groceries, standup], { columns: 50, rows: 16 });
+    const narrow = await t.waitFor("› Groceries");
+    const lines = narrow.split("\n");
+    const row = (text: string) => lines.findIndex((l) => l.includes(text));
+    // Stacked: the preview's body sits below both list rows, each line starting at the margin.
+    expect(row("milk")).toBeGreaterThan(row("Standup notes"));
+    expect(lines[row("› Groceries")]?.startsWith("  › Groceries")).toBe(true);
+    expect(lines[row("milk")]?.startsWith("  milk")).toBe(true);
+    // The preview keeps its title and metadata above the body, with no gap left by the short list.
+    expect(lines[row("Standup notes") + 1]).toBe("");
+    expect(lines[row("Standup notes") + 2]).toBe("  Groceries");
+    expect(lines[row("Standup notes") + 3]).toBe("  aaaaa1 · 2026-03-02 10:00 · #home");
+    expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(50);
+
+    // Wide again: the preview's title sits beside the list on the same line.
+    t.resize(120, 16);
+    await t.waitFor(/› Groceries {3,}Groceries/);
+
+    t.resize(50, 16);
+    await t.waitFor(/› Groceries *\n/);
+    await t.press("q");
+    expect((await t.result).code).toBe(0);
+  });
 });

@@ -59,8 +59,10 @@ export function Browser({ notes, onQuit }: BrowserProps) {
 /** Only the rows that fit are drawn, so 1,000 notes cost the same as 20. */
 function NoteList({ notes, selected, top, layout }: { notes: readonly Note[]; selected: number; top: number; layout: Layout }) {
   const visible = notes.slice(top, top + layout.listRows);
+  // Side by side the list fills its column; stacked, it's only as tall as its rows, so the preview follows right after.
+  const height = layout.kind === "split" ? layout.listRows : visible.length;
   return (
-    <Box flexDirection="column" width={layout.listWidth} height={layout.listRows} flexShrink={0}>
+    <Box flexDirection="column" width={layout.listWidth} height={height} flexShrink={0}>
       {visible.map((note, i) => {
         const focused = top + i === selected;
         const title = truncate(note.title, layout.listWidth - 2);
@@ -78,13 +80,18 @@ function NoteList({ notes, selected, top, layout }: { notes: readonly Note[]; se
 function Preview({ note, layout }: { note: Note; layout: Layout }) {
   const meta = [note.id, formatDate(note.updatedAt), ...note.tags.map((tag) => `#${tag}`)].join(" · ");
   return (
-    <Box flexDirection="column" width={layout.previewWidth} height={layout.previewRows} overflow="hidden">
-      <Text wrap="truncate">{truncate(note.title, layout.previewWidth)}</Text>
-      <Text wrap="truncate">
-        <Dim>{truncate(meta, layout.previewWidth)}</Dim>
-      </Text>
+    <Box flexDirection="column" width={layout.previewWidth} flexGrow={1} overflow="hidden">
+      {/* Title and metadata never give up their line; only the body is cut to fit. */}
+      <Box flexShrink={0}>
+        <Text wrap="truncate">{truncate(note.title, layout.previewWidth)}</Text>
+      </Box>
+      <Box flexShrink={0}>
+        <Text wrap="truncate">
+          <Dim>{truncate(meta, layout.previewWidth)}</Dim>
+        </Text>
+      </Box>
       {note.body ? (
-        <Box marginTop={1} flexDirection="column" overflow="hidden">
+        <Box marginTop={1} flexDirection="column" flexShrink={1} overflow="hidden">
           <Text wrap="wrap">{note.body}</Text>
         </Box>
       ) : null}
