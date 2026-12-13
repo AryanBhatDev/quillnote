@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -29,6 +29,21 @@ beforeAll(async () => {
 afterAll(() => rm(outDir, { recursive: true, force: true }));
 
 describe("the quill binary", () => {
+  it("exits quietly when the reader goes away (quill list | head -1)", async () => {
+    const home = await tempDir();
+    const child = spawn(process.execPath, [bin, "--help"], {
+      env: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, ".config") },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    // Close the read end before quill writes a thing, as head does once it has its lines.
+    child.stdout.destroy();
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const code = await new Promise((resolve) => child.on("exit", resolve));
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+  });
+
   it("prints no experimental warning when using SQLite", async () => {
     const home = await tempDir();
     const env = { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, ".config") };
