@@ -180,8 +180,9 @@
   --shadow-elev-secondary: var(--elev-secondary);
 
   --font-*: initial;
-  --font-sans: var(--font-geist-sans), "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), "Geist Mono Fallback", ui-monospace, monospace;
+  /* next/font's variables already carry each face's metric-matched fallback. */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono);
 }
 
 /* ---------- Tailwind theme: scheme-independent tokens ---------- */
@@ -370,8 +371,7 @@
 
 /* ---------- Fonts ---------- */
 
-/* Metric-matched fallback for Geist Mono (geist's own loader turns
-   next/font's adjustment off for mono). Geist Mono: 1000 upm, ascent 1005,
+/* Metric-matched fallback for Geist Mono, named in src/app/fonts.ts. Geist Mono: 1000 upm, ascent 1005,
    descent 295, no line gap, 600-unit advance, which Menlo and Courier New
    share, so no size adjustment is needed. */
 @font-face {

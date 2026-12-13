@@ -28,7 +28,9 @@ test("the page shows the headline on one screen in the system colour scheme", as
     return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family);
   });
   expect(loadedFaces.join(" ")).toMatch(/Geist/i);
-  await expect(heading).toHaveCSS("font-family", /Geist/i);
+  // Each face is followed straight away by its metric-matched fallback, so a slow font load doesn't shift text.
+  await expect(heading).toHaveCSS("font-family", /^"?Geist[^,]*"?, "?Geist[^,]*Fallback"?,/i);
+  await expect(page.locator("code").first()).toHaveCSS("font-family", /^"?Geist ?Mono"?, "?Geist Mono Fallback"?,/i);
 
   // One screen: nothing scrolls, nothing overflows sideways.
   const overflow = await page.evaluate(() => ({

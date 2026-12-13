@@ -1,9 +1,8 @@
 import "./globals.css";
-import { GeistMono } from "geist/font/mono";
-import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { readColorTokens } from "@/lib/design/tokens";
+import { GeistMono, GeistSans } from "./fonts";
 
 export const metadata: Metadata = {
   title: "quillnote: notes for your terminal",
