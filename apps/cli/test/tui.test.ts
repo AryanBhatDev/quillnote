@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
+import { displayWidth } from "../src/ui/format.js";
 import { quill, tempDir } from "./helpers.js";
 import { note } from "./scenarios.js";
 import { KEY, terminal, type TerminalOptions } from "./terminal.js";
@@ -154,5 +155,70 @@ describe("quill with no arguments on a terminal", () => {
     await t.waitFor(/› Groceries *\n/);
     await t.press("q");
     expect((await t.result).code).toBe(0);
+  });
+
+  it("an empty notebook teaches how to write the first note", async () => {
+    const t = await tui([]);
+    const screen = await t.waitFor("No notes yet.");
+
+    expect(screen).toContain('  Press n to write one, or run quill new "text".');
+    expect(screen).toContain("q quit");
+    await t.press("j", "q");
+    expect((await t.result).code).toBe(0);
+  });
+
+  it("long titles are cut with … at the column edge; emoji, CJK and RTL keep the columns aligned", async () => {
+    const long = note({ id: "aaaaa1", title: `${"A very long title ".repeat(10)}end`, updatedAt: "2026-03-04T00:00:00.000Z" });
+    const emoji = note({ id: "bbbbb2", title: "🛒🛒 Groceries", updatedAt: "2026-03-03T00:00:00.000Z" });
+    const cjk = note({ id: "ccccc3", title: "会议记录", updatedAt: "2026-03-02T00:00:00.000Z" });
+    const rtl = note({ id: "ddddd4", title: "שלום עולם", updatedAt: "2026-03-01T00:00:00.000Z" });
+    const t = await tui([long, emoji, cjk, rtl], { columns: 100 });
+    const screen = await t.waitFor("› A very long");
+    const lines = screen.split("\n");
+
+    const first = lines.find((l) => l.includes("› A very long")) ?? "";
+    expect(first).toMatch(/…\s+A very long/);
+    expect(first).not.toContain("end");
+    // The preview column starts at the same place on every row, whatever the list row holds.
+    const previewColumn = displayWidth(/^.*?…\s+/.exec(first)?.[0] ?? "");
+    for (const [title, preview] of [["🛒🛒 Groceries", "aaaaa1"], ["会议记录", ""], ["שלום עולם", ""]] as const) {
+      const line = lines.find((l) => l.includes(title)) ?? "";
+      expect(line.startsWith("    ")).toBe(true);
+      if (preview) expect(displayWidth(line.slice(0, line.indexOf(preview)))).toBe(previewColumn);
+    }
+    await t.press("q");
+  });
+});
+
+describe("quill with no arguments when not on a terminal", () => {
+  it("prints the list, like quill list", async () => {
+    const env = await notebook([standup, groceries]);
+    const bare = await quill([], { env });
+    const list = await quill(["list"], { env });
+
+    expect(bare).toEqual(list);
+    expect(bare.stdout).toContain("Groceries");
+  });
+
+  it("with stdout on a terminal but keys piped in, it still prints the list", async () => {
+    const env = await notebook([groceries]);
+    const result = await quill([], { env, isTTY: true });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("Groceries");
+  });
+});
+
+describe("quill with no arguments and a broken notes file", () => {
+  it("shows the two-line error instead of opening the browser", async () => {
+    const dir = await tempDir();
+    await writeFile(join(dir, "notes.json"), "{ not json");
+    const t = await terminal([], { env: { NOTE_DIR: dir } });
+    const result = await t.result;
+
+    expect(t.screen()).toBe("");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(`✗`);
+    expect(result.stderr).toContain(join(dir, "notes.json"));
   });
 });

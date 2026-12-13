@@ -43,11 +43,11 @@ describe("help", () => {
     expect((await quill(["-h"])).stdout).toBe((await quill(["--help"])).stdout);
   });
 
-  it("quill with no arguments shows help for now", async () => {
+  it("quill with no arguments, not on a terminal and not set up, says how to set up (like quill list)", async () => {
     const result = await quill([]);
 
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe((await quill(["--help"])).stdout);
+    expect(result).toEqual(await quill(["list"]));
+    expect(result.code).toBe(1);
   });
 
   it("quill <command> --help shows that command's usage and examples", async () => {
