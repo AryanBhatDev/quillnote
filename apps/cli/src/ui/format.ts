@@ -7,6 +7,7 @@ export const SYMBOL = { success: "✓", failure: "✗" } as const;
 /** The accent (#5E9BFF) marks only focus, selection and live state. */
 const ACCENT = "\u001b[38;2;94;155;255m";
 const DIM = "\u001b[2m";
+const BOLD = "\u001b[1m";
 const SUCCESS = "\u001b[38;2;76;195;138m";
 const DANGER = "\u001b[38;2;255;115;105m";
 const RESET = "\u001b[0m";
@@ -14,6 +15,8 @@ const RESET = "\u001b[0m";
 export interface Style {
   accent(text: string): string;
   dim(text: string): string;
+  /** Only for help headings and the selected row's title. */
+  bold(text: string): string;
   success(text: string): string;
   danger(text: string): string;
 }
@@ -26,8 +29,8 @@ const plain = (text: string): string => text;
 
 export function style(color: boolean): Style {
   return color
-    ? { accent: paint(ACCENT), dim: paint(DIM), success: paint(SUCCESS), danger: paint(DANGER) }
-    : { accent: plain, dim: plain, success: plain, danger: plain };
+    ? { accent: paint(ACCENT), dim: paint(DIM), bold: paint(BOLD), success: paint(SUCCESS), danger: paint(DANGER) }
+    : { accent: plain, dim: plain, bold: plain, success: plain, danger: plain };
 }
 
 /** Colour only on a terminal, and never when NO_COLOR is set to a non-empty value. */

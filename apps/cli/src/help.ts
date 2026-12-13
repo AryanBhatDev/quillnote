@@ -7,7 +7,7 @@ type Group = readonly [heading: string, rows: string[]];
 function groups(out: Output, list: readonly Group[]): void {
   list.forEach(([heading, rows], i) => {
     if (i > 0) out.line();
-    out.line(heading);
+    out.line(out.style.bold(heading));
     for (const row of rows) out.line(`  ${row}`);
   });
 }

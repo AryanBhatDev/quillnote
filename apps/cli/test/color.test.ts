@@ -36,4 +36,11 @@ describe("colour", () => {
     expect(out).toContain("✓ Saved");
     expect(out).toContain("✗ Unknown command");
   });
+
+  it("bolds help headings on a terminal and nothing else in help", async () => {
+    const result = await quill(["--help"], { isTTY: true });
+
+    expect(result.stdout).toContain("  \u001b[1mCommands\u001b[0m\n");
+    expect(result.stdout).toContain("    new <text>  Save a note\n");
+  });
 });
