@@ -28,6 +28,10 @@ export interface QuillOptions {
   env?: Record<string, string | undefined>;
   isTTY?: boolean;
   stdin?: string;
+  /** Reuse a HOME across runs (e.g. to read config written by an earlier run). Defaults to a fresh temp folder. */
+  home?: string;
+  /** The folder quill runs in. Defaults to HOME. */
+  cwd?: string;
 }
 
 /**
@@ -36,7 +40,7 @@ export interface QuillOptions {
  * the test opts in with `isTTY: true` and no NO_COLOR.
  */
 export async function quill(args: string[], options: QuillOptions = {}): Promise<Result> {
-  const home = await tempDir();
+  const home = options.home ?? (await tempDir());
   const stdin = new PassThrough();
   stdin.end(options.stdin ?? "");
   const stdout = collect();
@@ -48,6 +52,7 @@ export async function quill(args: string[], options: QuillOptions = {}): Promise
     stdout: stdout.stream,
     stderr: stderr.stream,
     isTTY: options.isTTY ?? false,
+    cwd: options.cwd ?? home,
   });
   return { code, stdout: stdout.text(), stderr: stderr.text() };
 }

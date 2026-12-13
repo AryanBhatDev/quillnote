@@ -9,4 +9,5 @@ process.exitCode = await run({
   stdout: process.stdout,
   stderr: process.stderr,
   isTTY: Boolean(process.stdout.isTTY),
+  cwd: process.cwd(),
 });

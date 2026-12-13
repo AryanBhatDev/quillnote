@@ -30,8 +30,10 @@ Build and run the CLI:
 
 ```bash
 pnpm build
-NOTE_DIR=~/Notes node apps/cli/dist/bin.mjs new "Buy milk"
-NOTE_DIR=~/Notes node apps/cli/dist/bin.mjs list
+node apps/cli/dist/bin.mjs config --dir ~/Notes   # remembered in ~/.config/note
+node apps/cli/dist/bin.mjs new "Buy milk"
+node apps/cli/dist/bin.mjs list
+NOTE_DIR=/tmp/scratch node apps/cli/dist/bin.mjs list   # another folder, for one run
 ```
 
 ## Docker

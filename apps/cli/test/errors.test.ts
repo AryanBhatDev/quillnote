@@ -4,14 +4,14 @@ import { describe, expect, it } from "vitest";
 import { quill, tempDir } from "./helpers.js";
 
 describe("errors", () => {
-  it("fails with a two-line error and exit 1 when NOTE_DIR is not set", async () => {
+  it("fails with a two-line error naming both fixes, without waiting for input, when nothing is set up", async () => {
     const result = await quill(["list"]);
 
     expect(result.code).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toBe(
-      "  ✗ No notes folder is set.\n" +
-        '    Set NOTE_DIR to the folder for your notes, e.g. NOTE_DIR=~/Notes quill new "Buy milk"\n',
+      "  ✗ No notes folder is set up yet.\n" +
+        "    Run quill config --dir ~/Notes to pick one, or set NOTE_DIR=~/Notes for one run.\n",
     );
   });
 

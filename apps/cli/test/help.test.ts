@@ -14,12 +14,20 @@ describe("help", () => {
         "    quill <command> [options]",
         "",
         "  Commands",
-        "    new <text>  Save a note",
-        "    list        List notes, most recently edited first",
+        "    new [text]   Save a note",
+        "    list         List notes, most recently edited first",
+        "    find <text>  List notes containing some text",
+        "    show <id>    Print a whole note",
+        "    rm <id>      Delete a note",
+        "    config       Show or change where notes live and in what format",
         "",
         "  Examples",
-        '    quill new "Buy milk"  Save a one-line note',
-        "    quill list            Show every note",
+        '    quill new "Buy milk"        Save a one-line note',
+        "    quill list                  Show every note",
+        "    quill find milk             Notes with milk in the title, body or tags",
+        "    quill show k3f9a2           Print the note with id k3f9a2",
+        "    quill rm k3f9a2             Delete a note after confirming",
+        "    quill config --dir ~/Notes  Keep notes in ~/Notes",
         "",
         "  Run quill <command> --help for more on a command.",
         "",
@@ -44,14 +52,30 @@ describe("help", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
       [
-        "  quill new <text>",
+        "  quill new [text]",
         "  Save a note",
         "",
+        "  Options",
+        "    -t, --tags <tags>  Comma-separated tags; can be repeated",
+        "",
         "  Examples",
-        '    quill new "Buy milk"  Save a one-line note',
+        '    quill new "Buy milk"                  Save a one-line note',
+        '    quill new "Call mum" -t family,phone  Save a tagged note',
+        '    make 2>&1 | quill new "Build log"     Save piped output as the body',
+        "    pbpaste | quill new                   Save piped text; its first line is the title",
         "",
       ].join("\n"),
     );
+  });
+
+  it("documents --json on the commands that have it", async () => {
+    const list = await quill(["list", "--help"]);
+    const show = await quill(["show", "--help"]);
+
+    expect(list.stdout).toMatch(
+      /\n    --json +Print an array of notes as JSON \(keys: id, title, body, tags, createdAt, updatedAt\)\n/,
+    );
+    expect(show.stdout).toMatch(/\n    --json +Print the note as JSON \(keys: id, title, body, tags, createdAt, updatedAt\)\n/);
   });
 
   it("quill --version prints the version", async () => {
