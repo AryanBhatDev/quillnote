@@ -14,13 +14,15 @@ describe("help", () => {
         "    quill <command> [options]",
         "",
         "  Commands",
-        "    new <text>  Save a note",
-        "    list        List notes, most recently edited first",
-        "    show <id>   Print a whole note",
+        "    new <text>   Save a note",
+        "    list         List notes, most recently edited first",
+        "    find <text>  List notes containing some text",
+        "    show <id>    Print a whole note",
         "",
         "  Examples",
         '    quill new "Buy milk"  Save a one-line note',
         "    quill list            Show every note",
+        "    quill find milk       Notes with milk in the title, body or tags",
         "    quill show k3f9a2     Print the note with id k3f9a2",
         "",
         "  Run quill <command> --help for more on a command.",
@@ -54,6 +56,16 @@ describe("help", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  it("documents --json on the commands that have it", async () => {
+    const list = await quill(["list", "--help"]);
+    const show = await quill(["show", "--help"]);
+
+    expect(list.stdout).toContain(
+      "  Options\n    --json  Print an array of notes as JSON (keys: id, title, body, tags, createdAt, updatedAt)\n",
+    );
+    expect(show.stdout).toContain("--json  Print the note as JSON (keys: id, title, body, tags, createdAt, updatedAt)\n");
   });
 
   it("quill --version prints the version", async () => {

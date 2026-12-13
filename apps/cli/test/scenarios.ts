@@ -35,12 +35,14 @@ export interface Scenario {
   then?: (result: Result, quill: Quill) => Promise<void> | void;
 }
 
-export const note = (overrides: Partial<Note> & Pick<Note, "id" | "title">): Note => ({
-  body: "",
-  tags: [],
-  createdAt: "2026-01-01T09:00:00.000Z",
-  updatedAt: "2026-01-01T09:00:00.000Z",
-  ...overrides,
+/** A fixture note, with keys in the documented `--json` order. */
+export const note = (fields: Partial<Note> & Pick<Note, "id" | "title">): Note => ({
+  id: fields.id,
+  title: fields.title,
+  body: fields.body ?? "",
+  tags: fields.tags ?? [],
+  createdAt: fields.createdAt ?? "2026-01-01T09:00:00.000Z",
+  updatedAt: fields.updatedAt ?? "2026-01-01T09:00:00.000Z",
 });
 
 /** Runs every scenario against `format`. Call once per storage format. */

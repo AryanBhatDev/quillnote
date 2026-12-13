@@ -1,29 +1,29 @@
-import { displayWidth, formatDate, MAX_TITLE, padEnd, truncate } from "../ui/format.js";
 import type { Command } from "./command.js";
+import { jsonOption, printJson, printRows, withJson } from "./notes-output.js";
 import { parseArgs } from "./parse.js";
 
 export const listCommand: Command = {
   name: "list",
   usage: "list",
   summary: "List notes, most recently edited first",
-  examples: [{ command: "quill list", description: "Show every note" }],
+  options: [jsonOption("an array of notes")],
+  examples: [
+    { command: "quill list", description: "Show every note" },
+    { command: "quill list --json | jq '.[].title'", description: "Print every title with jq" },
+  ],
 
   async run(ctx, args) {
-    await parseArgs("list", args, (y) => y);
+    const parsed = await parseArgs("list", args, withJson);
     const notes = await ctx.store().list();
-    const { line, style } = ctx.stdout;
 
-    if (notes.length === 0) {
-      line("No notes yet.");
-      line(`Write your first with quill new "text".`);
-      return 0;
+    if (parsed.json) {
+      printJson(ctx.stdout, notes);
+    } else if (notes.length === 0) {
+      ctx.stdout.line("No notes yet.");
+      ctx.stdout.line(`Write your first with quill new "text".`);
+    } else {
+      printRows(ctx.stdout, notes);
     }
-
-    const titles = notes.map((note) => truncate(note.title, MAX_TITLE));
-    const width = Math.max(...titles.map(displayWidth));
-    notes.forEach((note, i) => {
-      line(`${style.dim(note.id)}  ${padEnd(titles[i] ?? "", width)}  ${style.dim(formatDate(note.updatedAt))}`);
-    });
     return 0;
   },
 };
