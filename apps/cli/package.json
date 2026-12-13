@@ -2,14 +2,35 @@
   "name": "quillnote",
   "version": "0.1.0",
   "description": "Take notes from your terminal. Stored as JSON or SQLite, on your machine.",
+  "keywords": [
+    "notes",
+    "note-taking",
+    "cli",
+    "terminal",
+    "tui",
+    "markdown",
+    "sqlite",
+    "json",
+    "ink"
+  ],
+  "homepage": "https://github.com/AryanBhatDev/quillnote#readme",
+  "bugs": {
+    "url": "https://github.com/AryanBhatDev/quillnote/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AryanBhatDev/quillnote.git",
+    "directory": "apps/cli"
+  },
   "license": "MIT",
+  "author": "Aryan Bhat",
   "type": "module",
   "bin": {
     "quill": "./dist/bin.mjs",
     "note": "./dist/bin.mjs"
   },
   "files": [
-    "dist"
+    "dist/bin.mjs"
   ],
   "engines": {
     "node": ">=22.13"
@@ -17,7 +38,8 @@
   "scripts": {
     "build": "tsdown",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "tsdown"
   },
   "dependencies": {
     "ink": "^8.0.0",

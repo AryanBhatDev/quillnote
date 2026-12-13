@@ -8,7 +8,7 @@ Take notes from your terminal. Notes live in a folder you choose, in one file: `
 
 ```
 apps/
-  cli/              # the CLI: npm package `quillnote`, commands `quill` and `note`
+  cli/              # the CLI: npm package `quillnote`, commands `quill` and `note` (its README is the npm page)
   web/              # the one-screen install site (Next.js, Tailwind 4, Rive hero)
 packages/
   tsconfig/         # shared TypeScript configs (node, nextjs)
@@ -17,6 +17,7 @@ docs/
   adr/              # architecture decision records
 scripts/
   test-docker.sh    # builds the web image and checks what it contains and serves
+  test-pack.sh      # packs the CLI and installs it globally into a temp prefix
 Dockerfile          # multi-stage image for apps/web
 ```
 
@@ -24,9 +25,9 @@ This is a [pnpm](https://pnpm.io) workspace driven by [Turborepo](https://turbor
 
 ## The CLI
 
-Run `quill` with no arguments in a terminal to open the full-screen notes view: a list on the left, a preview on the right, `↑`/`↓` or `j`/`k` to move, `q` to quit. The first run asks where to keep notes and whether to use JSON or SQLite, then remembers it.
+Run `quill` with no arguments in a terminal to open the full-screen notes view: a list on the left, a preview on the right, `↑`/`↓` or `j`/`k` to move, `/` to search, `n` to write a note, `e` to edit the selected one in your editor, `d` to delete it, `q` to quit. The first run asks where to keep notes and whether to use JSON or SQLite, then remembers it.
 
-The plain commands work in scripts too:
+The plain commands work in scripts too (the full user guide is [`apps/cli/README.md`](apps/cli/README.md)):
 
 | Command | What it does |
 | --- | --- |
@@ -72,6 +73,10 @@ Run the site locally:
 ```bash
 pnpm --filter @quillnote/web dev    # http://localhost:3000
 ```
+
+## Releasing the CLI
+
+`pnpm test:pack` checks the package without publishing it: the tarball holds only the bundle, README, LICENSE and package.json, and a global install into a temp prefix gives working `quill` and `note` commands (JSON and SQLite). Set `NODE=/path/to/node` to try another Node version. `npm publish` runs from `apps/cli`, and its `prepack` script builds the bundle first.
 
 ## Docker
 
