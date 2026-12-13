@@ -7,6 +7,7 @@
 export const SCENE_SRC = "/cli.riv";
 /** Self-hosted copy of the runtime's wasm (scripts/copy-rive-wasm.mjs), so nothing loads from a CDN. */
 export const RIVE_WASM_URL = "/rive.wasm";
+export const RIVE_WASM_FALLBACK_URL = "/rive_fallback.wasm";
 export const STATE_MACHINE = "Hero";
 
 /** Matches Tailwind's `md` breakpoint, where the placeholder swaps SVGs too. */

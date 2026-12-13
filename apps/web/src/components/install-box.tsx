@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { CopyButton } from "./copy-button";
 
 export const packageManagers = ["npm", "pnpm", "bun"] as const;
@@ -22,10 +22,13 @@ function isPackageManager(value: unknown): value is PackageManager {
  * npm / pnpm / bun tabs over the install command (direction.md, Install box):
  * a §4.5 segmented control over a §4.2 copyable field. Renders npm on the
  * server; a stored choice is applied after hydration inside fixed-width
- * boxes, so nothing shifts.
+ * boxes, so nothing shifts. Under the field, `note` (the fact line) shares
+ * its place with a copy error, so an error appears inline without moving
+ * anything.
  */
-export function InstallBox() {
+export function InstallBox({ note }: { note: ReactNode }) {
   const [selected, setSelected] = useState<PackageManager>("npm");
+  const [copyError, setCopyError] = useState<string | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
@@ -39,6 +42,7 @@ export function InstallBox() {
 
   function select(pm: PackageManager, focus = false) {
     setSelected(pm);
+    setCopyError(null);
     if (focus) tabRefs.current[packageManagers.indexOf(pm)]?.focus();
     try {
       localStorage.setItem(STORAGE_KEY, pm);
@@ -114,7 +118,14 @@ export function InstallBox() {
         >
           {command}
         </code>
-        <CopyButton text={command} label="Copy install command" />
+        <CopyButton text={command} label="Copy install command" onError={setCopyError} />
+      </div>
+
+      <div className="mt-1 grid font-mono text-mono-xs text-balance">
+        <p className={`col-start-1 row-start-1 text-text-3 ${copyError ? "invisible" : ""}`}>{note}</p>
+        <p role="alert" className={`col-start-1 row-start-1 text-danger-ink ${copyError ? "" : "invisible"}`}>
+          {copyError}
+        </p>
       </div>
     </div>
   );
