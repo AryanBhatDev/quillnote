@@ -5,20 +5,29 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "quill": "./main.js",
-    "note": "./main.js"
+    "quill": "./dist/bin.mjs",
+    "note": "./dist/bin.mjs"
   },
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
-    "test": "vitest run"
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "yargs": "^18.0.0"
   },
   "devDependencies": {
     "@quillnote/tsconfig": "workspace:*",
+    "@types/node": "^22.20.8",
+    "@types/yargs": "^17.0.35",
+    "tsdown": "^0.23.10",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.0"
   }
 }

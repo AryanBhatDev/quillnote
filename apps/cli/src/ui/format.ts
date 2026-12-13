@@ -1,0 +1,102 @@
+import type { Writable } from "node:stream";
+
+/** The one left margin every line of output starts with. */
+export const MARGIN = "  ";
+export const SYMBOL = { success: "✓", failure: "✗" } as const;
+
+/** The accent (#5E9BFF) marks only focus, selection and live state. */
+const ACCENT = "\u001b[38;2;94;155;255m";
+const DIM = "\u001b[2m";
+const SUCCESS = "\u001b[38;2;76;195;138m";
+const DANGER = "\u001b[38;2;255;115;105m";
+const RESET = "\u001b[0m";
+
+export interface Style {
+  accent(text: string): string;
+  dim(text: string): string;
+  success(text: string): string;
+  danger(text: string): string;
+}
+
+const paint =
+  (code: string) =>
+  (text: string): string =>
+    `${code}${text}${RESET}`;
+const plain = (text: string): string => text;
+
+export function style(color: boolean): Style {
+  return color
+    ? { accent: paint(ACCENT), dim: paint(DIM), success: paint(SUCCESS), danger: paint(DANGER) }
+    : { accent: plain, dim: plain, success: plain, danger: plain };
+}
+
+/** Colour only on a terminal, and never when NO_COLOR is set to a non-empty value. */
+export function useColor(env: Record<string, string | undefined>, isTTY: boolean): boolean {
+  return isTTY && !env.NO_COLOR;
+}
+
+export interface Output {
+  readonly style: Style;
+  /** One line at the margin. An empty call prints the blank line between groups. */
+  line(text?: string): void;
+  /** `✓ text`: an outcome that worked. */
+  success(text: string): void;
+  /** `✗ message` then the hint aligned under the message text: every error is two lines. */
+  failure(message: string, hint: string): void;
+  /** Raw text, for things like stack traces that keep their own layout. */
+  raw(text: string): void;
+}
+
+export function output(stream: Writable, color: boolean): Output {
+  const s = style(color);
+  const write = (text: string) => stream.write(text);
+  return {
+    style: s,
+    line: (text = "") => write(text === "" ? "\n" : `${MARGIN}${text}\n`),
+    success: (text) => write(`${MARGIN}${s.success(SYMBOL.success)} ${text}\n`),
+    failure: (message, hint) =>
+      write(`${MARGIN}${s.danger(SYMBOL.failure)} ${message}\n${MARGIN}  ${s.dim(hint)}\n`),
+    raw: write,
+  };
+}
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const WIDE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/u;
+const ZERO = /^[\p{Mn}\p{Me}\p{Cf}]+$/u;
+
+function graphemeWidth(grapheme: string): number {
+  if (ZERO.test(grapheme)) return 0;
+  return WIDE.test(grapheme) ? 2 : 1;
+}
+
+/** Columns the text takes in a terminal (emoji and CJK are two wide). */
+export function displayWidth(text: string): number {
+  let width = 0;
+  for (const { segment } of segmenter.segment(text)) width += graphemeWidth(segment);
+  return width;
+}
+
+/** Cuts text to at most `max` columns, ending in `…` when it was cut. Never splits a grapheme. */
+export function truncate(text: string, max: number): string {
+  if (displayWidth(text) <= max) return text;
+  let out = "";
+  let width = 0;
+  for (const { segment } of segmenter.segment(text)) {
+    const w = graphemeWidth(segment);
+    if (width + w > max - 1) break;
+    out += segment;
+    width += w;
+  }
+  return `${out}…`;
+}
+
+/** Pads text with spaces to `width` columns. */
+export function padEnd(text: string, width: number): string {
+  return text + " ".repeat(Math.max(0, width - displayWidth(text)));
+}
+
+/** Aligned two-column rows: the left column is padded to its widest entry. */
+export function columns(rows: ReadonlyArray<readonly [string, string]>, gap = 2): string[] {
+  const width = Math.max(0, ...rows.map(([left]) => displayWidth(left)));
+  return rows.map(([left, right]) => `${padEnd(left, width + gap)}${right}`.trimEnd());
+}
