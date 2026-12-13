@@ -1,4 +1,5 @@
 import type { EventEmitter } from "node:events";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { render } from "ink-testing-library";
@@ -115,4 +116,20 @@ function setSize(stdout: EventEmitter, size: { columns: number; rows: number }):
   Object.defineProperty(stdout, "columns", { value: size.columns, configurable: true });
   Object.defineProperty(stdout, "rows", { value: size.rows, configurable: true });
   stdout.emit("resize");
+}
+
+/**
+ * Under vitest stdout isn't a terminal, so Ink draws frames without any ANSI
+ * styling. This turns Ink's styling on (the chalk instance Ink itself uses)
+ * until the returned function is called, so a test can see bold, underline
+ * and colour. quill's own NO_COLOR handling is unaffected.
+ */
+export async function withInkStyles(): Promise<() => void> {
+  const fromInk = createRequire(createRequire(import.meta.url).resolve("ink"));
+  const { default: chalk } = (await import(fromInk.resolve("chalk"))) as { default: { level: number } };
+  const before = chalk.level;
+  chalk.level = 3;
+  return () => {
+    chalk.level = before;
+  };
 }
