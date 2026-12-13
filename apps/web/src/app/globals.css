@@ -320,7 +320,9 @@
   --dur-press: 140ms;
   --dur-exit: 140ms;
   --dur-pop: 180ms;
+  --dur-swap: 160ms; /* icon and label cross-fades (§4.1 step 2) */
   --dur-enter: 220ms;
+  --dur-indicator: 240ms; /* tab and segmented-control indicator (§4.5) */
   --dur-sheet: 320ms;
   --dur-sheet-exit: 220ms;
   --dur-toast: 400ms;
@@ -416,5 +418,129 @@
 
   ::selection {
     background-color: var(--accent-tint);
+  }
+}
+
+/* ---------- Interaction rules (§3.2, §7.10) ---------- */
+
+/* Hover exists only on fine pointers. Overrides Tailwind's `hover:` (which
+   only checks `hover: hover`) so a tap never leaves a hover state behind. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
+@layer components {
+  /* Grows a small control's hit area to 44px on coarse pointers without
+     changing its visual size or the page width (§3.2 Touch). */
+  .hit-area {
+    position: relative;
+  }
+  @media (pointer: coarse) {
+    .hit-area::before {
+      content: "";
+      position: absolute;
+      inset: 50% auto auto 50%;
+      width: max(100%, var(--spacing-hit));
+      height: max(100%, var(--spacing-hit));
+      translate: -50% -50%;
+    }
+  }
+
+  /* Press feedback and colour hovers for small controls (§4.1): only these
+     properties, never `transition: all`. */
+  .pressable {
+    transition-property: color, background-color, box-shadow, scale;
+    transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-hover), var(--dur-press);
+    transition-timing-function: var(--ease-hover), var(--ease-hover), var(--ease-hover), var(--ease-out);
+  }
+  .pressable:active {
+    scale: var(--press-scale);
+  }
+
+  /* A segmented control's selected surface travelling between items (§4.5). */
+  .segment-indicator {
+    transition: transform var(--dur-indicator) var(--ease-in-out);
+  }
+
+  /* Two icons in one place, cross-faded (§4.1 step 2). */
+  .swap-icon {
+    transition:
+      opacity var(--dur-swap) var(--ease-out),
+      filter var(--dur-swap) var(--ease-out),
+      scale var(--dur-swap) var(--ease-out);
+  }
+  .swap-icon[data-hidden="true"] {
+    opacity: 0;
+    filter: blur(2px);
+    scale: 0.9;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pressable:active {
+      scale: none;
+    }
+    .segment-indicator {
+      transition: none;
+    }
+    .swap-icon[data-hidden="true"] {
+      filter: none;
+      scale: none;
+    }
+  }
+
+  /* The one hero entrance (direction.md, Motion): fade and rise 12px. Under
+     reduced motion it is opacity only. Transforms don't count toward CLS. */
+  .hero-enter {
+    animation: hero-enter var(--dur-reveal) var(--ease-out) backwards;
+    animation-delay: var(--enter-delay, 0ms);
+  }
+  .hero-enter-1 {
+    --enter-delay: var(--hero-delay-1);
+  }
+  .hero-enter-2 {
+    --enter-delay: var(--hero-delay-2);
+  }
+  .hero-enter-3 {
+    --enter-delay: var(--hero-delay-3);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-enter {
+      animation-name: hero-fade;
+    }
+  }
+
+  /* The scene slot is sized by the layout, never by its content, so it can
+     be a size container: on screens too short for a legible scene it drops
+     the scene instead of letting the page scroll (ADR 0001). */
+  .scene-slot {
+    container: scene-slot / size;
+  }
+  @container scene-slot (max-height: 15rem) {
+    .scene-frame {
+      display: none;
+    }
+  }
+}
+
+:root {
+  --hero-delay-1: 60ms;
+  --hero-delay-2: 120ms;
+  --hero-delay-3: 200ms;
+}
+
+@keyframes hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+@keyframes hero-fade {
+  from {
+    opacity: 0;
   }
 }

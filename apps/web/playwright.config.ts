@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 3100;
+// Override with PW_PORT when several checkouts run e2e at once (reuseExistingServer would hit the wrong app).
+const PORT = Number(process.env.PW_PORT ?? 3100);
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
