@@ -103,3 +103,10 @@ export function columns(rows: ReadonlyArray<readonly [string, string]>, gap = 2)
   const width = Math.max(0, ...rows.map(([left]) => displayWidth(left)));
   return rows.map(([left, right]) => `${padEnd(left, width + gap)}${right}`.trimEnd());
 }
+
+/** Local `YYYY-MM-DD HH:mm` of an ISO-8601 timestamp. */
+export function formatDate(iso: string): string {
+  const d = new Date(iso);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}

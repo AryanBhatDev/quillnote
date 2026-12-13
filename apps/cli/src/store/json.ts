@@ -59,5 +59,18 @@ export function jsonStore(dir: string, now: () => Date = () => new Date()): Stor
       await write({ version: VERSION, notes: [...file.notes, note] });
       return note;
     },
+
+    async remove(id: string) {
+      const file = await read();
+      const notes = file.notes.filter((n) => n.id !== id);
+      if (notes.length === file.notes.length) return false;
+      await write({ version: VERSION, notes });
+      return true;
+    },
+
+    async import(notes: readonly Note[]) {
+      const file = await read();
+      await write({ version: VERSION, notes: [...file.notes, ...notes] });
+    },
   };
 }
