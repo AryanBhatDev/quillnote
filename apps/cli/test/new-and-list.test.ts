@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { quill, tempDir } from "./helpers.js";
@@ -35,6 +35,19 @@ const note = (id: string, title: string, updatedAt: string) => ({
   tags: [],
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt,
+});
+
+describe("quill new writing to disk", () => {
+  it("creates the notes folder if needed and leaves only notes.json behind", async () => {
+    const dir = join(await tempDir(), "nested", "notes");
+
+    await quill(["new", "One"], { env: { NOTE_DIR: dir } });
+    await quill(["new", "Two"], { env: { NOTE_DIR: dir } });
+
+    expect(await readdir(dir)).toEqual(["notes.json"]);
+    const file = JSON.parse(await readFile(join(dir, "notes.json"), "utf8"));
+    expect(file.notes.map((n: { title: string }) => n.title)).toEqual(["One", "Two"]);
+  });
 });
 
 describe("quill new with more than one line", () => {
