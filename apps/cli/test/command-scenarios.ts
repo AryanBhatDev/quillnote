@@ -50,6 +50,15 @@ export const commandScenarios: Scenario[] = [
     ].join("\n"),
   },
 
+  {
+    name: "show dims only the metadata line on a terminal",
+    notes: [groceries],
+    argv: ["show", "k3f9a2"],
+    isTTY: true,
+    code: 0,
+    stdout: /^  Groceries\n  \u001b\[2mk3f9a2 · home, errands · edited 2026-01-03 10:30\u001b\[0m\n\n  - milk\n/,
+  },
+
   // Ids and prefixes
   {
     name: "show resolves an unambiguous id prefix",
