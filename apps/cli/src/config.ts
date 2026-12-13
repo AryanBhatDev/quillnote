@@ -88,16 +88,17 @@ export interface Resolved extends Config {
 }
 
 /**
- * Resolution order: NOTE_DIR → config file → setup. Setup (the TTY wizard)
- * arrives in a later ticket; until then, and always when stdin/stdout isn't a
- * terminal, no folder is a two-line error naming both fixes.
+ * Resolution order: NOTE_DIR → config file → `setup` (the first-run wizard,
+ * passed only when stdin and stdout are a terminal). With no setup, no folder
+ * is a two-line error naming both fixes, so scripts never wait for input.
  */
-export async function resolveConfig(env: Env, cwd: string): Promise<Resolved> {
+export async function resolveConfig(env: Env, cwd: string, setup?: () => Promise<Config>): Promise<Resolved> {
   const saved = await readConfig(env);
   if (env.NOTE_DIR) {
     return { dir: expandPath(env.NOTE_DIR, env, cwd), format: saved?.format ?? "json", source: "env" };
   }
   if (saved) return { ...saved, source: "config" };
+  if (setup) return { ...(await setup()), source: "config" };
   throw notSetUp();
 }
 

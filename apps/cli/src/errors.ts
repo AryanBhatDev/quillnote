@@ -23,4 +23,6 @@ export class UsageError extends QuillError {
   }
 }
 
-export const ExitCode = { ok: 0, error: 1, usage: 2 } as const;
+export const ExitCode = { ok: 0, error: 1, usage: 2,
+  /** Ctrl+C, as shells report it (128 + SIGINT). */
+  cancelled: 130 } as const;

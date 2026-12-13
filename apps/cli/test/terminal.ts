@@ -1,0 +1,90 @@
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { render } from "ink-testing-library";
+import type { ReactElement } from "react";
+import { run } from "../src/run.js";
+import { collect, tempDir, type Result } from "./helpers.js";
+
+/** Raw key sequences a terminal sends. */
+export const KEY = {
+  enter: "\r",
+  up: "\u001b[A",
+  down: "\u001b[B",
+  left: "\u001b[D",
+  right: "\u001b[C",
+  tab: "\t",
+  backspace: "\u007f",
+  escape: "\u001b",
+  ctrlC: "\u0003",
+  ctrlU: "\u0015",
+} as const;
+
+export interface TerminalOptions {
+  env?: Record<string, string | undefined>;
+  home?: string;
+  cwd?: string;
+}
+
+export interface Terminal {
+  /** Resolves when quill exits. */
+  result: Promise<Result>;
+  /** The screen as Ink last drew it ("" before anything is drawn). */
+  screen(): string;
+  /** Waits until the screen shows `text`, failing with the screen after 2s. */
+  waitFor(text: string | RegExp): Promise<string>;
+  /** Types keys or text, one write each, letting Ink handle each before the next. */
+  press(...keys: string[]): Promise<void>;
+}
+
+/**
+ * Runs quill through `run()` as if in a real terminal: stdin and stdout are
+ * TTYs, and interactive screens are drawn by ink-testing-library, so a test
+ * can read the screen and type keys. Plain output still lands in `result`.
+ */
+export async function terminal(args: string[], options: TerminalOptions = {}): Promise<Terminal> {
+  const home = options.home ?? (await tempDir());
+  const screens: ReturnType<typeof render>[] = [];
+  const stdin = Object.assign(new PassThrough(), { isTTY: true });
+  const stdout = collect();
+  const stderr = collect();
+  const result = run({
+    argv: args,
+    env: { HOME: home, XDG_CONFIG_HOME: join(home, ".config"), NO_COLOR: "1", ...options.env },
+    stdin,
+    stdout: stdout.stream,
+    stderr: stderr.stream,
+    isTTY: true,
+    cwd: options.cwd ?? home,
+    render: (tree: ReactElement) => {
+      const instance = render(tree);
+      screens.push(instance);
+      return instance;
+    },
+  }).then((code) => ({ code, stdout: stdout.text(), stderr: stderr.text() }));
+
+  const screen = () => screens.at(-1)?.lastFrame() ?? "";
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  return {
+    result,
+    screen,
+    async waitFor(text) {
+      const deadline = Date.now() + 2000;
+      const matches = () => (typeof text === "string" ? screen().includes(text) : text.test(screen()));
+      while (!matches()) {
+        if (Date.now() > deadline) throw new Error(`Timed out waiting for ${String(text)}. Screen:\n${screen()}`);
+        await tick();
+      }
+      return screen();
+    },
+    async press(...keys) {
+      for (const key of keys) {
+        // A screen that just appeared starts listening for keys in an effect, a moment after it's drawn.
+        await tick();
+        const current = screens.at(-1);
+        if (!current) throw new Error("Nothing is on screen to type into.");
+        current.stdin.write(key);
+      }
+    },
+  };
+}
