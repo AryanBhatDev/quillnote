@@ -12,12 +12,13 @@ export type Command =
   /** Stop typing and keep the filter. */
   | { type: "search-done" }
   /** Drop the search and show every note. */
-  | { type: "search-clear" };
+  | { type: "search-clear" }
+  /** #19: write a note in the TUI, open the selected one in the editor, delete it. */
+  | { type: "new" }
+  | { type: "edit" }
+  | { type: "delete" };
 
-/**
- * The footer: every action, always visible. `n`, `e`, `d` and `/` arrive in
- * #18/#19; they're shown now so the footer never changes shape.
- */
+/** The footer: every action, always visible. */
 export const FOOTER_KEYS = [
   ["n", "new"],
   ["e", "edit"],
@@ -30,6 +31,9 @@ export const FOOTER_KEYS = [
 export function commandFor(input: string, key: Key): Command | undefined {
   if (key.ctrl && input === "c") return { type: "quit" };
   if (input === "q") return { type: "quit" };
+  if (input === "n") return { type: "new" };
+  if (input === "e") return { type: "edit" };
+  if (input === "d") return { type: "delete" };
   if (key.downArrow || input === "j") return { type: "move", by: 1 };
   if (key.upArrow || input === "k") return { type: "move", by: -1 };
   if (key.pageDown) return { type: "page", direction: 1 };

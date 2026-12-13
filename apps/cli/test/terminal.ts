@@ -45,6 +45,8 @@ export interface Terminal {
   press(...keys: string[]): Promise<void>;
   /** Resizes the terminal, as when the user drags the window. */
   resize(columns: number, rows: number): void;
+  /** How many interactive screens are drawn right now (0 while quill has handed the terminal to an editor). */
+  mounted(): number;
 }
 
 /**
@@ -55,6 +57,7 @@ export interface Terminal {
 export async function terminal(args: string[], options: TerminalOptions = {}): Promise<Terminal> {
   const home = options.home ?? (await tempDir());
   const screens: ReturnType<typeof render>[] = [];
+  let mounted = 0;
   const size = { columns: options.columns ?? 100, rows: options.rows ?? 30 };
   const stdin = Object.assign(new PassThrough(), { isTTY: true });
   const stdout = collect();
@@ -70,6 +73,12 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
     render: (tree: ReactElement) => {
       const instance = render(tree);
       screens.push(instance);
+      mounted++;
+      const unmount = instance.unmount;
+      instance.unmount = () => {
+        mounted--;
+        unmount();
+      };
       setSize(instance.stdout, size);
       return instance;
     },
@@ -90,6 +99,7 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
       }
       return screen();
     },
+    mounted: () => mounted,
     resize(columns, rows) {
       size.columns = columns;
       size.rows = rows;

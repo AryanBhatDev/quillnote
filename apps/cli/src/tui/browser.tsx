@@ -1,8 +1,10 @@
 import { Box, Text, useInput, useWindowSize } from "ink";
-import { useReducer } from "react";
+import { useReducer, useState } from "react";
 import type { Note } from "../note.js";
-import { formatDate, truncate } from "../ui/format.js";
+import type { Store } from "../store/store.js";
+import { formatDate, MAX_TITLE, truncate } from "../ui/format.js";
 import { Accent, Dim, KeyHints, Pointer, TextField } from "../ui/kit/index.js";
+import { DeleteQuestion, failure, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
 import type { Hit } from "./fuzzy.js";
 import { commandFor, FOOTER_KEYS, SEARCH_KEYS, searchCommandFor } from "./keys.js";
 import { type Layout, LIST_PREVIEW_GAP, layoutFor } from "./layout.js";
@@ -10,7 +12,21 @@ import { initialState, reduce, type Search, scrollTop, shown } from "./state.js"
 
 export interface BrowserProps {
   notes: readonly Note[];
+  /** Where n and d write (#19). */
+  store: Store;
+  /** Set when the browser comes back after the editor: what to restore and the outcome to show. */
+  resume?: Resume | undefined;
   onQuit(): void;
+  /** `e`: the browser closes so the editor can have the terminal, then `browse()` opens it again. */
+  onEdit(note: Note, resume: Pick<Resume, "search">): void;
+}
+
+export interface Resume {
+  /** The search that was on, kept as a filter. */
+  search?: Search | undefined;
+  /** The note to select (the one that was edited). */
+  select: string;
+  feedback: Feedback;
 }
 
 /**
@@ -18,38 +34,94 @@ export interface BrowserProps {
  * preview of the selected note, one blank line, then the keys footer.
  * Navigation redraws instantly; nothing here animates.
  */
-export function Browser({ notes, onQuit }: BrowserProps) {
+export function Browser({ notes, store, resume, onQuit, onEdit }: BrowserProps) {
   const { columns, rows } = useWindowSize();
   const layout = layoutFor(columns, rows);
-  const [state, dispatch] = useReducer(reduce, notes, initialState);
-
-  useInput((input, key) => {
-    const command = state.search?.typing ? searchCommandFor(input, key) : commandFor(input, key);
-    if (!command) return;
-    switch (command.type) {
-      case "quit":
-        return onQuit();
-      case "move":
-        return dispatch({ type: "move", by: command.by, rows: layout.listRows });
-      case "page":
-        return dispatch({ type: "move", by: command.direction * layout.listRows, rows: layout.listRows });
-      case "search":
-      case "search-done":
-        return dispatch({ type: command.type });
-      case "search-clear":
-        return dispatch({ type: "search-clear", rows: layout.listRows });
-    }
-  });
-
+  const [state, dispatch] = useReducer(reduce, notes, (notes) =>
+    resume
+      ? reduce(
+          { ...initialState(notes), ...(resume.search ? { search: { ...resume.search, typing: false } } : {}) },
+          { type: "loaded", notes, select: resume.select, rows: layout.listRows },
+        )
+      : initialState(notes),
+  );
+  const [task, setTask] = useState<Task>();
+  const [feedback, setFeedback, dismiss] = useFeedback(resume?.feedback);
   const { notes: listed, hits } = shown(state);
   const selected = listed[state.selected];
+
+  /** Runs a store write: pending (a spinner only after 150ms), then re-list, select, and ✓ or ✗. */
+  const write = async (pending: string, action: () => Promise<{ done: string; select?: string }>) => {
+    setTask(undefined);
+    setFeedback({ state: "pending", text: pending });
+    try {
+      const { done, select } = await action();
+      dispatch({ type: "loaded", notes: await store.list(), rows: layout.listRows, ...(select ? { select } : {}) });
+      setFeedback({ state: "success", text: done });
+    } catch (error) {
+      setFeedback(failure(error));
+    }
+  };
+
+  useInput(
+    (input, key) => {
+      const command = state.search?.typing ? searchCommandFor(input, key) : commandFor(input, key);
+      if (!command) return;
+      dismiss();
+      switch (command.type) {
+        case "quit":
+          return onQuit();
+        case "move":
+          return dispatch({ type: "move", by: command.by, rows: layout.listRows });
+        case "page":
+          return dispatch({ type: "move", by: command.direction * layout.listRows, rows: layout.listRows });
+        case "search":
+        case "search-done":
+          return dispatch({ type: command.type });
+        case "search-clear":
+          return dispatch({ type: "search-clear", rows: layout.listRows });
+        case "new":
+          return setTask({ kind: "new" });
+        case "delete":
+          return selected && setTask({ kind: "delete", note: selected });
+        case "edit":
+          return selected && onEdit(selected, { search: state.search });
+      }
+    },
+    { isActive: !task && feedback.state !== "pending" },
+  );
+
   // Re-derived on every draw, so a resize keeps the selection on screen.
   const top = scrollTop(state.top, state.selected, layout.listRows, listed.length);
 
   return (
     <Box flexDirection="column" paddingLeft={2} paddingTop={1} rowGap={1} height={rows}>
       <Box flexGrow={1} flexDirection={layout.kind === "split" ? "row" : "column"} columnGap={LIST_PREVIEW_GAP} rowGap={1}>
-        {selected ? (
+        {task?.kind === "new" ? (
+          <NewNoteBox
+            title={task.title}
+            onTitle={(title) => setTask({ kind: "new", title })}
+            onCancel={() => setTask(undefined)}
+            onSave={(draft) =>
+              write("Saving…", async () => {
+                const note = await store.create({ ...draft, tags: [] });
+                return { done: `Saved ${note.id}  ${truncate(note.title, MAX_TITLE)}`, select: note.id };
+              })
+            }
+          />
+        ) : task?.kind === "delete" ? (
+          <DeleteQuestion
+            note={task.note}
+            onAnswer={(yes) =>
+              yes
+                ? write("Deleting…", async () => {
+                    await store.remove(task.note.id);
+                    return { done: `Deleted ${task.note.id}  ${truncate(task.note.title, MAX_TITLE)}` };
+                  })
+                : setTask(undefined)
+            }
+          />
+        ) : selected ? (
           <>
             <NoteList notes={listed} hits={hits} selected={state.selected} top={top} layout={layout} />
             <Preview note={selected} hit={hits?.[state.selected]} layout={layout} />
@@ -60,10 +132,10 @@ export function Browser({ notes, onQuit }: BrowserProps) {
           <Empty />
         )}
       </Box>
-      {state.search ? (
+      {state.search && !task && feedback.state === "idle" ? (
         <SearchFooter search={state.search} onChange={(query) => dispatch({ type: "query", query })} onDone={() => dispatch({ type: "search-done" })} />
       ) : (
-        <KeyHints keys={FOOTER_KEYS} />
+        <Footer feedback={feedback} keys={task ? taskKeys(task) : FOOTER_KEYS} />
       )}
     </Box>
   );

@@ -16,11 +16,13 @@ export interface Layout {
 /**
  * Where everything goes for a terminal `columns` × `rows`. The frame is: a
  * blank top line, the 2-column margin on both sides, the notes, one blank
- * line, then the one-line footer.
+ * line, then the footer. The footer is one line of key hints at rest but two
+ * for a ✗ error (#19), so its second line is always kept free and the notes
+ * never move when an error appears.
  */
 export function layoutFor(columns: number, rows: number): Layout {
   const width = Math.max(10, columns - 4);
-  const body = Math.max(2, rows - 3);
+  const body = Math.max(2, rows - 4);
   if (width >= SPLIT_MIN_WIDTH) {
     const listWidth = Math.min(48, Math.max(24, Math.round(width * 0.4)));
     return { kind: "split", listWidth, previewWidth: width - listWidth - GAP, listRows: body, previewRows: body };

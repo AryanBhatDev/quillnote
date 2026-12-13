@@ -35,7 +35,14 @@ export type Action =
   /** Enter: stop typing, keep the filter. */
   | { type: "search-done" }
   /** Esc: drop the search and show every note, keeping the selected note selected. */
-  | { type: "search-clear"; rows: number };
+  | { type: "search-clear"; rows: number }
+  /**
+   * The notes after a write (#19). The note with id `select` is selected (a new
+   * or edited note); without it, or when it's gone (a delete), the selection
+   * stays at the same position, which is the next note. A search stays on,
+   * unless the note to select doesn't match it.
+   */
+  | { type: "loaded"; notes: readonly Note[]; select?: string; rows: number };
 
 export const initialState = (notes: readonly Note[]): BrowserState => ({ notes, selected: 0, top: 0 });
 
@@ -81,6 +88,18 @@ export function reduce(state: BrowserState, action: Action): BrowserState {
       const selected = Math.max(0, current ? state.notes.indexOf(current) : 0);
       const { search: _, ...rest } = state;
       return { ...rest, selected, top: scrollTop(state.top, selected, action.rows, state.notes.length) };
+    }
+    case "loaded": {
+      let next: BrowserState = { ...state, notes: action.notes };
+      const find = (s: BrowserState) => shown(s).notes.findIndex((n) => n.id === action.select);
+      if (action.select !== undefined && next.search && find(next) < 0) {
+        const { search: _, ...rest } = next;
+        next = rest;
+      }
+      const listed = shown(next).notes;
+      const found = action.select === undefined ? -1 : find(next);
+      const selected = found >= 0 ? found : clamp(state.selected, 0, listed.length - 1);
+      return { ...next, selected, top: scrollTop(state.top, selected, action.rows, listed.length) };
     }
   }
 }
