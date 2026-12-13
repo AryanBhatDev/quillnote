@@ -1,0 +1,420 @@
+/*
+ * quillnote design tokens. Source of truth: DESIGN-DIRECTIONS.md §3, as
+ * adapted by docs/design/direction.md. Every value a component uses comes
+ * from here; no arbitrary values or raw hex in components.
+ *
+ * - Colours are `light-dark(<light>, <dark>)` on `:root, [data-color-scheme]`.
+ *   Dark is the default; the light scheme follows the system setting, and any
+ *   subtree can switch with `data-color-scheme="light|dark"`.
+ * - Tailwind utilities mirror the variable names: `bg-bg-2`, `text-text-3`,
+ *   `border-line-1`, `shadow-elev-2`, `rounded-lg`, `ease-out`, `h-control`.
+ * - Spacing utilities use Tailwind's 4px base, so `p-6` is `--space-6`.
+ * - Motion tokens are mirrored in src/lib/design/motion.ts; a test keeps them
+ *   in step.
+ */
+@import "tailwindcss";
+
+/* ---------- Colour (§3.4) ---------- */
+
+:root,
+[data-color-scheme] {
+  --bg-0: light-dark(#fbfbfc, #08090a);
+  --bg-1: light-dark(#ffffff, #0e0f11);
+  --bg-2: light-dark(#ffffff, #141518);
+  --bg-3: light-dark(#ffffff, #1b1c20);
+  --bg-well: light-dark(#f3f4f6, #1b1c20);
+  --bg-hover: light-dark(rgb(11 13 18 / 0.04), rgb(255 255 255 / 0.04));
+  --bg-active: light-dark(rgb(11 13 18 / 0.07), rgb(255 255 255 / 0.07));
+
+  --line-1: light-dark(rgb(11 13 18 / 0.07), rgb(255 255 255 / 0.07));
+  --line-2: light-dark(rgb(11 13 18 / 0.1), rgb(255 255 255 / 0.11));
+  --edge: light-dark(#80868f, #686d77);
+
+  --text-1: light-dark(#0b0d12, #f7f8f8);
+  --text-2: light-dark(#3c4250, #c9cdd4);
+  --text-3: light-dark(#5f6673, #8a8f98);
+  --text-4: light-dark(#858b96, #65696f); /* disabled and decorative only, never for reading */
+
+  --accent: light-dark(#2563eb, #5e9bff);
+  --accent-text: light-dark(#1d57d6, #82b1ff);
+  --accent-tint: light-dark(#e9effd, #1e2838);
+  --accent-solid: light-dark(#2563eb, #2563eb); /* the single upgrade moment only */
+
+  --primary: light-dark(#0b0d12, #e6e7ea);
+  --on-primary: light-dark(#ffffff, #08090a);
+  --primary-hover: light-dark(#262a33, #ffffff);
+
+  --success: light-dark(#13804b, #4cc38a);
+  --success-tint: light-dark(#e7f2ed, #1c2d28);
+  --success-ink: light-dark(#0f6e40, #4cc38a);
+
+  --danger: light-dark(#d1302b, #ff7369);
+  --danger-tint: light-dark(#faeaea, #352223);
+  --danger-ink: light-dark(#b8271f, #ff7369);
+  --danger-solid: light-dark(#ce2f35, #ce2f35);
+
+  --warning: light-dark(#a15c00, #f2b544);
+  --warning-tint: light-dark(#f6efe6, #332b1e);
+  --warning-ink: light-dark(#8f5100, #f2b544);
+
+  --cat-amber: light-dark(#b86a00, #f2a93b);
+  --cat-pink: light-dark(#c2387e, #f27ab4);
+  --cat-neutral: var(--text-3);
+
+  --scrim: light-dark(rgb(11 13 18 / 0.32), rgb(0 0 0 / 0.6));
+
+  /* z-index (§3.6) */
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-header: 30;
+  --z-overlay: 40;
+  --z-toast: 50;
+}
+
+/* Scheme selection: dark unless the system asks for light. */
+:root {
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+  }
+}
+[data-color-scheme="dark"] {
+  color-scheme: dark;
+}
+[data-color-scheme="light"] {
+  color-scheme: light;
+}
+
+/* ---------- Elevation (§3.6). Shadows differ in shape per scheme, so they
+   can't use light-dark(); dark is the default, light overrides. ---------- */
+
+:root,
+[data-color-scheme="dark"] {
+  --elev-1: inset 0 0 0 1px var(--line-2);
+  --elev-2:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 6px rgb(0 0 0 / 0.35),
+    0 12px 32px -8px rgb(0 0 0 / 0.6);
+  --elev-3:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 64px -12px rgb(0 0 0 / 0.7),
+    0 8px 16px -8px rgb(0 0 0 / 0.5);
+  --elev-frame: inset 0 0 0 1px var(--line-2), 0 24px 80px -16px rgb(0 0 0 / 0.8);
+  --elev-secondary:
+    inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.04),
+    0 0 0 1px rgb(0 0 0 / 0.6), 0 2px 4px rgb(0 0 0 / 0.2);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-color-scheme="dark"]) {
+    --elev-1: 0 0 0 1px var(--line-2), 0 1px 2px rgb(11 13 18 / 0.04);
+    --elev-2:
+      0 0 0 1px rgb(11 13 18 / 0.08), 0 2px 6px rgb(50 50 93 / 0.08),
+      0 16px 32px -8px rgb(50 50 93 / 0.16);
+    --elev-3:
+      0 0 0 1px rgb(11 13 18 / 0.08), 0 30px 60px -12px rgb(50 50 93 / 0.25),
+      0 18px 36px -18px rgb(0 0 0 / 0.3);
+    --elev-frame: var(--elev-3);
+    --elev-secondary: 0 0 0 1px var(--line-2);
+  }
+}
+[data-color-scheme="light"] {
+  --elev-1: 0 0 0 1px var(--line-2), 0 1px 2px rgb(11 13 18 / 0.04);
+  --elev-2:
+    0 0 0 1px rgb(11 13 18 / 0.08), 0 2px 6px rgb(50 50 93 / 0.08),
+    0 16px 32px -8px rgb(50 50 93 / 0.16);
+  --elev-3:
+    0 0 0 1px rgb(11 13 18 / 0.08), 0 30px 60px -12px rgb(50 50 93 / 0.25),
+    0 18px 36px -18px rgb(0 0 0 / 0.3);
+  --elev-frame: var(--elev-3);
+  --elev-secondary: 0 0 0 1px var(--line-2);
+}
+
+/* ---------- Tailwind theme: colour, shadow and font utilities ---------- */
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg-0: var(--bg-0);
+  --color-bg-1: var(--bg-1);
+  --color-bg-2: var(--bg-2);
+  --color-bg-3: var(--bg-3);
+  --color-bg-well: var(--bg-well);
+  --color-bg-hover: var(--bg-hover);
+  --color-bg-active: var(--bg-active);
+  --color-line-1: var(--line-1);
+  --color-line-2: var(--line-2);
+  --color-edge: var(--edge);
+  --color-text-1: var(--text-1);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-text-4: var(--text-4);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-tint: var(--accent-tint);
+  --color-accent-solid: var(--accent-solid);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-success: var(--success);
+  --color-success-tint: var(--success-tint);
+  --color-success-ink: var(--success-ink);
+  --color-danger: var(--danger);
+  --color-danger-tint: var(--danger-tint);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-solid: var(--danger-solid);
+  --color-warning: var(--warning);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-ink: var(--warning-ink);
+  --color-cat-amber: var(--cat-amber);
+  --color-cat-pink: var(--cat-pink);
+  --color-cat-neutral: var(--cat-neutral);
+  --color-scrim: var(--scrim);
+
+  --shadow-*: initial;
+  --shadow-elev-1: var(--elev-1);
+  --shadow-elev-2: var(--elev-2);
+  --shadow-elev-3: var(--elev-3);
+  --shadow-elev-frame: var(--elev-frame);
+  --shadow-elev-secondary: var(--elev-secondary);
+
+  --font-*: initial;
+  /* next/font's variables already carry each face's metric-matched fallback. */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono);
+}
+
+/* ---------- Tailwind theme: scheme-independent tokens ---------- */
+
+@theme static {
+  /* Breakpoints used by the token tables (§3.1, §3.3). */
+  --breakpoint-*: initial;
+  --breakpoint-sm: 40rem; /* 640 */
+  --breakpoint-md: 48rem; /* 768 */
+  --breakpoint-lg: 64rem; /* 1024 */
+  --breakpoint-xl: 80rem; /* 1280 */
+
+  /* Spacing (§3.1): Tailwind's 4px base. --space-N is N × 4px. */
+  --spacing: 0.25rem;
+  --space-0-5: 0.125rem;
+  --space-1: 0.25rem;
+  --space-1-5: 0.375rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-24: 6rem;
+  --space-32: 8rem;
+
+  /* Layout (§3.1). Responsive ones are overridden below. */
+  --spacing-gutter: 1rem;
+  --spacing-section-y: 4.5rem;
+  --spacing-header: 3.5rem;
+  --spacing-panel-header: 3rem;
+  --spacing-sidebar: 15rem;
+  --spacing-rail: 3rem;
+  --spacing-panel-inset: 0.5rem;
+  --spacing-control-sm: 1.75rem;
+  --spacing-control: 2rem;
+  --spacing-control-lg: 2.5rem;
+  --spacing-row: 2.75rem;
+  --spacing-row-dense: 2.25rem;
+  --spacing-nav-row: 1.75rem;
+  --spacing-hit: 2.75rem;
+
+  --container-*: initial;
+  --container-page: 78rem; /* 1248, the --container of §3.1 */
+  --container-wide: 84rem; /* 1344 */
+  --container-text: 40rem; /* 640 */
+  --container-headline: 47.5rem; /* 760, the hero H1 measure (§6) */
+  --container-lead: 35rem; /* 560, the lead measure (§3.2) */
+
+  /* Type (§3.3). Weights: never 700. */
+  --font-weight-*: initial;
+  --font-weight-regular: 400;
+  --font-weight-medium: 510;
+  --font-weight-display: 540;
+  --font-weight-display-strong: 560;
+  --font-weight-semibold: 590;
+
+  --text-*: initial;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-2xs--letter-spacing: 0.01em;
+  --text-2xs--font-weight: 510;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-sm--letter-spacing: -0.005em;
+  --text-md: 0.875rem;
+  --text-md--line-height: 1.25rem;
+  --text-md--letter-spacing: -0.006em;
+  --text-lg: 0.9375rem;
+  --text-lg--line-height: 1.5rem;
+  --text-lg--letter-spacing: -0.011em;
+  --text-lg--font-weight: 510;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.75rem;
+  --text-title--letter-spacing: -0.012em;
+  --text-title--font-weight: 590;
+  --text-page: 1.5rem;
+  --text-page--line-height: 2rem;
+  --text-page--letter-spacing: -0.015em;
+  --text-page--font-weight: 590;
+  --text-mono-xs: 0.75rem;
+  --text-mono-xs--line-height: 1rem;
+  --text-mono-sm: 0.8125rem;
+  --text-mono-sm--line-height: 1.25rem;
+
+  /* Marketing scale, <768 values; 768 and 1280 overrides below. */
+  --text-hero: 2.5rem;
+  --text-hero--line-height: 2.75rem;
+  --text-hero--letter-spacing: -0.03em;
+  --text-hero--font-weight: 540;
+  --text-d1: 2rem;
+  --text-d1--line-height: 2.25rem;
+  --text-d1--letter-spacing: -0.024em;
+  --text-d1--font-weight: 540;
+  --text-d2: 1.5rem;
+  --text-d2--line-height: 2rem;
+  --text-d2--letter-spacing: -0.016em;
+  --text-d2--font-weight: 540;
+  --text-d3: 1.25rem;
+  --text-d3--line-height: 1.75rem;
+  --text-d3--letter-spacing: -0.012em;
+  --text-d3--font-weight: 560;
+  --text-lead: 1.0625rem;
+  --text-lead--line-height: 1.625rem;
+  --text-lead--letter-spacing: -0.006em;
+  --text-body-m: 0.9375rem;
+  --text-body-m--line-height: 1.5rem;
+  --text-body-m--letter-spacing: -0.006em;
+  --text-eyebrow: 0.8125rem;
+  --text-eyebrow--line-height: 1.25rem;
+
+  /* Radii (§3.5) */
+  --radius-*: initial;
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-full: 9999px;
+
+  /* Motion (§3.7). Mirrored in src/lib/design/motion.ts. */
+  --ease-*: initial;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-hover: ease;
+  --dur-instant: 0ms;
+  --dur-hover: 120ms;
+  --dur-press: 140ms;
+  --dur-exit: 140ms;
+  --dur-pop: 180ms;
+  --dur-enter: 220ms;
+  --dur-sheet: 320ms;
+  --dur-sheet-exit: 220ms;
+  --dur-toast: 400ms;
+  --dur-success: 1200ms;
+  --dur-reveal: 600ms;
+  --stagger: 40ms;
+  --press-scale: 0.97;
+  --press-scale-card: 0.98;
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --spacing-gutter: 1.5rem;
+  }
+}
+@media (min-width: 48rem) {
+  :root {
+    --spacing-section-y: 6rem;
+    --spacing-header: 4rem;
+    --text-hero: 3.5rem;
+    --text-hero--line-height: 3.75rem;
+    --text-d1: 2.5rem;
+    --text-d1--line-height: 2.75rem;
+    --text-d2: 1.75rem;
+    --text-d2--line-height: 2.25rem;
+    --text-d3: 1.375rem;
+    --text-d3--line-height: 1.875rem;
+    --text-lead: 1.0625rem;
+    --text-lead--line-height: 1.75rem;
+  }
+}
+@media (min-width: 80rem) {
+  :root {
+    --spacing-gutter: 2rem;
+    --spacing-section-y: 8rem;
+    --text-hero: 4.5rem;
+    --text-hero--line-height: 4.75rem;
+    --text-d1: 3rem;
+    --text-d1--line-height: 3.25rem;
+    --text-d2: 2rem;
+    --text-d2--line-height: 2.5rem;
+    --text-d3: 1.5rem;
+    --text-d3--line-height: 2rem;
+    --text-lead: 1.125rem;
+    --text-lead--line-height: 1.75rem;
+  }
+}
+
+/* ---------- Fonts ---------- */
+
+/* Metric-matched fallback for Geist Mono, named in src/app/fonts.ts. Geist Mono: 1000 upm, ascent 1005,
+   descent 295, no line gap, 600-unit advance, which Menlo and Courier New
+   share, so no size adjustment is needed. */
+@font-face {
+  font-family: "Geist Mono Fallback";
+  src: local("Menlo"), local("Courier New");
+  ascent-override: 100.5%;
+  descent-override: 29.5%;
+  line-gap-override: 0%;
+  size-adjust: 100%;
+}
+
+/* ---------- Base ---------- */
+
+@layer base {
+  html {
+    background-color: var(--bg-0);
+    color: var(--text-1);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    html {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+  }
+
+  /* The site is one 100dvh screen that never scrolls (ADR 0001). */
+  html,
+  body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--accent-tint);
+  }
+}
