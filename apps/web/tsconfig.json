@@ -1,0 +1,9 @@
+{
+  "extends": "@quillnote/tsconfig/nextjs.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["next-env.d.ts", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "e2e/**/*.ts", "*.ts", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}
