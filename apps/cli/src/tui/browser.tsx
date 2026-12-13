@@ -1,14 +1,20 @@
 import { Box, Text, useInput, useWindowSize } from "ink";
-import { useReducer } from "react";
+import { useReducer, useState } from "react";
+import type { Env } from "../context.js";
 import type { Note } from "../note.js";
+import type { Store } from "../store/store.js";
 import { formatDate, truncate } from "../ui/format.js";
-import { Dim, KeyHints, Pointer } from "../ui/kit/index.js";
+import { Dim, Pointer } from "../ui/kit/index.js";
+import { DELETE_KEYS, DeleteQuestion, failure, Footer, type Task, useFeedback } from "./actions.js";
 import { commandFor, FOOTER_KEYS } from "./keys.js";
 import { type Layout, LIST_PREVIEW_GAP, layoutFor } from "./layout.js";
 import { initialState, reduce, scrollTop } from "./state.js";
 
 export interface BrowserProps {
   notes: readonly Note[];
+  /** Where n/e/d write (#19), and the env that picks the editor. */
+  store: Store;
+  env: Env;
   onQuit(): void;
 }
 
@@ -17,32 +23,65 @@ export interface BrowserProps {
  * preview of the selected note, one blank line, then the keys footer.
  * Navigation redraws instantly; nothing here animates.
  */
-export function Browser({ notes, onQuit }: BrowserProps) {
+export function Browser({ notes, store, env, onQuit }: BrowserProps) {
   const { columns, rows } = useWindowSize();
   const layout = layoutFor(columns, rows);
   const [state, dispatch] = useReducer(reduce, notes, initialState);
-
-  useInput((input, key) => {
-    const command = commandFor(input, key);
-    if (!command) return;
-    switch (command.type) {
-      case "quit":
-        return onQuit();
-      case "move":
-        return dispatch({ type: "move", by: command.by, rows: layout.listRows });
-      case "page":
-        return dispatch({ type: "move", by: command.direction * layout.listRows, rows: layout.listRows });
-    }
-  });
-
+  const [task, setTask] = useState<Task>();
+  const [feedback, setFeedback, dismiss] = useFeedback();
   const selected = state.notes[state.selected];
+
+  /** Runs a store write: pending (a spinner only after 150ms), then re-list, select, and ✓ or ✗. */
+  const write = async (pending: string, action: () => Promise<{ done: string; select?: string }>) => {
+    setTask(undefined);
+    setFeedback({ state: "pending", text: pending });
+    try {
+      const { done, select } = await action();
+      dispatch({ type: "loaded", notes: await store.list(), rows: layout.listRows, ...(select ? { select } : {}) });
+      setFeedback({ state: "success", text: done });
+    } catch (error) {
+      setFeedback(failure(error));
+    }
+  };
+
+  useInput(
+    (input, key) => {
+      const command = commandFor(input, key);
+      if (!command) return;
+      dismiss();
+      switch (command.type) {
+        case "quit":
+          return onQuit();
+        case "move":
+          return dispatch({ type: "move", by: command.by, rows: layout.listRows });
+        case "page":
+          return dispatch({ type: "move", by: command.direction * layout.listRows, rows: layout.listRows });
+        case "delete":
+          return selected && setTask({ kind: "delete", note: selected });
+      }
+    },
+    { isActive: !task && feedback.state !== "pending" },
+  );
+
   // Re-derived on every draw, so a resize keeps the selection on screen.
   const top = scrollTop(state.top, state.selected, layout.listRows, state.notes.length);
 
   return (
     <Box flexDirection="column" paddingLeft={2} paddingTop={1} rowGap={1} height={rows}>
       <Box flexGrow={1} flexDirection={layout.kind === "split" ? "row" : "column"} columnGap={LIST_PREVIEW_GAP} rowGap={1}>
-        {selected ? (
+        {task?.kind === "delete" ? (
+          <DeleteQuestion
+            note={task.note}
+            onAnswer={(yes) =>
+              yes
+                ? write("Deleting…", async () => {
+                    await store.remove(task.note.id);
+                    return { done: `Deleted ${task.note.id}  ${task.note.title}` };
+                  })
+                : setTask(undefined)
+            }
+          />
+        ) : selected ? (
           <>
             <NoteList notes={state.notes} selected={state.selected} top={top} layout={layout} />
             <Preview note={selected} layout={layout} />
@@ -51,7 +90,7 @@ export function Browser({ notes, onQuit }: BrowserProps) {
           <Empty />
         )}
       </Box>
-      <KeyHints keys={FOOTER_KEYS} />
+      <Footer feedback={feedback} keys={task ? DELETE_KEYS : FOOTER_KEYS} />
     </Box>
   );
 }

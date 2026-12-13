@@ -15,7 +15,14 @@ export interface BrowserState {
   top: number;
 }
 
-export type Action = { type: "move"; by: number; rows: number };
+export type Action =
+  | { type: "move"; by: number; rows: number }
+  /**
+   * The notes after a write (#19). The note with id `select` is selected (a new
+   * or edited note); without it, or when it's gone (a delete), the selection
+   * stays at the same position, which is the next note.
+   */
+  | { type: "loaded"; notes: readonly Note[]; select?: string; rows: number };
 
 export const initialState = (notes: readonly Note[]): BrowserState => ({ notes, selected: 0, top: 0 });
 
@@ -24,6 +31,11 @@ export function reduce(state: BrowserState, action: Action): BrowserState {
     case "move": {
       const selected = clamp(state.selected + action.by, 0, state.notes.length - 1);
       return { ...state, selected, top: scrollTop(state.top, selected, action.rows, state.notes.length) };
+    }
+    case "loaded": {
+      const found = action.select === undefined ? -1 : action.notes.findIndex((n) => n.id === action.select);
+      const selected = found >= 0 ? found : clamp(state.selected, 0, action.notes.length - 1);
+      return { ...state, notes: action.notes, selected, top: scrollTop(state.top, selected, action.rows, action.notes.length) };
     }
   }
 }

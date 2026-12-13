@@ -9,7 +9,8 @@ import { Browser } from "./browser.js";
  * pressed while loading aren't sent to an empty list.
  */
 export async function browse(ctx: Context): Promise<number> {
-  const notes = await ctx.store().list();
-  await fullScreen<void>(ctx.ui, ({ done }) => <Browser notes={notes} onQuit={() => done()} />);
+  const store = ctx.store();
+  const notes = await store.list();
+  await fullScreen<void>(ctx.ui, ({ done }) => <Browser notes={notes} store={store} env={ctx.env} onQuit={() => done()} />);
   return ExitCode.ok;
 }
