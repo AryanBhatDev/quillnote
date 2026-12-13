@@ -51,6 +51,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@rive-app/react-canvas':
+        specifier: ^4.43.0
+        version: 4.43.0(react@19.3.1)
       geist:
         specifier: ^1.10.0
         version: 1.10.0(next@16.5.1(@playwright/test@1.66.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
@@ -407,6 +410,14 @@ packages:
 
   '@quansync/fs@1.1.0':
     resolution: {integrity: sha512-qAPG/t3HqML1TlN7sY/pTbEjzFVAKsMjNNMGheyDosro+kT4iw2KCUoHcVdmliwWjorm4elZbgNQyU2eD97eDg==}
+
+  '@rive-app/canvas@2.59.0':
+    resolution: {integrity: sha512-iTVN+OvKa0EIkCln0WyRjF/OaygMrXrQ9qoAeACF1tVHcVIs5mud7/BsI0flBWnjOYcqq1Q/63g+O9KZH4nKbw==}
+
+  '@rive-app/react-canvas@4.43.0':
+    resolution: {integrity: sha512-+7/7H+GVFa6kcERezfBbeXQxDZjwjC+EB/RoTWHR5bsvtg9R1V2yMqSkUsM+ZCzWQ0J8LIAMx/Ikg+riOPLJng==}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     resolution: {integrity: sha512-XvouOmCwiV6erLhn4u3gtzT3RE/tXmtG+0HS4r7t1sbUmSLzK4ZUsi8/dexfb/jGEgmjdh+9vWjsOz6pjpHw0Q==}
@@ -1752,6 +1763,13 @@ snapshots:
   '@quansync/fs@1.1.0':
     dependencies:
       quansync: 1.0.0
+
+  '@rive-app/canvas@2.59.0': {}
+
+  '@rive-app/react-canvas@4.43.0(react@19.3.1)':
+    dependencies:
+      '@rive-app/canvas': 2.59.0
+      react: 19.3.1
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     optional: true

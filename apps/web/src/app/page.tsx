@@ -1,8 +1,8 @@
+import { HeroScene } from "@/components/hero-scene";
 import { ArrowUpRightIcon, GitHubIcon } from "@/components/icons";
 import { InstallBox } from "@/components/install-box";
-import { ScenePlaceholder } from "@/components/scene-placeholder";
 
-const REPO_URL = "https://github.com/AryanBhatDev/note-taking-cli-in-js";
+const REPO_URL = "https://github.com/AryanBhatDev/quillnote";
 
 /** A 5×5 `+` where the hairline crosses a rail (§3.6), the page's only ornament. */
 function Tick({ side }: { side: "left" | "right" }) {
@@ -54,11 +54,8 @@ export default function Home() {
                 <code className="font-mono whitespace-nowrap text-text-2">--json</code> output.
               </p>
             </div>
-            <div className="flex shrink-0 flex-col gap-3 lg:w-104">
-              <InstallBox />
-              <p className="font-mono text-mono-xs text-balance text-text-3">
-                MIT · Node 22.13+ · one file on your disk: notes.json or notes.db
-              </p>
+            <div className="flex shrink-0 flex-col lg:w-104">
+              <InstallBox note="MIT · Node 22.13+ · one file on your disk: notes.json or notes.db" />
             </div>
           </div>
 
@@ -70,7 +67,7 @@ export default function Home() {
 
           <div className="hero-enter hero-enter-3 flex min-h-0 flex-1 flex-col pt-6 pb-4 lg:px-6 lg:pt-8 lg:pb-8">
             <div className="scene-slot min-h-0 flex-1">
-              <ScenePlaceholder />
+              <HeroScene />
             </div>
           </div>
         </main>

@@ -1,11 +1,10 @@
 /**
- * Static stand-in for the Rive scene (#26 replaces it with the .riv from #25).
- * It reserves the artboards' exact shapes: 1600×900 from 768px up, 900×1200
- * below. Each SVG fills the frame and is fit with `contain` like the Rive
- * canvas will be, and the artboard ground is the frame's --bg-1, so
- * letterboxing is invisible. It draws the loop's resting frame in the site's
- * tokens: the TUI with the new note on top, and the file it was saved to.
- * Accent is absent because nothing is live at rest (direction.md, Accent).
+ * The scene's poster: the loop's resting frame drawn in SVG, in the site's
+ * tokens. It renders on the server, reserves the artboards' exact shapes
+ * (1600×900 from 768px up, 900×1200 below, fit `contain` on --bg-1 like the
+ * Rive canvas), and stays if Rive can't load. It draws the TUI with the new
+ * note on top and the file it was saved to. Accent is absent because nothing
+ * is live at rest (direction.md, Accent).
  */
 
 const notes = [
@@ -135,16 +134,12 @@ function PhoneArtboard() {
   );
 }
 
-export function ScenePlaceholder() {
+/** Both artboards; CSS shows the one for the viewport, so the server render needs no width. */
+export function ScenePoster() {
   return (
-    <div
-      role="img"
-      aria-label="quill running in a terminal: a list of notes with the newest, Standup notes, saved to notes.json."
-      data-scene="placeholder"
-      className="scene-frame size-full overflow-hidden rounded-2xl bg-bg-1 shadow-elev-frame"
-    >
+    <>
       <DesktopArtboard />
       <PhoneArtboard />
-    </div>
+    </>
   );
 }

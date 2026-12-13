@@ -4,16 +4,25 @@ import { useEffect, useRef, useState } from "react";
 import { dur } from "@/lib/design/motion";
 import { CheckIcon, CopyIcon } from "./icons";
 
-type State = "idle" | "copied" | "failed";
+export const COPY_FAILED = "Couldn't copy. Select the command and copy it.";
 
 /**
  * A 28px ghost icon button that copies `text` (§4.2 copyable field). The icon
  * cross-fades to a check for --dur-success, and a polite live region says
- * "Copied". If the clipboard is refused, the live region says how to copy by
- * hand instead (errors inline, no toast).
+ * "Copied". If the clipboard is refused, the icon stays and `onError` gets the
+ * message for the owner to show inline, next to the field (§4.1 step 3: no
+ * toast, no shake); a later success clears it.
  */
-export function CopyButton({ text, label }: { text: string; label: string }) {
-  const [state, setState] = useState<State>("idle");
+export function CopyButton({
+  text,
+  label,
+  onError,
+}: {
+  text: string;
+  label: string;
+  onError: (message: string | null) => void;
+}) {
+  const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -22,14 +31,15 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
     clearTimeout(timer.current);
     try {
       await navigator.clipboard.writeText(text);
-      setState("copied");
     } catch {
-      setState("failed");
+      setCopied(false);
+      onError(COPY_FAILED);
+      return;
     }
-    timer.current = setTimeout(() => setState("idle"), dur.success);
+    onError(null);
+    setCopied(true);
+    timer.current = setTimeout(() => setCopied(false), dur.success);
   }
-
-  const copied = state === "copied";
 
   return (
     <>
@@ -43,7 +53,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         <CheckIcon className="swap-icon col-start-1 row-start-1 size-4" data-hidden={!copied} />
       </button>
       <span role="status" aria-live="polite" className="sr-only">
-        {copied ? "Copied" : state === "failed" ? "Couldn't copy. Select the command and copy it." : ""}
+        {copied ? "Copied" : ""}
       </span>
     </>
   );
