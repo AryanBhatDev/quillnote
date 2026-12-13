@@ -31,6 +31,7 @@ function readRiv(bytes: Uint8Array): RivObject[] {
     let shift = 0;
     for (;;) {
       const byte = bytes[at++];
+      if (byte === undefined) throw new Error("unexpected end of .riv file");
       result += (byte & 0x7f) * 2 ** shift;
       if ((byte & 0x80) === 0) return result;
       shift += 7;
@@ -137,10 +138,10 @@ describe("hero scene (public/cli.riv)", () => {
         current = String(object.props.get(PROP.vmName));
         inputs[current] = [];
       } else if (object.type === TYPE.vmBoolean && current) {
-        inputs[current].push(String(object.props.get(PROP.vmName)));
+        inputs[current]?.push(String(object.props.get(PROP.vmName)));
       }
     }
     expect(Object.keys(inputs)).toEqual(["Hero"]);
-    expect(inputs.Hero.sort()).toEqual(["dark", "play", "reduced"]);
+    expect(inputs.Hero?.sort()).toEqual(["dark", "play", "reduced"]);
   });
 });
