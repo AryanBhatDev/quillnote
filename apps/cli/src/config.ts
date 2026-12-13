@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, constants, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Env } from "./context.js";
 import { QuillError } from "./errors.js";
@@ -104,4 +104,28 @@ export function notSetUp(): QuillError {
     "No notes folder is set up yet.",
     "Run quill config --dir ~/Notes to pick one, or set NOTE_DIR=~/Notes for one run.",
   );
+}
+
+/** Errors that mean "you can't write here". */
+export const isPermissionError = (error: unknown): boolean =>
+  ["EACCES", "EPERM", "EROFS"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+/** Creates the notes folder if it's missing and checks quill can write to it. */
+export async function prepareFolder(dir: string): Promise<void> {
+  const cantWrite = () => new QuillError(`Can't write to ${dir}.`, "Pick a folder you can write to, or fix its permissions.");
+  const notAFolder = () => new QuillError(`${dir} is a file, not a folder.`, "Pick a folder for your notes instead.");
+  try {
+    await mkdir(dir, { recursive: true });
+  } catch (error) {
+    if (isPermissionError(error)) throw cantWrite();
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST" || code === "ENOTDIR") throw notAFolder();
+    throw error;
+  }
+  if (!(await stat(dir)).isDirectory()) throw notAFolder();
+  try {
+    await access(dir, constants.W_OK);
+  } catch {
+    throw cantWrite();
+  }
 }

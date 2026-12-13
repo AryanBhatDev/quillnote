@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { quill, tempDir } from "./helpers.js";
@@ -246,5 +246,71 @@ describe("quill config (show)", () => {
     const result = await quill(["config", "--json"], { home });
 
     expect(JSON.parse(result.stdout)).toMatchObject({ dir: null, format: "json", source: null });
+  });
+});
+
+describe("the notes folder", () => {
+  it("is created by quill config --dir if it doesn't exist", async () => {
+    const home = await tempDir();
+    const dir = join(home, "deep", "Notes");
+
+    await quill(["config", "--dir", dir], { home });
+
+    expect((await stat(dir)).isDirectory()).toBe(true);
+  });
+
+  it("can't be a folder quill can't write to", async () => {
+    const home = await tempDir();
+    const locked = join(home, "locked");
+    await mkdir(locked);
+    await chmod(locked, 0o500);
+
+    const result = await quill(["config", "--dir", locked], { home });
+    await chmod(locked, 0o700);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      `  ✗ Can't write to ${locked}.\n    Pick a folder you can write to, or fix its permissions.\n`,
+    );
+    await expect(readFile(join(home, ".config", "note", "config.json"))).rejects.toThrow();
+  });
+
+  it("can't be created inside a folder quill can't write to", async () => {
+    const home = await tempDir();
+    const locked = join(home, "locked");
+    await mkdir(locked);
+    await chmod(locked, 0o500);
+
+    const result = await quill(["config", "--dir", join(locked, "Notes")], { home });
+    await chmod(locked, 0o700);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(`✗ Can't write to ${join(locked, "Notes")}.`);
+  });
+
+  it("can't be a file", async () => {
+    const home = await tempDir();
+    const file = join(home, "notes.txt");
+    await writeFile(file, "");
+
+    const result = await quill(["config", "--dir", file], { home });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(`  ✗ ${file} is a file, not a folder.\n    Pick a folder for your notes instead.\n`);
+  });
+
+  it("gives a clear error when a configured folder becomes unwritable", async () => {
+    const home = await tempDir();
+    const dir = join(home, "Notes");
+    await quill(["config", "--dir", dir], { home });
+    await chmod(dir, 0o500);
+
+    const result = await quill(["new", "Hello"], { home });
+    await chmod(dir, 0o700);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      `  ✗ Can't write to ${dir}.\n    Pick a folder you can write to with quill config --dir <folder>, or fix its permissions.\n`,
+    );
   });
 });

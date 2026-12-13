@@ -1,4 +1,4 @@
-import { configPath, expandPath, type Format, readConfig, writeConfig } from "../config.js";
+import { configPath, expandPath, type Format, prepareFolder, readConfig, writeConfig } from "../config.js";
 import type { Context } from "../context.js";
 import { displayWidth, padEnd } from "../ui/format.js";
 import type { Command } from "./command.js";
@@ -24,6 +24,7 @@ export const configCommand: Command = {
     const saved = await readConfig(ctx.env);
     if (parsed.dir !== undefined) {
       const dir = expandPath(parsed.dir, ctx.env, ctx.cwd);
+      await prepareFolder(dir);
       await writeConfig(ctx.env, { dir, format: saved?.format ?? "json" });
       ctx.stdout.success(`Notes folder set to ${dir}`);
       return 0;
