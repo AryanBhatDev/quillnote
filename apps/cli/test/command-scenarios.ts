@@ -285,4 +285,20 @@ export const commandScenarios: Scenario[] = [
     code: 1,
     stderr: `  ✗ The tag "${"t".repeat(19)}…" is 33 characters long; the limit is 32.\n    Use a shorter tag.\n`,
   },
+
+  // list --tag
+  {
+    name: "list --tag shows only notes with that tag, matched like a normalised tag",
+    notes: [groceries, plans, note({ id: "cccccc", title: "Milk again", tags: ["home"] })],
+    argv: ["list", "--tag", " HOME ", "--json"],
+    code: 0,
+    then: (result) => expect(ids(JSON.parse(result.stdout))).toEqual(["k3f9a2", "cccccc"]),
+  },
+  {
+    name: "list --tag matches whole tags, not parts of them",
+    notes: [groceries],
+    argv: ["list", "--tag", "err"],
+    code: 0,
+    stdout: '  No notes tagged "err".\n  Run quill list to see every note.\n',
+  },
 ];

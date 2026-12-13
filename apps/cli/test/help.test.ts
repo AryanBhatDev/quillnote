@@ -70,10 +70,10 @@ describe("help", () => {
     const list = await quill(["list", "--help"]);
     const show = await quill(["show", "--help"]);
 
-    expect(list.stdout).toContain(
-      "  Options\n    --json  Print an array of notes as JSON (keys: id, title, body, tags, createdAt, updatedAt)\n",
+    expect(list.stdout).toMatch(
+      /\n    --json +Print an array of notes as JSON \(keys: id, title, body, tags, createdAt, updatedAt\)\n/,
     );
-    expect(show.stdout).toContain("--json  Print the note as JSON (keys: id, title, body, tags, createdAt, updatedAt)\n");
+    expect(show.stdout).toMatch(/\n    --json +Print the note as JSON \(keys: id, title, body, tags, createdAt, updatedAt\)\n/);
   });
 
   it("quill --version prints the version", async () => {
