@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { QuillError } from "../errors.js";
 import { createNote, type NewNote, type Note } from "../note.js";
 import type { Store } from "./store.js";
 
@@ -24,7 +25,14 @@ export function jsonStore(dir: string, now: () => Date = () => new Date()): Stor
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: VERSION, notes: [] };
       throw error;
     }
-    return JSON.parse(text) as JsonFile;
+    try {
+      return JSON.parse(text) as JsonFile;
+    } catch {
+      throw new QuillError(
+        `${path} isn't valid JSON.`,
+        "Fix the file by hand or restore it from a backup, then run the command again.",
+      );
+    }
   }
 
   async function write(file: JsonFile): Promise<void> {

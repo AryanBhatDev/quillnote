@@ -2,6 +2,7 @@ import type { Readable, Writable } from "node:stream";
 import { commands } from "./commands/index.js";
 import { type Env, openStore } from "./context.js";
 import { ExitCode, QuillError, UsageError } from "./errors.js";
+import { closest } from "./suggest.js";
 import { output, useColor } from "./ui/format.js";
 
 export interface RunOptions {
@@ -28,7 +29,7 @@ export async function run(options: RunOptions): Promise<number> {
   try {
     const [name, ...args] = argv;
     const command = commands.find((c) => c.name === name);
-    if (!command) throw new UsageError(`Unknown command "${name}".`, "Run quill --help to see all commands.");
+    if (!command) throw unknownCommand(name ?? "");
     return await command.run(
       {
         env: options.env,
@@ -54,4 +55,10 @@ export async function run(options: RunOptions): Promise<number> {
     if (debug && error instanceof Error && error.stack) stderr.raw(`\n${error.stack}\n`);
     return ExitCode.error;
   }
+}
+
+function unknownCommand(name: string): UsageError {
+  const guess = closest(name, commands.map((c) => c.name));
+  const all = "Run quill --help to see all commands.";
+  return new UsageError(`Unknown command "${name}".`, guess ? `Did you mean quill ${guess}? ${all}` : all);
 }
