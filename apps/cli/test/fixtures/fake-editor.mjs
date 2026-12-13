@@ -7,12 +7,18 @@
 // With $FAKE_EDITOR_SEEN set, it first copies the file it was given there and
 // writes the file's path to `$FAKE_EDITOR_SEEN.path`, so tests can check what
 // quill wrote and that the file is gone afterwards.
-import { copyFileSync, writeFileSync } from "node:fs";
+//
+// With $FAKE_EDITOR_WAIT set, it then waits until that file exists, so a test
+// can look at the terminal while the editor is open.
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 
 const [mode, file] = process.argv.slice(2);
 if (process.env.FAKE_EDITOR_SEEN) {
   copyFileSync(file, process.env.FAKE_EDITOR_SEEN);
   writeFileSync(`${process.env.FAKE_EDITOR_SEEN}.path`, file);
+}
+if (process.env.FAKE_EDITOR_WAIT) {
+  while (!existsSync(process.env.FAKE_EDITOR_WAIT)) await new Promise((resolve) => setTimeout(resolve, 10));
 }
 if (mode === "write") writeFileSync(file, process.env.FAKE_EDITOR_TEXT ?? "");
 if (mode === "fail") process.exit(3);

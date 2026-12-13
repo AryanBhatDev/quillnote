@@ -1,7 +1,8 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
+import { fakeEditor } from "./edit-scenarios.js";
 import { tempDir } from "./helpers.js";
 import { note } from "./scenarios.js";
 import { KEY, terminal, type TerminalOptions } from "./terminal.js";
@@ -223,5 +224,106 @@ describe("footer feedback", () => {
     expect(await t.waitFor("n new · e edit")).not.toContain("✓");
     await t.press("q");
     await t.result;
+  });
+});
+
+describe("e in the TUI", () => {
+  /** Waits for a file the fake editor writes, failing after 2s. */
+  async function fileAppears(path: string): Promise<void> {
+    const deadline = Date.now() + 2000;
+    for (;;) {
+      try {
+        return await access(path);
+      } catch {
+        if (Date.now() > deadline) throw new Error(`Timed out waiting for ${path}`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+  }
+
+  it("hands the terminal to the editor, saves, and comes back with the note selected and ✓ in the footer", async () => {
+    const seen = join(await tempDir(), "seen.md");
+    const go = `${seen}.go`;
+    const t = await tui([groceries, standup, trip], {
+      env: {
+        EDITOR: fakeEditor("write"),
+        FAKE_EDITOR_TEXT: "---\ntitle: Standup, Monday\ntags: work\n---\n\nship search\n",
+        FAKE_EDITOR_SEEN: seen,
+        FAKE_EDITOR_WAIT: go,
+      },
+    });
+    await t.waitFor("› Groceries");
+    await t.press("j", "e");
+
+    // While the editor is open, quill draws nothing: the browser is unmounted,
+    // so Ink has left the alternate screen and raw mode, and stops reading keys.
+    await fileAppears(`${seen}.path`);
+    expect(t.mounted()).toBe(0);
+    expect(await readFile(seen, "utf8")).toBe("---\ntitle: Standup notes\ntags: \n---\n\nship the TUI\n");
+    await writeFile(go, "");
+
+    const after = await t.waitFor("✓ Saved bbbbb2  Standup, Monday");
+    expect(t.mounted()).toBe(1);
+    // The edit makes it the most recent note, so it moves to the top, still selected.
+    expect(after).toMatch(/› Standup, Monday .*\n\s+Groceries/);
+    expect(after).toContain("ship search");
+    expect((await t.stored()).find((n) => n.id === "bbbbb2")).toMatchObject({ title: "Standup, Monday", body: "ship search", tags: ["work"] });
+
+    await t.press("q");
+    expect(await t.result).toEqual({ code: 0, stdout: "", stderr: "" });
+  });
+
+  it("an editor that changes nothing saves nothing and says so; the selection stays", async () => {
+    const t = await tui([groceries, standup, trip], { env: { EDITOR: fakeEditor("keep") } });
+    await t.waitFor("› Groceries");
+    await t.press("G", "e");
+    const after = await t.waitFor("No changes to ccccc3; nothing saved.");
+    expect(after).toContain("› Trip");
+    expect(await t.stored()).toEqual([groceries, standup, trip]);
+    await t.press("q");
+    expect((await t.result).code).toBe(0);
+  });
+
+  it("an editor that fails is a two-line ✗ in the footer; the note is untouched and the next key clears it", async () => {
+    const t = await tui([groceries, standup], { env: { EDITOR: fakeEditor("fail") } });
+    await t.waitFor("› Groceries");
+    await t.press("e");
+    const error = await t.waitFor("✗ The editor exited with code 3.");
+    expect(error).toContain("Nothing was saved; the note is as it was.");
+    expect(error).toContain("› Groceries");
+    expect(await t.stored()).toEqual([groceries, standup]);
+
+    await t.press("j");
+    expect(await t.waitFor("› Standup notes")).not.toContain("✗");
+    await t.press("q");
+    expect((await t.result).code).toBe(0);
+  });
+
+  it("a search stays on after the editor, with the edited note selected", async () => {
+    const t = await tui([groceries, standup, trip], { env: { EDITOR: fakeEditor("keep") } });
+    await t.waitFor("› Groceries");
+    await t.press("/", "trip", KEY.enter);
+    await t.waitFor("› Trip");
+    await t.press("e");
+    const after = await t.waitFor("No changes to ccccc3");
+    expect(after).toContain("› Trip");
+    expect(after).not.toContain("Groceries");
+    // The filter is still on: Esc clears it.
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    await t.waitFor("/ trip");
+    await t.press(KEY.escape);
+    expect(await t.waitFor("Groceries")).toContain("› Trip");
+    await t.press("q");
+    await t.result;
+  });
+
+  it("while typing a search, e is a letter in the query", async () => {
+    const t = await tui([groceries, standup], { env: { EDITOR: fakeEditor("fail") } });
+    await t.waitFor("› Groceries");
+    await t.press("/", "e");
+    expect(await t.waitFor("/ e")).not.toContain("✗");
+    expect(t.mounted()).toBe(1);
+    await t.press(KEY.ctrlC);
+    expect((await t.result).code).toBe(0);
   });
 });

@@ -25,8 +25,8 @@ export type Feedback = Status | { state: "info"; text: string };
  * The footer's feedback: idle → pending → ✓ (back to idle after 1.2s) or ✗ (stays
  * until the next key, so it can be read).
  */
-export function useFeedback() {
-  const [feedback, setFeedback] = useState<Feedback>({ state: "idle" });
+export function useFeedback(initial: Feedback = { state: "idle" }) {
+  const [feedback, setFeedback] = useState<Feedback>(initial);
   useEffect(() => {
     if (feedback.state !== "success" && feedback.state !== "info") return;
     const timer = setTimeout(() => setFeedback({ state: "idle" }), SUCCESS_HOLD);

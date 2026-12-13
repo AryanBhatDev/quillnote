@@ -1,11 +1,10 @@
 import { Box, Text, useInput, useWindowSize } from "ink";
 import { useReducer, useState } from "react";
-import type { Env } from "../context.js";
 import type { Note } from "../note.js";
 import type { Store } from "../store/store.js";
 import { formatDate, MAX_TITLE, truncate } from "../ui/format.js";
 import { Accent, Dim, KeyHints, Pointer, TextField } from "../ui/kit/index.js";
-import { DeleteQuestion, failure, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
+import { DeleteQuestion, failure, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
 import type { Hit } from "./fuzzy.js";
 import { commandFor, FOOTER_KEYS, SEARCH_KEYS, searchCommandFor } from "./keys.js";
 import { type Layout, LIST_PREVIEW_GAP, layoutFor } from "./layout.js";
@@ -13,10 +12,21 @@ import { initialState, reduce, type Search, scrollTop, shown } from "./state.js"
 
 export interface BrowserProps {
   notes: readonly Note[];
-  /** Where n/e/d write (#19), and the env that picks the editor. */
+  /** Where n and d write (#19). */
   store: Store;
-  env: Env;
+  /** Set when the browser comes back after the editor: what to restore and the outcome to show. */
+  resume?: Resume | undefined;
   onQuit(): void;
+  /** `e`: the browser closes so the editor can have the terminal, then `browse()` opens it again. */
+  onEdit(note: Note, resume: Pick<Resume, "search">): void;
+}
+
+export interface Resume {
+  /** The search that was on, kept as a filter. */
+  search?: Search | undefined;
+  /** The note to select (the one that was edited). */
+  select: string;
+  feedback: Feedback;
 }
 
 /**
@@ -24,12 +34,19 @@ export interface BrowserProps {
  * preview of the selected note, one blank line, then the keys footer.
  * Navigation redraws instantly; nothing here animates.
  */
-export function Browser({ notes, store, env, onQuit }: BrowserProps) {
+export function Browser({ notes, store, resume, onQuit, onEdit }: BrowserProps) {
   const { columns, rows } = useWindowSize();
   const layout = layoutFor(columns, rows);
-  const [state, dispatch] = useReducer(reduce, notes, initialState);
+  const [state, dispatch] = useReducer(reduce, notes, (notes) =>
+    resume
+      ? reduce(
+          { ...initialState(notes), ...(resume.search ? { search: { ...resume.search, typing: false } } : {}) },
+          { type: "loaded", notes, select: resume.select, rows: layout.listRows },
+        )
+      : initialState(notes),
+  );
   const [task, setTask] = useState<Task>();
-  const [feedback, setFeedback, dismiss] = useFeedback();
+  const [feedback, setFeedback, dismiss] = useFeedback(resume?.feedback);
   const { notes: listed, hits } = shown(state);
   const selected = listed[state.selected];
 
@@ -67,6 +84,8 @@ export function Browser({ notes, store, env, onQuit }: BrowserProps) {
           return setTask({ kind: "new" });
         case "delete":
           return selected && setTask({ kind: "delete", note: selected });
+        case "edit":
+          return selected && onEdit(selected, { search: state.search });
       }
     },
     { isActive: !task && feedback.state !== "pending" },
