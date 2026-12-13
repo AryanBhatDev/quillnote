@@ -1,8 +1,6 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { configPath, expandPath, FORMATS, type Format, prepareFolder, readConfig, SQLITE_FILE, writeConfig } from "../config.js";
+import { configPath, expandPath, FORMATS, type Format, prepareFolder, readConfig, writeConfig } from "../config.js";
 import { QuillError, UsageError } from "../errors.js";
-import { jsonStore } from "../store/json.js";
+import { storeFor } from "../store/formats.js";
 import type { Context } from "../context.js";
 import { displayWidth, padEnd } from "../ui/format.js";
 import type { Command } from "./command.js";
@@ -62,8 +60,7 @@ const isFormat = (value: string): value is Format => (FORMATS as readonly string
 
 /** Whether `dir` already holds notes in `format`, so switching would hide them. */
 async function hasNotes(dir: string, format: Format): Promise<boolean> {
-  if (format === "json") return (await jsonStore(dir).list()).length > 0;
-  return existsSync(join(dir, SQLITE_FILE));
+  return (await storeFor(format, dir).list()).length > 0;
 }
 
 function show(ctx: Context, saved: { dir: string; format: Format } | undefined, json: boolean): void {
