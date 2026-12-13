@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { render } from "ink-testing-library";
@@ -23,6 +24,9 @@ export interface TerminalOptions {
   env?: Record<string, string | undefined>;
   home?: string;
   cwd?: string;
+  /** Terminal size. Defaults to 100×30. */
+  columns?: number;
+  rows?: number;
 }
 
 export interface Terminal {
@@ -34,6 +38,8 @@ export interface Terminal {
   waitFor(text: string | RegExp): Promise<string>;
   /** Types keys or text, one write each, letting Ink handle each before the next. */
   press(...keys: string[]): Promise<void>;
+  /** Resizes the terminal, as when the user drags the window. */
+  resize(columns: number, rows: number): void;
 }
 
 /**
@@ -44,6 +50,7 @@ export interface Terminal {
 export async function terminal(args: string[], options: TerminalOptions = {}): Promise<Terminal> {
   const home = options.home ?? (await tempDir());
   const screens: ReturnType<typeof render>[] = [];
+  const size = { columns: options.columns ?? 100, rows: options.rows ?? 30 };
   const stdin = Object.assign(new PassThrough(), { isTTY: true });
   const stdout = collect();
   const stderr = collect();
@@ -58,6 +65,7 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
     render: (tree: ReactElement) => {
       const instance = render(tree);
       screens.push(instance);
+      setSize(instance.stdout, size);
       return instance;
     },
   }).then((code) => ({ code, stdout: stdout.text(), stderr: stderr.text() }));
@@ -77,6 +85,11 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
       }
       return screen();
     },
+    resize(columns, rows) {
+      size.columns = columns;
+      size.rows = rows;
+      for (const instance of screens) setSize(instance.stdout, size);
+    },
     async press(...keys) {
       for (const key of keys) {
         // A screen that just appeared starts listening for keys in an effect, a moment after it's drawn.
@@ -87,4 +100,15 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
       }
     },
   };
+}
+
+/**
+ * ink-testing-library's stdout is always 100 columns with no rows (so Ink would
+ * guess the rows from the real terminal). Pin both, then announce it the way a
+ * terminal does, so `useWindowSize` redraws.
+ */
+function setSize(stdout: EventEmitter, size: { columns: number; rows: number }): void {
+  Object.defineProperty(stdout, "columns", { value: size.columns, configurable: true });
+  Object.defineProperty(stdout, "rows", { value: size.rows, configurable: true });
+  stdout.emit("resize");
 }
