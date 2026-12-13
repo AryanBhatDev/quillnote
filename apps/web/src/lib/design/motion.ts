@@ -22,7 +22,11 @@ export const dur = {
   press: 140,
   exit: 140,
   pop: 180,
+  /** Icon and label cross-fades. */
+  swap: 160,
   enter: 220,
+  /** Tab and segmented-control indicator. */
+  indicator: 240,
   sheet: 320,
   sheetExit: 220,
   toast: 400,

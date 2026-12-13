@@ -39,6 +39,8 @@ test("the page shows the headline on one screen in the system colour scheme", as
   }));
   expect(overflow).toEqual({ vertical: 0, horizontal: 0 });
 
+  // Audit the settled page, not a frame of the hero entrance's fade.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 });
