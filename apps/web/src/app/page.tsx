@@ -44,19 +44,19 @@ export default function Home() {
         <main className="flex min-h-0 flex-1 flex-col">
           <div className="hero-enter hero-enter-2 flex flex-col gap-6 pt-4 lg:flex-row lg:items-end lg:justify-between lg:gap-12 lg:px-6 lg:pt-8">
             <div className="flex min-w-0 flex-col gap-4">
-              <h1 className="max-w-headline text-d1 text-text-1">
+              <h1 className="max-w-headline text-d1 text-balance text-text-1">
                 Notes for your terminal.{" "}
                 <span className="text-text-3">Saved as JSON or SQLite in a folder you pick.</span>
               </h1>
               <p className="max-w-lead text-lead text-text-3">
-                Run <code className="font-mono text-text-2">quill</code> for a keyboard-driven view to browse, search
+                Run <code className="font-mono whitespace-nowrap text-text-2">quill</code> for a keyboard-driven view to browse, search
                 and write notes, or script it with plain commands and{" "}
-                <code className="font-mono text-text-2">--json</code> output.
+                <code className="font-mono whitespace-nowrap text-text-2">--json</code> output.
               </p>
             </div>
             <div className="flex shrink-0 flex-col gap-3 lg:w-104">
               <InstallBox />
-              <p className="font-mono text-mono-xs text-text-3">
+              <p className="font-mono text-mono-xs text-balance text-text-3">
                 MIT · Node 22.13+ · one file on your disk: notes.json or notes.db
               </p>
             </div>
