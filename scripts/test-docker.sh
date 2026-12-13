@@ -68,7 +68,9 @@ fi
 
 echo "contents"
 files=$(docker exec "$NAME" find /app -path /app/node_modules -prune -o -print)
-for unwanted in '/src/' '\.tsx?$' '/\.next/cache' '/apps/cli' '/e2e/' '/tests/' 'playwright' 'pnpm-lock' '\.turbo'; do
+# Next may trace files the server reads at runtime (e.g. src/app/globals.css
+# for colour tokens); source code itself must not ship.
+for unwanted in '\.tsx?$' '\.test\.' '/node_modules/\.bin' '/\.next/cache' '/apps/cli' '/e2e/' '/tests/' 'playwright' 'pnpm-lock' '\.turbo'; do
   if grep -qE "$unwanted" <<<"$files"; then
     fail "image contains $unwanted: $(grep -E "$unwanted" <<<"$files" | head -3 | tr '\n' ' ')"
   else
@@ -81,8 +83,9 @@ if docker exec "$NAME" sh -c 'command -v pnpm || command -v corepack && corepack
 else
   pass "no package-manager tooling beyond node"
 fi
-deps=$(docker exec "$NAME" sh -c 'ls /app/node_modules/.pnpm 2>/dev/null || ls /app/node_modules' | tr '\n' ' ')
-if grep -qE 'vitest|playwright|typescript|tailwindcss|turbo' <<<"$deps"; then
+deps=$(docker exec "$NAME" sh -c 'ls /app/node_modules/.pnpm 2>/dev/null || ls /app/node_modules')
+# pnpm dirs are name@version[_peers]; match the package name only.
+if grep -qE '^(vitest|@vitest\+|@playwright\+|playwright|typescript|tailwindcss|@tailwindcss\+|turbo|@axe-core\+|postcss)' <<<"$deps"; then
   fail "dev dependencies in node_modules: $deps"
 else
   pass "no dev dependencies in node_modules"

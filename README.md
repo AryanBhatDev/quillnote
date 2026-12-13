@@ -34,6 +34,17 @@ NOTE_DIR=~/Notes node apps/cli/dist/bin.mjs new "Buy milk"
 NOTE_DIR=~/Notes node apps/cli/dist/bin.mjs list
 ```
 
+## Docker
+
+The web app ships as a Docker image (Next.js standalone output, pruned with `turbo prune`, running as a non-root user). Build and run it from the repo root:
+
+```bash
+docker build -t quillnote-web .
+docker run -p 3000:3000 quillnote-web   # then open http://localhost:3000
+```
+
+`pnpm test:docker` builds the image and checks that it serves the site on port 3000, runs as non-root and holds only the standalone output and static assets.
+
 ## License
 
 MIT
