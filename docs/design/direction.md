@@ -27,7 +27,15 @@ The site is Linear-grade restraint on a Stripe-built frame, shrunk to one screen
 | **Stripe** (stripe.com, docs.stripe.com) | The page frame | Rails and `+` ticks, the two-tone headline, the product-frame shadow, the docs install/code block (tabs over a mono command with a copy button). |
 | **Charm** (charm.sh, and the Bubble Tea / Gum / VHS pages) | The domain: terminal tools shown on the web | How a TUI is drawn on a web page at readable size, how a typed command is paced, install boxes with one tab per package manager. Take the grammar only. Charm's colour and illustration style is the opposite of this stance and is not copied. |
 
-**Measurement status.** `DESIGN-DIRECTIONS.md` asks for each reference to be screenshotted and measured at 1440 and 390 before tokens are written. The Linear and Stripe numbers are already baked into the §3 tokens, which quillnote uses unchanged. Charm has **not been measured yet**: the token/primitives ticket must screenshot charm.sh and one Charm product page at 1440 and 390 and record install-box height, command font size, tab spacing and the terminal frame's padding and radius in this doc before building the install box.
+**Measurement status.** `DESIGN-DIRECTIONS.md` asks for each reference to be screenshotted and measured at 1440 and 390 before tokens are written. The Linear and Stripe numbers are already baked into the §3 tokens, which quillnote uses unchanged. Charm was measured for #23 (Playwright, charm.sh at 1440×900 and 390×844, December 2026):
+
+| What | 1440 | 390 | Taken for quillnote |
+| --- | --- | --- | --- |
+| Terminal/TUI demos | 16:9 video frames, 653×367 (about 45% of the page width), 427×240 for minor libs; radius 0, no window chrome | full width minus 17px gutters, 356×200 | The scene is far larger (container width, ~1200 wide at 1440) and drawn in tokens, not video; 16:9 confirms the desktop artboard |
+| Install box | none on charm.sh; each product page is its GitHub README, whose install block is one code block listing every package manager with a `# comment` header per line (Gum: brew, pacman, dnf, nix, flox, winget, scoop) | same | Not copied: one command per tab is shorter and copyable in one click. Sizes come from §4.2/§4.5 instead: 32px segmented group with 26px items (mono 12px, 56px wide), 40px command row with mono 13px, 28px copy button |
+| Type in demos | text in the videos renders at roughly 11–13px at 1440 | ~7–8px | Too small to read; quillnote keeps the §6 minimums (26px on the 1600 artboard, 34px on the 900 one) |
+
+Charm's page is colour-saturated illustration and a promo carousel; as planned, only the grammar (terminal shown large, one command per package manager) carries over.
 
 ## Anti-goals for quillnote
 
