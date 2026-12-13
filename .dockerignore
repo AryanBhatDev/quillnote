@@ -1,0 +1,26 @@
+# Dependencies and build output are recreated inside the image.
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/out
+**/coverage
+**/*.tsbuildinfo
+**/next-env.d.ts
+
+# Test output
+**/test-results
+**/playwright-report
+**/playwright/.cache
+
+# Local files
+.git
+.claude
+.agents
+.mcp.json
+skills-lock.json
+**/.env*
+**/.DS_Store
+**/*.log
+Dockerfile
+.dockerignore
