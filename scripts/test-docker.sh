@@ -74,6 +74,14 @@ else
   fail "public asset /cli.riv not served (got ${riv_bytes:-0} bytes)"
 fi
 
+# The Rive runtime's wasm is copied into public/ at build time (gitignored), so check the image has it.
+wasm_bytes=$(curl -fsS "http://localhost:$PORT/rive.wasm" 2>/dev/null | wc -c | tr -d ' ' || true)
+if [[ "${wasm_bytes:-0}" -gt 1000000 ]]; then
+  pass "serves the Rive runtime wasm (/rive.wasm, $wasm_bytes bytes)"
+else
+  fail "Rive runtime wasm /rive.wasm not served (got ${wasm_bytes:-0} bytes)"
+fi
+
 echo "contents"
 files=$(docker exec "$NAME" find /app -path /app/node_modules -prune -o -print)
 # Next may trace files the server reads at runtime (e.g. src/app/globals.css
