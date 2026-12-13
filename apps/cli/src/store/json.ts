@@ -1,0 +1,63 @@
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { QuillError } from "../errors.js";
+import { createNote, type NewNote, type Note } from "../note.js";
+import type { Store } from "./store.js";
+
+export const JSON_FILE = "notes.json";
+const VERSION = 1;
+
+interface JsonFile {
+  version: number;
+  notes: Note[];
+}
+
+/** One `notes.json` in `dir`, rewritten atomically (temp file + rename) on every change. */
+export function jsonStore(dir: string, now: () => Date = () => new Date()): Store {
+  const path = join(dir, JSON_FILE);
+
+  async function read(): Promise<JsonFile> {
+    let text: string;
+    try {
+      text = await readFile(path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: VERSION, notes: [] };
+      throw error;
+    }
+    try {
+      return JSON.parse(text) as JsonFile;
+    } catch {
+      throw new QuillError(
+        `${path} isn't valid JSON.`,
+        "Fix the file by hand or restore it from a backup, then run the command again.",
+      );
+    }
+  }
+
+  async function write(file: JsonFile): Promise<void> {
+    await mkdir(dir, { recursive: true });
+    const temp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
+    try {
+      await writeFile(temp, `${JSON.stringify(file, null, 2)}\n`, "utf8");
+      await rename(temp, path);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+  }
+
+  return {
+    async list() {
+      const { notes } = await read();
+      return [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    },
+
+    async create(input: NewNote) {
+      const file = await read();
+      const note = createNote(input, new Set(file.notes.map((n) => n.id)), now());
+      await write({ version: VERSION, notes: [...file.notes, note] });
+      return note;
+    },
+  };
+}
