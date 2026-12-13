@@ -231,6 +231,8 @@
   --container-page: 78rem; /* 1248, the --container of §3.1 */
   --container-wide: 84rem; /* 1344 */
   --container-text: 40rem; /* 640 */
+  --container-headline: 47.5rem; /* 760, the hero H1 measure (§6) */
+  --container-lead: 35rem; /* 560, the lead measure (§3.2) */
 
   /* Type (§3.3). Weights: never 700. */
   --font-weight-*: initial;
