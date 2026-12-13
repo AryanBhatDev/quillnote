@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { UsageError } from "../errors.js";
+import { confirmDelete } from "../prompts/index.js";
 import { MARGIN, MAX_TITLE, truncate } from "../ui/format.js";
 import type { Command } from "./command.js";
 import { parseArgs } from "./parse.js";
@@ -27,7 +28,13 @@ export const rmCommand: Command = {
     const store = ctx.store();
     const note = await resolveNote(store, id);
 
-    if (!parsed.yes) {
+    if (!parsed.yes && ctx.interactive) {
+      if (!(await confirmDelete(ctx.ui, truncate(note.title, MAX_TITLE)))) {
+        ctx.stdout.line("Nothing deleted.");
+        return 0;
+      }
+    } else if (!parsed.yes) {
+      // Output on a terminal but answers piped in (e.g. `yes | quill rm k3f9a2`): read a plain y/N line.
       ctx.stdout.raw(`${MARGIN}Delete "${truncate(note.title, MAX_TITLE)}"? It can't be undone. (y/N) `);
       const answer = (await readLine(ctx.stdin)).trim().toLowerCase();
       if (answer !== "y" && answer !== "yes") {
