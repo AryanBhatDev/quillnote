@@ -4,11 +4,14 @@
  */
 export class QuillError extends Error {
   readonly hint: string;
+  /** Extra lines under the hint, e.g. the notes an ambiguous id matched. Keep it rare. */
+  readonly details: readonly string[];
 
-  constructor(message: string, hint: string) {
+  constructor(message: string, hint: string, details: readonly string[] = []) {
     super(message);
     this.name = "QuillError";
     this.hint = hint;
+    this.details = details;
   }
 }
 
