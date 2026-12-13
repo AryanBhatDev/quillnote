@@ -2,6 +2,8 @@ import type { Readable, Writable } from "node:stream";
 import { commands } from "./commands/index.js";
 import { type Env, openStore } from "./context.js";
 import { ExitCode, QuillError, UsageError } from "./errors.js";
+import pkg from "../package.json" with { type: "json" };
+import { printCommandHelp, printHelp } from "./help.js";
 import { closest } from "./suggest.js";
 import { output, useColor } from "./ui/format.js";
 
@@ -28,8 +30,20 @@ export async function run(options: RunOptions): Promise<number> {
 
   try {
     const [name, ...args] = argv;
+    if (name === undefined || isHelp(name)) {
+      printHelp(stdout, commands);
+      return ExitCode.ok;
+    }
+    if (name === "--version" || name === "-v") {
+      stdout.line(pkg.version);
+      return ExitCode.ok;
+    }
     const command = commands.find((c) => c.name === name);
-    if (!command) throw unknownCommand(name ?? "");
+    if (!command) throw unknownCommand(name);
+    if (args.some(isHelp)) {
+      printCommandHelp(stdout, command);
+      return ExitCode.ok;
+    }
     return await command.run(
       {
         env: options.env,
@@ -62,3 +76,5 @@ function unknownCommand(name: string): UsageError {
   const all = "Run quill --help to see all commands.";
   return new UsageError(`Unknown command "${name}".`, guess ? `Did you mean quill ${guess}? ${all}` : all);
 }
+
+const isHelp = (arg: string) => arg === "--help" || arg === "-h";
