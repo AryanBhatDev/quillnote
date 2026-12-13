@@ -33,7 +33,7 @@ The site is Linear-grade restraint on a Stripe-built frame, shrunk to one screen
 | --- | --- | --- | --- |
 | Terminal/TUI demos | 16:9 video frames, 653×367 (about 45% of the page width), 427×240 for minor libs; radius 0, no window chrome | full width minus 17px gutters, 356×200 | The scene is far larger (container width, ~1200 wide at 1440) and drawn in tokens, not video; 16:9 confirms the desktop artboard |
 | Install box | none on charm.sh; each product page is its GitHub README, whose install block is one code block listing every package manager with a `# comment` header per line (Gum: brew, pacman, dnf, nix, flox, winget, scoop) | same | Not copied: one command per tab is shorter and copyable in one click. Sizes come from §4.2/§4.5 instead: 32px segmented group with 26px items (mono 12px, 56px wide), 40px command row with mono 13px, 28px copy button |
-| Type in demos | text in the videos renders at roughly 11–13px at 1440 | ~7–8px | Too small to read; quillnote keeps the §6 minimums (26px on the 1600 artboard, 34px on the 900 one) |
+| Type in demos | not measured (it's inside video frames) | same | quillnote keeps the §6 minimums: 26px on the 1600 artboard, 34px on the 900 one |
 
 Charm's page is colour-saturated illustration and a promo carousel; as planned, only the grammar (terminal shown large, one command per package manager) carries over.
 
