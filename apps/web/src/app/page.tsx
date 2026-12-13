@@ -2,7 +2,7 @@ import { ArrowUpRightIcon, GitHubIcon } from "@/components/icons";
 import { InstallBox } from "@/components/install-box";
 import { ScenePlaceholder } from "@/components/scene-placeholder";
 
-const REPO_URL = "https://github.com/AryanBhatDev/note-taking-cli-in-js";
+const REPO_URL = "https://github.com/AryanBhatDev/quillnote";
 
 /** A 5×5 `+` where the hairline crosses a rail (§3.6), the page's only ornament. */
 function Tick({ side }: { side: "left" | "right" }) {

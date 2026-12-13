@@ -112,7 +112,7 @@ test("one screen: no scroll, the scene reserves its artboard's shape, axe is cle
 
   await expect(page.getByRole("link", { name: "quillnote source on GitHub" })).toHaveAttribute(
     "href",
-    "https://github.com/AryanBhatDev/note-taking-cli-in-js",
+    "https://github.com/AryanBhatDev/quillnote",
   );
 
   // Audit the settled page, not a frame of the hero entrance's fade.
