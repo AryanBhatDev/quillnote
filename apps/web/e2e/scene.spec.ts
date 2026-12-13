@@ -1,0 +1,138 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+// The Rive hero scene (#26): docs/design/direction.md "Motion" and the #25 notes.
+
+const sceneName = /quill running in a terminal/;
+
+function scene(page: Page) {
+  const img = page.getByRole("img", { name: sceneName });
+  return {
+    img,
+    canvas: img.locator("canvas"),
+    poster: img.locator("svg:visible"),
+    pause: page.getByRole("button", { name: "Pause animation" }),
+    play: page.getByRole("button", { name: "Play animation" }),
+  };
+}
+
+async function waitForLive(page: Page) {
+  const { canvas, poster } = scene(page);
+  await expect(canvas).toBeVisible({ timeout: 15_000 });
+  // Once Rive has drawn, the poster is gone (it would show through the letterbox).
+  await expect(poster).toHaveCount(0);
+}
+
+const shot = (canvas: Locator) => canvas.screenshot({ animations: "allow" });
+
+/** True if the canvas draws the same pixels across `ms`. */
+async function holdsStill(canvas: Locator, ms = 2000) {
+  // Let the button over the canvas settle (icon swap, hover), so only Rive is measured.
+  await canvas.page().mouse.move(0, 0);
+  await canvas.page().evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  const first = await shot(canvas);
+  for (let waited = 0; waited < ms; waited += 500) {
+    await canvas.page().waitForTimeout(500);
+    if (!(await shot(canvas)).equals(first)) return false;
+  }
+  return true;
+}
+
+/** Resolves once the canvas draws something new. */
+async function expectMoving(canvas: Locator) {
+  const first = await shot(canvas);
+  await expect.poll(async () => !(await shot(canvas)).equals(first), { timeout: 10_000, intervals: [250] }).toBe(true);
+}
+
+test("the scene plays the Rive file on the viewport's artboard, loaded only from this origin", async ({
+  page,
+}, testInfo) => {
+  const origin = new URL(testInfo.project.use.baseURL ?? "").origin;
+  const foreign: string[] = [];
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.protocol.startsWith("http") && url.origin !== origin) foreign.push(req.url());
+  });
+  await page.goto("/");
+  await waitForLive(page);
+
+  const { img, canvas } = scene(page);
+  const phone = testInfo.project.name.startsWith("phone");
+  await expect(img).toHaveAttribute("data-artboard", phone ? "Hero Phone" : "Hero Desktop");
+  await expectMoving(canvas);
+  expect(foreign).toEqual([]);
+});
+
+test("the pause button freezes the loop where it is, and play resumes it", async ({ page }) => {
+  await page.goto("/");
+  await waitForLive(page);
+  const { canvas, pause, play } = scene(page);
+
+  await pause.click();
+  await expect(play).toBeVisible();
+  expect(await holdsStill(canvas)).toBe(true);
+
+  await play.click();
+  await expect(pause).toBeVisible();
+  await expectMoving(canvas);
+});
+
+test("a hidden tab pauses the loop, and showing it again resumes", async ({ page }) => {
+  await page.goto("/");
+  await waitForLive(page);
+  const { canvas } = scene(page);
+
+  const setHidden = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+
+  await setHidden(true);
+  expect(await holdsStill(canvas)).toBe(true);
+  await setHidden(false);
+  await expectMoving(canvas);
+});
+
+test.describe("reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("the scene shows its final frame, still, with no pause button", async ({ page }) => {
+    await page.goto("/");
+    await waitForLive(page);
+    const { img, canvas, pause, play } = scene(page);
+
+    await expect(img).toHaveAttribute("data-reduced", "true");
+    expect(await holdsStill(canvas, 3000)).toBe(true);
+    await expect(pause).toHaveCount(0);
+    await expect(play).toHaveCount(0);
+  });
+});
+
+for (const asset of ["/cli.riv", "/rive.wasm"]) {
+  test(`if ${asset} fails to load, the drawn placeholder stays`, async ({ page }, testInfo) => {
+    await page.route(`**${asset}`, (route) => route.abort());
+    await page.route("**/rive_fallback.wasm", (route) => route.abort());
+    await page.goto("/");
+
+    const { canvas, poster, pause } = scene(page);
+    await expect(page.locator(".scene-frame")).toHaveAttribute("data-scene-state", "failed", { timeout: 15_000 });
+    const phone = testInfo.project.name.startsWith("phone");
+    await expect(poster).toHaveCount(1);
+    await expect(poster).toHaveAttribute("viewBox", phone ? "0 0 900 1200" : "0 0 1600 900");
+    await expect(canvas).toBeHidden();
+    await expect(pause).toHaveCount(0);
+  });
+}
+
+test("the install box works while the Rive runtime is still loading", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  // The runtime never arrives.
+  await page.route("**/*.wasm", () => {});
+  await page.goto("/");
+
+  await page.getByRole("tab", { name: "bun", exact: true }).click();
+  await page.getByRole("button", { name: "Copy install command" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("bun add -g quillnote");
+  await expect(scene(page).poster).toHaveCount(1);
+});

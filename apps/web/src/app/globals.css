@@ -516,6 +516,32 @@
     }
   }
 
+  /* The hero scene's poster and Rive canvas cross-fade in place (opacity
+     only, so reduced motion keeps it); a hidden poster also leaves the
+     accessibility and hit-test trees. */
+  .scene-layer {
+    transition-property: opacity, visibility;
+    transition-duration: var(--dur-reveal);
+    transition-timing-function: var(--ease-out);
+  }
+  .scene-layer[data-hidden="true"] {
+    opacity: 0;
+    visibility: hidden;
+  }
+  /* The canvas must keep rendering while it fades in. */
+  .scene-layer:has(canvas)[data-hidden="true"] {
+    visibility: visible;
+  }
+  /* The pause button arrives with the canvas. */
+  .scene-control {
+    transition-property: opacity, color, background-color, box-shadow, scale;
+    transition-duration: var(--dur-reveal), var(--dur-hover), var(--dur-hover), var(--dur-hover), var(--dur-press);
+    transition-timing-function: var(--ease-out), var(--ease-hover), var(--ease-hover), var(--ease-hover), var(--ease-out);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
   /* The scene slot is sized by the layout, never by its content, so it can
      be a size container: on screens too short for a legible scene it drops
      the scene instead of letting the page scroll (ADR 0001). */

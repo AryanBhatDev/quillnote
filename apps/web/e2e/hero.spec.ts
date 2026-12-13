@@ -44,6 +44,34 @@ test("copy puts the exact command on the clipboard and shows the check", async (
   await expect(page.getByRole("status")).toHaveText("");
 });
 
+test("if the clipboard refuses, the error shows next to the command and stays until the next try", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new DOMException("Write permission denied.", "NotAllowedError")) },
+    });
+  });
+  await page.goto("/");
+  const fact = page.getByText(/^MIT · Node/);
+  await expect(fact).toBeVisible();
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  const before = await page.getByRole("img", { name: /quill running in a terminal/ }).boundingBox();
+
+  await page.getByRole("button", { name: "Copy install command" }).click();
+  const error = page.getByText("Couldn't copy. Select the command and copy it.");
+  await expect(error).toBeVisible();
+  await expect(fact).toBeHidden();
+  // Longer than the success hold: an error has to be read.
+  await page.waitForTimeout(1500);
+  await expect(error).toBeVisible();
+  // It takes the fact line's place, so nothing below moves.
+  expect(await page.getByRole("img", { name: /quill running in a terminal/ }).boundingBox()).toEqual(before);
+
+  await page.getByRole("tab", { name: "pnpm", exact: true }).click();
+  await expect(error).toBeHidden();
+  await expect(fact).toBeVisible();
+});
+
 test("the chosen package manager is remembered", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("tab", { name: "bun", exact: true }).click();
@@ -103,16 +131,15 @@ test("one screen: no scroll, the scene reserves its artboard's shape, axe is cle
   const scene = page.getByRole("img", { name: /quill running in a terminal/ });
   await expect(scene).toBeVisible();
   const phone = testInfo.project.name.startsWith("phone");
-  const artboard = scene.locator("svg:visible");
-  await expect(artboard).toHaveCount(1);
-  await expect(artboard).toHaveAttribute("viewBox", phone ? "0 0 900 1200" : "0 0 1600 900");
-  // The frame is laid out by the page, not by the artboard, so the Rive canvas (#26) can drop in at the same size.
+  // The poster and the Rive canvas draw the same artboard, picked by viewport width.
+  await expect(scene).toHaveAttribute("data-artboard", phone ? "Hero Phone" : "Hero Desktop");
+  // The frame is laid out by the page, not by the artboard, so the canvas loading in shifts nothing.
   const frame = await scene.boundingBox();
   expect(frame?.height).toBeGreaterThan(240);
 
   await expect(page.getByRole("link", { name: "quillnote source on GitHub" })).toHaveAttribute(
     "href",
-    "https://github.com/AryanBhatDev/note-taking-cli-in-js",
+    "https://github.com/AryanBhatDev/quillnote",
   );
 
   // Audit the settled page, not a frame of the hero entrance's fade.

@@ -54,3 +54,19 @@ export function GitHubIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function PauseIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5.5 3.75v8.5M10.5 3.75v8.5" />
+    </Icon>
+  );
+}
+
+export function PlayIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 3.5v9l7.5-4.5z" />
+    </Icon>
+  );
+}
