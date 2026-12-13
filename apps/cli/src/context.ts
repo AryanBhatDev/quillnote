@@ -1,7 +1,6 @@
 import type { Readable } from "node:stream";
 import { type Config, resolveConfig } from "./config.js";
-import { QuillError } from "./errors.js";
-import { jsonStore } from "./store/json.js";
+import { storeFor } from "./store/formats.js";
 import type { Store } from "./store/store.js";
 import type { Output } from "./ui/format.js";
 import type { Ui } from "./ui/kit/index.js";
@@ -34,13 +33,7 @@ export interface Context {
 export function openStore(env: Env, cwd: string, setup?: () => Promise<Config>): Store {
   return lazyStore(async () => {
     const { dir, format } = await resolveConfig(env, cwd, setup);
-    if (format === "sqlite") {
-      throw new QuillError(
-        "SQLite storage isn't available in this version yet.",
-        "Switch back with quill config --format json.",
-      );
-    }
-    return jsonStore(dir);
+    return storeFor(format, dir);
   });
 }
 
