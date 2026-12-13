@@ -26,10 +26,12 @@ pnpm test          # run every package's tests
 pnpm build         # build every package
 ```
 
-Run the CLI from source:
+Build and run the CLI:
 
 ```bash
-node apps/cli/main.js --help
+pnpm build
+NOTE_DIR=~/Notes node apps/cli/dist/bin.mjs new "Buy milk"
+NOTE_DIR=~/Notes node apps/cli/dist/bin.mjs list
 ```
 
 ## License
