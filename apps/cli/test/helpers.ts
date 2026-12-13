@@ -57,7 +57,8 @@ export async function quill(args: string[], options: QuillOptions = {}): Promise
   return { code, stdout: stdout.text(), stderr: stderr.text() };
 }
 
-function collect() {
+/** A writable stream that remembers everything written to it. */
+export function collect() {
   const stream = new PassThrough();
   const chunks: Buffer[] = [];
   stream.on("data", (chunk: Buffer) => chunks.push(chunk));

@@ -1,11 +1,15 @@
 import type { Readable, Writable } from "node:stream";
+import { render as inkRender } from "ink";
 import { commands } from "./commands/index.js";
 import { type Env, openStore } from "./context.js";
 import { ExitCode, QuillError, UsageError } from "./errors.js";
 import pkg from "../package.json" with { type: "json" };
 import { printCommandHelp, printHelp } from "./help.js";
 import { closest } from "./suggest.js";
+import { resolveConfig } from "./config.js";
+import { runSetup } from "./setup/setup.js";
 import { output, useColor } from "./ui/format.js";
+import { Cancelled, type Renderer, type Ui } from "./ui/kit/index.js";
 
 export interface RunOptions {
   /** Arguments after the program name, e.g. `["new", "Buy milk"]`. */
@@ -17,6 +21,8 @@ export interface RunOptions {
   isTTY: boolean;
   /** The folder quill runs in, for relative paths. The bin passes process.cwd(). */
   cwd: string;
+  /** Draws interactive screens. Defaults to Ink on stdin/stdout; tests pass ink-testing-library's render. */
+  render?: Renderer;
 }
 
 /**
@@ -29,10 +35,16 @@ export async function run(options: RunOptions): Promise<number> {
   const stderr = output(options.stderr, color);
   const debug = options.argv.includes("--debug");
   const argv = options.argv.filter((arg) => arg !== "--debug");
+  // Questions need a keyboard and a screen: both stdin and stdout must be a terminal.
+  const interactive = options.isTTY && (options.stdin as Readable & { isTTY?: boolean }).isTTY === true;
+  const ui: Ui = { color, render: options.render ?? inkRenderer(options) };
+  const setup = interactive ? () => runSetup(ui, options.env, options.cwd, stdout) : undefined;
 
   try {
     const [name, ...args] = argv;
     if (name === undefined || isHelp(name)) {
+      // A first `quill` on a terminal sets up before anything else (the TUI replaces help here later).
+      if (name === undefined && setup) await resolveConfig(options.env, options.cwd, setup);
       printHelp(stdout, commands);
       return ExitCode.ok;
     }
@@ -53,12 +65,18 @@ export async function run(options: RunOptions): Promise<number> {
         stdout,
         stderr,
         isTTY: options.isTTY,
+        interactive,
+        ui,
         cwd: options.cwd,
-        store: () => openStore(options.env, options.cwd),
+        store: () => openStore(options.env, options.cwd, setup),
       },
       args,
     );
   } catch (error) {
+    if (error instanceof Cancelled) {
+      stderr.line(error.message);
+      return ExitCode.cancelled;
+    }
     if (error instanceof QuillError) {
       stderr.failure(error.message, error.hint, error.details);
       if (debug && error.stack) stderr.raw(`\n${error.stack}\n`);
@@ -78,6 +96,17 @@ function unknownCommand(name: string): UsageError {
   const guess = closest(name, commands.map((c) => c.name));
   const all = "Run quill --help to see all commands.";
   return new UsageError(`Unknown command "${name}".`, guess ? `Did you mean quill ${guess}? ${all}` : all);
+}
+
+function inkRenderer(options: RunOptions): Renderer {
+  return (tree) =>
+    inkRender(tree, {
+      stdin: options.stdin,
+      stdout: options.stdout,
+      stderr: options.stderr,
+      exitOnCtrlC: false,
+      patchConsole: false,
+    });
 }
 
 const isHelp = (arg: string) => arg === "--help" || arg === "-h";

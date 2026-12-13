@@ -1,8 +1,9 @@
 import type { Readable } from "node:stream";
-import { resolveConfig } from "./config.js";
+import { type Config, resolveConfig } from "./config.js";
 import { storeFor } from "./store/formats.js";
 import type { Store } from "./store/store.js";
 import type { Output } from "./ui/format.js";
+import type { Ui } from "./ui/kit/index.js";
 
 export type Env = Record<string, string | undefined>;
 
@@ -13,6 +14,10 @@ export interface Context {
   stdout: Output;
   stderr: Output;
   isTTY: boolean;
+  /** stdin and stdout are both a terminal, so quill can ask questions through `ui`. */
+  interactive: boolean;
+  /** Draws kit screens (see ui/kit). Only use it when `interactive`. */
+  ui: Ui;
   /** The folder quill was run in; relative paths given by the user resolve against it. */
   cwd: string;
   /** Opens the notes store, or fails with a two-line error when there's no notes folder. */
@@ -22,11 +27,12 @@ export interface Context {
 /**
  * Opens the notes store for this run. The folder and format are resolved
  * (NOTE_DIR → config file → setup) on the first store call, so commands that
- * never touch notes never need a config.
+ * never touch notes never need a config. `setup` is the first-run wizard, given
+ * only on a terminal.
  */
-export function openStore(env: Env, cwd: string): Store {
+export function openStore(env: Env, cwd: string, setup?: () => Promise<Config>): Store {
   return lazyStore(async () => {
-    const { dir, format } = await resolveConfig(env, cwd);
+    const { dir, format } = await resolveConfig(env, cwd, setup);
     return storeFor(format, dir);
   });
 }
