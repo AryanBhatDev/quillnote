@@ -62,4 +62,72 @@ describe("quill with no arguments on a terminal", () => {
 
     expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
   });
+
+  it("↓/j and ↑/k move the selection and the preview follows; the ends stop it", async () => {
+    const t = await tui([groceries, standup]);
+    await t.waitFor("› Groceries");
+
+    await t.press(KEY.down);
+    expect(await t.waitFor("› Standup notes")).toContain("ship the TUI");
+    await t.press("j");
+    expect(await t.waitFor("› Standup notes")).not.toContain("milk");
+
+    await t.press(KEY.up);
+    expect(await t.waitFor("› Groceries")).toContain("milk");
+    await t.press("k");
+    expect(await t.waitFor("› Groceries")).not.toContain("ship the TUI");
+
+    await t.press("j");
+    await t.waitFor("› Standup notes");
+    await t.press("q");
+    expect((await t.result).code).toBe(0);
+  });
+
+  describe("with 1,000 notes", () => {
+    const many = Array.from({ length: 1000 }, (_, i) =>
+      note({
+        id: `n${String(i).padStart(5, "0")}`,
+        title: `Note ${String(i + 1).padStart(4, "0")}`,
+        body: `Body of note ${i + 1}`,
+        updatedAt: new Date(Date.UTC(2026, 0, 1) - i * 60_000).toISOString(),
+      }),
+    );
+
+    it("draws only the rows that fit, and scrolls to keep the selection on screen", async () => {
+      const t = await tui(many, { rows: 20 });
+      const first = await t.waitFor("› Note 0001");
+      const rows = first.split("\n").filter((line) => /Note \d{4}/.test(line) && !line.includes("Body"));
+      expect(rows.length).toBeLessThan(20);
+      expect(first).not.toContain("Note 0040");
+
+      await t.press(...Array.from({ length: 30 }, () => "j"));
+      const scrolled = await t.waitFor("› Note 0031");
+      expect(scrolled).toContain("Body of note 31");
+      expect(scrolled).not.toContain("Note 0001");
+
+      await t.press("q");
+      expect((await t.result).code).toBe(0);
+    });
+
+    it("PgDn/PgUp move a screen at a time; G/End and g/Home jump to the ends", async () => {
+      const t = await tui(many, { rows: 20 });
+      await t.waitFor("› Note 0001");
+
+      await t.press(KEY.pageDown);
+      await t.waitFor(/› Note 00(1\d|2\d)/);
+      await t.press(KEY.pageUp);
+      await t.waitFor("› Note 0001");
+      await t.press("G");
+      expect(await t.waitFor("› Note 1000")).toContain("Body of note 1000");
+      await t.press("g");
+      await t.waitFor("› Note 0001");
+      await t.press(KEY.end);
+      await t.waitFor("› Note 1000");
+      await t.press(KEY.home);
+      await t.waitFor("› Note 0001");
+
+      await t.press("q");
+      expect((await t.result).code).toBe(0);
+    });
+  });
 });

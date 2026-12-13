@@ -1,7 +1,12 @@
 import type { Key } from "ink";
 
 /** What a key asks the browser to do. */
-export type Command = { type: "move"; by: number | "page-up" | "page-down" | "first" | "last" } | { type: "quit" };
+export type Command =
+  /** Move the selection by rows; ±Infinity goes to the first or last note. */
+  | { type: "move"; by: number }
+  /** Move by one list height (it depends on the window, so the browser resolves it). */
+  | { type: "page"; direction: 1 | -1 }
+  | { type: "quit" };
 
 /**
  * The footer: every action, always visible. `n`, `e`, `d` and `/` arrive in
@@ -19,5 +24,11 @@ export const FOOTER_KEYS = [
 export function commandFor(input: string, key: Key): Command | undefined {
   if (key.ctrl && input === "c") return { type: "quit" };
   if (input === "q") return { type: "quit" };
+  if (key.downArrow || input === "j") return { type: "move", by: 1 };
+  if (key.upArrow || input === "k") return { type: "move", by: -1 };
+  if (key.pageDown) return { type: "page", direction: 1 };
+  if (key.pageUp) return { type: "page", direction: -1 };
+  if (key.end || input === "G") return { type: "move", by: Infinity };
+  if (key.home || input === "g") return { type: "move", by: -Infinity };
   return undefined;
 }

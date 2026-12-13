@@ -18,6 +18,10 @@ export const KEY = {
   escape: "\u001b",
   ctrlC: "\u0003",
   ctrlU: "\u0015",
+  pageUp: "\u001b[5~",
+  pageDown: "\u001b[6~",
+  home: "\u001b[H",
+  end: "\u001b[F",
 } as const;
 
 export interface TerminalOptions {

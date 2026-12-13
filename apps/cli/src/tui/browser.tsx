@@ -24,7 +24,15 @@ export function Browser({ notes, onQuit }: BrowserProps) {
 
   useInput((input, key) => {
     const command = commandFor(input, key);
-    if (command?.type === "quit") onQuit();
+    if (!command) return;
+    switch (command.type) {
+      case "quit":
+        return onQuit();
+      case "move":
+        return dispatch({ type: "move", by: command.by, rows: layout.listRows });
+      case "page":
+        return dispatch({ type: "move", by: command.direction * layout.listRows, rows: layout.listRows });
+    }
   });
 
   const selected = state.notes[state.selected];
