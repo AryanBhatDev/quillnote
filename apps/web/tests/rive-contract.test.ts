@@ -31,7 +31,7 @@ function readRiv(bytes: Uint8Array): RivObject[] {
     let shift = 0;
     for (;;) {
       const byte = bytes[at++];
-      if (byte === undefined) throw new Error("The .riv file ends in the middle of a number.");
+      if (byte === undefined) throw new Error("unexpected end of .riv file");
       result += (byte & 0x7f) * 2 ** shift;
       if ((byte & 0x80) === 0) return result;
       shift += 7;
