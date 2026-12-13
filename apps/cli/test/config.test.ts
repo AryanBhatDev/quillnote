@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { quill, tempDir } from "./helpers.js";
@@ -101,5 +101,70 @@ describe("no config and no NOTE_DIR", () => {
     expect(text.split("\n").filter(Boolean)).toHaveLength(2);
     expect(text).toContain("NOTE_DIR");
     expect(text).toContain("quill config --dir");
+  });
+});
+
+describe("a config file quill can't use", () => {
+  async function withConfig(text: string) {
+    const home = await tempDir();
+    const path = join(home, ".config", "note", "config.json");
+    await mkdir(join(home, ".config", "note"), { recursive: true });
+    await writeFile(path, text);
+    return { home, path, result: await quill(["list"], { home }) };
+  }
+
+  it("names the file when it isn't valid JSON", async () => {
+    const { path, result } = await withConfig("{ dir: ");
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      `  ✗ ${path} isn't valid JSON.\n    Fix it by hand, or delete it and run quill config --dir <folder>.\n`,
+    );
+  });
+
+  it("names the file when the folder is missing", async () => {
+    const { path, result } = await withConfig(JSON.stringify({ format: "json" }));
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      `  ✗ ${path} has no notes folder ("dir").\n    Fix it by hand, or delete it and run quill config --dir <folder>.\n`,
+    );
+  });
+
+  it("names the file when the format is unknown", async () => {
+    const { path, result } = await withConfig(JSON.stringify({ dir: "/tmp/notes", format: "xml" }));
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      `  ✗ ${path} has an unknown format "xml".\n    Set "format" to "json" or "sqlite", or run quill config --format json.\n`,
+    );
+  });
+
+  it("names the file when the folder is a relative path", async () => {
+    const { path, result } = await withConfig(JSON.stringify({ dir: "notes", format: "json" }));
+
+    expect(result.code).toBe(1);
+    expect(result.stderr.split("\n").filter(Boolean)).toHaveLength(2);
+    expect(result.stderr).toContain(path);
+  });
+
+  it("accepts a hand-edited ~ path and a missing format", async () => {
+    const { home, result } = await withConfig(JSON.stringify({ dir: "~/Notes" }));
+
+    expect(result.code).toBe(0);
+    const saved = await quill(["new", "Hello"], { home });
+    expect(saved.code).toBe(0);
+    expect(JSON.parse(await readFile(join(home, "Notes", "notes.json"), "utf8")).notes).toHaveLength(1);
+  });
+
+  it("still reports a broken config when NOTE_DIR is set", async () => {
+    const home = await tempDir();
+    await mkdir(join(home, ".config", "note"), { recursive: true });
+    await writeFile(join(home, ".config", "note", "config.json"), "nope");
+
+    const result = await quill(["list"], { home, env: { NOTE_DIR: join(home, "n") } });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("isn't valid JSON");
   });
 });
