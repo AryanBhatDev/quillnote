@@ -28,9 +28,11 @@ export default defineConfig({
       },
     })),
   ),
-  // Serves the production build; `turbo test` builds the app first.
+  // Serves the production build as the Docker image runs it (standalone
+  // server); `turbo test` builds the app first.
   webServer: {
-    command: `pnpm exec next start --port ${PORT}`,
+    command: `node scripts/serve-standalone.mjs`,
+    env: { PORT: String(PORT) },
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
