@@ -1,6 +1,7 @@
 import { QuillError, UsageError } from "../errors.js";
 import type { Note } from "../note.js";
 import type { Store } from "../store/store.js";
+import { MAX_TITLE, truncate } from "../ui/format.js";
 
 /** The id argument of `show`/`rm`, or a usage error when it's missing. */
 export function idArgument(command: string, positionals: readonly (string | number)[]): string {
@@ -22,5 +23,9 @@ export async function resolveNote(store: Store, prefix: string): Promise<Note> {
   if (matches.length === 0) {
     throw new QuillError(`No note has the id "${prefix}".`, "Run quill list to see note ids.");
   }
-  throw new QuillError(`"${prefix}" matches ${matches.length} notes.`, "Type more of the id to pick one.");
+  throw new QuillError(
+    `"${prefix}" matches ${matches.length} notes.`,
+    "Type more of the id to pick one:",
+    matches.map((n) => `${n.id}  ${truncate(n.title, MAX_TITLE)}`),
+  );
 }

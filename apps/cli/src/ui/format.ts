@@ -2,6 +2,8 @@ import type { Writable } from "node:stream";
 
 /** The one left margin every line of output starts with. */
 export const MARGIN = "  ";
+/** Titles in a list are cut to this many columns with `…`, so one long paste can't wreck it. */
+export const MAX_TITLE = 50;
 export const SYMBOL = { success: "✓", failure: "✗" } as const;
 
 /** The accent (#5E9BFF) marks only focus, selection and live state. */
@@ -44,8 +46,11 @@ export interface Output {
   line(text?: string): void;
   /** `✓ text`: an outcome that worked. */
   success(text: string): void;
-  /** `✗ message` then the hint aligned under the message text: every error is two lines. */
-  failure(message: string, hint: string): void;
+  /**
+   * `✗ message` then the hint aligned under the message text: every error is two
+   * lines. `details` (rare) are listed under the hint at the same indent.
+   */
+  failure(message: string, hint: string, details?: readonly string[]): void;
   /** Raw text, for things like stack traces that keep their own layout. */
   raw(text: string): void;
 }
@@ -57,8 +62,11 @@ export function output(stream: Writable, color: boolean): Output {
     style: s,
     line: (text = "") => write(text === "" ? "\n" : `${MARGIN}${text}\n`),
     success: (text) => write(`${MARGIN}${s.success(SYMBOL.success)} ${text}\n`),
-    failure: (message, hint) =>
-      write(`${MARGIN}${s.danger(SYMBOL.failure)} ${message}\n${MARGIN}  ${s.dim(hint)}\n`),
+    failure: (message, hint, details = []) =>
+      write(
+        `${MARGIN}${s.danger(SYMBOL.failure)} ${message}\n${MARGIN}  ${s.dim(hint)}\n` +
+          details.map((detail) => `${MARGIN}  ${detail}\n`).join(""),
+      ),
     raw: write,
   };
 }

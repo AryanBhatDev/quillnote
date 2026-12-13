@@ -1,9 +1,6 @@
-import { displayWidth, formatDate, padEnd, truncate } from "../ui/format.js";
+import { displayWidth, formatDate, MAX_TITLE, padEnd, truncate } from "../ui/format.js";
 import type { Command } from "./command.js";
 import { parseArgs } from "./parse.js";
-
-/** Titles longer than this are cut with `…` so one long paste can't wreck the list. */
-const MAX_TITLE = 50;
 
 export const listCommand: Command = {
   name: "list",

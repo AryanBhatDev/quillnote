@@ -57,7 +57,7 @@ export async function run(options: RunOptions): Promise<number> {
     );
   } catch (error) {
     if (error instanceof QuillError) {
-      stderr.failure(error.message, error.hint);
+      stderr.failure(error.message, error.hint, error.details);
       if (debug && error.stack) stderr.raw(`\n${error.stack}\n`);
       return error instanceof UsageError ? ExitCode.usage : ExitCode.error;
     }
