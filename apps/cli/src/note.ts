@@ -20,6 +20,13 @@ export interface NewNote {
   tags?: string[];
 }
 
+/** A note's editable fields, as saved by `Store.update`. */
+export interface NoteChanges {
+  title: string;
+  body: string;
+  tags: string[];
+}
+
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_TAG_LENGTH = 32;
 
@@ -90,4 +97,11 @@ export function createNote(input: NewNote, taken: ReadonlySet<string>, now: Date
     createdAt: timestamp,
     updatedAt: timestamp,
   };
+}
+
+/** `note` with `changes` applied (tags normalised, limits enforced) and `updatedAt` set to `now`. */
+export function updateNote(note: Note, changes: NoteChanges, now: Date): Note {
+  const tags = normaliseTags(changes.tags);
+  checkLimits({ title: changes.title, tags });
+  return { ...note, title: changes.title, body: changes.body, tags, updatedAt: now.toISOString() };
 }
