@@ -18,3 +18,9 @@ dist/
 out/
 coverage/
 *.tsbuildinfo
+
+# Next.js / Playwright
+next-env.d.ts
+test-results/
+playwright-report/
+playwright/.cache/
