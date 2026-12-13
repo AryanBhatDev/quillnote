@@ -6,6 +6,7 @@ import { ExitCode, QuillError, UsageError } from "./errors.js";
 import pkg from "../package.json" with { type: "json" };
 import { printCommandHelp, printHelp } from "./help.js";
 import { closest } from "./suggest.js";
+import { resolveConfig } from "./config.js";
 import { runSetup } from "./setup/setup.js";
 import { output, useColor } from "./ui/format.js";
 import { Cancelled, type Renderer, type Ui } from "./ui/kit/index.js";
@@ -42,6 +43,8 @@ export async function run(options: RunOptions): Promise<number> {
   try {
     const [name, ...args] = argv;
     if (name === undefined || isHelp(name)) {
+      // A first `quill` on a terminal sets up before anything else (the TUI replaces help here later).
+      if (name === undefined && setup) await resolveConfig(options.env, options.cwd, setup);
       printHelp(stdout, commands);
       return ExitCode.ok;
     }

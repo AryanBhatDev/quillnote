@@ -25,7 +25,7 @@ export function configPath(env: Env): string {
 export function expandPath(path: string, env: Env, cwd: string): string {
   const home = env.HOME ?? "";
   if (path === "~") return home;
-  if (path.startsWith("~/")) return join(home, path.slice(2));
+  if (path.startsWith("~/")) return resolve(home, path.slice(2));
   return resolve(cwd, path);
 }
 
