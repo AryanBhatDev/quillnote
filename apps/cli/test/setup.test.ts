@@ -106,6 +106,20 @@ describe("first-run setup on a terminal", () => {
     await t.result;
   });
 
+  it("choosing SQLite keeps notes in notes.db", async () => {
+    const home = await tempDir();
+    const t = await terminal(["new", "Buy milk"], { home });
+    await t.waitFor("Where should quill keep your notes?");
+    await t.press(KEY.enter);
+    await t.waitFor("How should quill store your notes?");
+    await t.press(KEY.down, KEY.enter);
+    const result = await t.result;
+
+    expect(result.code).toBe(0);
+    expect(await readConfig(home)).toEqual({ dir: join(home, "Notes"), format: "sqlite" });
+    expect((await stat(join(home, "Notes", "notes.db"))).isFile()).toBe(true);
+  });
+
   it.each([
     ["the folder question", [] as string[]],
     ["the typed path", [KEY.down, KEY.down, KEY.down, KEY.enter, "~/typed"]],
