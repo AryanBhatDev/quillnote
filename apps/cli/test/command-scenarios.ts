@@ -231,4 +231,58 @@ export const commandScenarios: Scenario[] = [
     code: 1,
     stderr: '  ✗ No note has the id "zzz".\n    Run quill list to see note ids.\n',
   },
+
+  // new
+  {
+    name: "new --tags normalises tags: trimmed, lowercased, deduped, no empties",
+    argv: ["new", "Call mum", "--tags", " Work ,urgent,WORK,, "],
+    code: 0,
+    stdout: /^  ✓ Saved [0-9a-z]{6}  Call mum\n$/,
+    then: async (_, run) => expect((await stored(run))[0]?.tags).toEqual(["work", "urgent"]),
+  },
+  {
+    name: "new -t can be repeated",
+    argv: ["new", "Call mum", "-t", "family", "-t", "phone,Family"],
+    code: 0,
+    then: async (_, run) => expect((await stored(run))[0]?.tags).toEqual(["family", "phone"]),
+  },
+  {
+    name: "new reads the body from stdin when it's piped",
+    argv: ["new", "Build log"],
+    stdin: "step 1 ok\nstep 2 failed\n",
+    code: 0,
+    then: async (_, run) =>
+      expect(await stored(run)).toEqual([
+        expect.objectContaining({ title: "Build log", body: "step 1 ok\nstep 2 failed" }),
+      ]),
+  },
+  {
+    name: "new with only stdin uses its first line as the title",
+    argv: ["new", "-t", "logs"],
+    stdin: "Deploy output\n\nall green\n",
+    code: 0,
+    stdout: /Saved [0-9a-z]{6}  Deploy output\n$/,
+    then: async (_, run) =>
+      expect(await stored(run)).toEqual([
+        expect.objectContaining({ title: "Deploy output", body: "all green", tags: ["logs"] }),
+      ]),
+  },
+  {
+    name: "new accepts a title at the length limit (200 characters)",
+    argv: ["new", "é".repeat(200)],
+    code: 0,
+  },
+  {
+    name: "new refuses a title over the length limit",
+    argv: ["new", "x".repeat(201)],
+    code: 1,
+    stderr: "  ✗ The title is 201 characters long; the limit is 200.\n    Shorten the first line. Longer text can go in the body.\n",
+    then: async (_, run) => expect(await stored(run)).toEqual([]),
+  },
+  {
+    name: "new refuses a tag over the length limit (32 characters)",
+    argv: ["new", "Call mum", "-t", `ok,${"t".repeat(33)}`],
+    code: 1,
+    stderr: `  ✗ The tag "${"t".repeat(19)}…" is 33 characters long; the limit is 32.\n    Use a shorter tag.\n`,
+  },
 ];

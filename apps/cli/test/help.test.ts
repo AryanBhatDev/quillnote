@@ -14,7 +14,7 @@ describe("help", () => {
         "    quill <command> [options]",
         "",
         "  Commands",
-        "    new <text>   Save a note",
+        "    new [text]   Save a note",
         "    list         List notes, most recently edited first",
         "    find <text>  List notes containing some text",
         "    show <id>    Print a whole note",
@@ -50,11 +50,17 @@ describe("help", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
       [
-        "  quill new <text>",
+        "  quill new [text]",
         "  Save a note",
         "",
+        "  Options",
+        "    -t, --tags <tags>  Comma-separated tags; can be repeated",
+        "",
         "  Examples",
-        '    quill new "Buy milk"  Save a one-line note',
+        '    quill new "Buy milk"                  Save a one-line note',
+        '    quill new "Call mum" -t family,phone  Save a tagged note',
+        '    make 2>&1 | quill new "Build log"     Save piped output as the body',
+        "    pbpaste | quill new                   Save piped text; its first line is the title",
         "",
       ].join("\n"),
     );
