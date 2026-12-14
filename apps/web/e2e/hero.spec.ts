@@ -103,9 +103,6 @@ test("keyboard: every control is reachable with a visible focus ring, and arrows
   }
 
   await page.keyboard.press("Tab");
-  await expectRing("quillnote source on GitHub");
-
-  await page.keyboard.press("Tab");
   await expectRing("npm");
   await page.keyboard.press("ArrowRight");
   await expectRing("pnpm");
@@ -141,10 +138,8 @@ test("the hero is exactly the first screen, the scene reserves its artboard's sh
   const frame = await scene.boundingBox();
   expect(frame?.height).toBeGreaterThan(240);
 
-  await expect(page.getByRole("link", { name: "quillnote source on GitHub" })).toHaveAttribute(
-    "href",
-    "https://github.com/AryanBhatDev/quillnote",
-  );
+  // No links off the page: the site points at npm only, not the repository.
+  await expect(page.locator('a[href*="github.com"]')).toHaveCount(0);
 
   // Audit the settled page, not a frame of the hero entrance's fade.
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));

@@ -1,9 +1,8 @@
 import { HeroScene } from "@/components/hero-scene";
-import { ArrowUpRightIcon, GitHubIcon } from "@/components/icons";
 import { InstallBox } from "@/components/install-box";
 import { Hairline } from "@/components/section";
 import { SiteHeader } from "@/components/site-header";
-import { ClosingSection, Footer, REPO_URL } from "@/components/sections/closing-section";
+import { ClosingSection, Footer } from "@/components/sections/closing-section";
 import { CommandsSection } from "@/components/sections/commands-section";
 import { FaqSection } from "@/components/sections/faq-section";
 import { NotesSection } from "@/components/sections/notes-section";
@@ -18,17 +17,8 @@ export default function Home() {
   return (
     <div className="w-full">
       <SiteHeader>
-        <div className="hero-enter hero-enter-1 mx-auto flex h-header w-full max-w-page items-center justify-between lg:border-x lg:border-line-1 lg:px-6">
+        <div className="hero-enter hero-enter-1 mx-auto flex h-header w-full max-w-page items-center lg:border-x lg:border-line-1 lg:px-6">
           <span className="text-lg font-display text-text-1">quillnote</span>
-          <a
-            href={REPO_URL}
-            aria-label="quillnote source on GitHub"
-            className="hit-area pressable -mr-3 flex h-control items-center gap-1.5 rounded-full px-3 text-sm font-medium text-text-2 select-none hover:bg-bg-hover hover:text-text-1"
-          >
-            <GitHubIcon className="size-4" />
-            GitHub
-            <ArrowUpRightIcon className="size-3.5 text-text-3" />
-          </a>
         </div>
       </SiteHeader>
 
