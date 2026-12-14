@@ -4,6 +4,10 @@ import type { Key } from "ink";
 export type Command =
   /** Move the selection by rows; ±Infinity goes to the first or last note. */
   | { type: "move"; by: number }
+  /** Scroll the preview's body by lines (a long note). */
+  | { type: "scroll"; by: number }
+  /** Copy the selected note's text to the clipboard. */
+  | { type: "copy" }
   /** Move by one list height (it depends on the window, so the browser resolves it). */
   | { type: "page"; direction: 1 | -1 }
   | { type: "quit" }
@@ -23,6 +27,7 @@ export const FOOTER_KEYS = [
   ["n", "new"],
   ["e", "edit"],
   ["d", "delete"],
+  ["y", "copy"],
   ["/", "search"],
   ["q", "quit"],
 ] as const;
@@ -34,6 +39,9 @@ export function commandFor(input: string, key: Key): Command | undefined {
   if (input === "n") return { type: "new" };
   if (input === "e") return { type: "edit" };
   if (input === "d") return { type: "delete" };
+  if (input === "y") return { type: "copy" };
+  if (input === "J" || (key.shift && key.downArrow)) return { type: "scroll", by: 1 };
+  if (input === "K" || (key.shift && key.upArrow)) return { type: "scroll", by: -1 };
   if (key.downArrow || input === "j") return { type: "move", by: 1 };
   if (key.upArrow || input === "k") return { type: "move", by: -1 };
   if (key.pageDown) return { type: "page", direction: 1 };

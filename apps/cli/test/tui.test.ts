@@ -48,7 +48,7 @@ describe("quill with no arguments on a terminal", () => {
     expect(screen).toContain("milk");
     expect(screen).toContain("eggs");
     expect(screen).not.toContain("ship the TUI");
-    expect(screen).toContain("n new · e edit · d delete · / search · q quit");
+    expect(screen).toContain("n new · e edit · d delete · y copy · / search · q quit");
   });
 
   it.each([
@@ -141,18 +141,18 @@ describe("quill with no arguments on a terminal", () => {
     expect(row("milk")).toBeGreaterThan(row("Standup notes"));
     expect(lines[row("› Groceries")]?.startsWith("  › Groceries")).toBe(true);
     expect(lines[row("milk")]?.startsWith("  milk")).toBe(true);
-    // The preview keeps its title and metadata above the body, with no gap left by the short list.
-    expect(lines[row("Standup notes") + 1]).toBe("");
+    // A rule separates the list from the preview, with no gap left by the short list.
+    expect(lines[row("Standup notes") + 1]).toMatch(/^ {2}─+$/);
     expect(lines[row("Standup notes") + 2]).toBe("  Groceries");
     expect(lines[row("Standup notes") + 3]).toBe("  aaaaa1 · 2026-03-02 10:00 · #home");
     expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(50);
 
     // Wide again: the preview's title sits beside the list on the same line.
     t.resize(120, 16);
-    await t.waitFor(/› Groceries {3,}Groceries/);
+    await t.waitFor(/› Groceries +\S+ │ {2}Groceries/);
 
     t.resize(50, 16);
-    await t.waitFor(/› Groceries *\n/);
+    await t.waitFor(/› Groceries +\S+ *\n/);
     await t.press("q");
     expect((await t.result).code).toBe(0);
   });
@@ -177,10 +177,10 @@ describe("quill with no arguments on a terminal", () => {
     const lines = screen.split("\n");
 
     const first = lines.find((l) => l.includes("› A very long")) ?? "";
-    expect(first).toMatch(/…\s+A very long/);
+    expect(first).toMatch(/… +\S+ │ {2}A very long/);
     expect(first).not.toContain("end");
     // The preview column starts at the same place on every row, whatever the list row holds.
-    const previewColumn = displayWidth(/^.*?…\s+/.exec(first)?.[0] ?? "");
+    const previewColumn = displayWidth(/^.*?│ {2}/.exec(first)?.[0] ?? "");
     for (const [title, preview] of [["🛒🛒 Groceries", "aaaaa1"], ["会议记录", ""], ["שלום עולם", ""]] as const) {
       const line = lines.find((l) => l.includes(title)) ?? "";
       expect(line.startsWith("    ")).toBe(true);
@@ -259,7 +259,7 @@ describe("searching in the browser", () => {
     await t.waitFor("/ read");
 
     await t.press(KEY.escape);
-    const screen = await t.waitFor("n new · e edit · d delete · / search · q quit");
+    const screen = await t.waitFor("n new · e edit · d delete · y copy · / search · q quit");
     expect(listed(screen, ["Groceries", "Standup notes", "Reading list"])).toEqual(["Groceries", "Standup notes", "Reading list"]);
     expect(screen).toContain("› Reading list");
     expect(screen).not.toContain("/ read");

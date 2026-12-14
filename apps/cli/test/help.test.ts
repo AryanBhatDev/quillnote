@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { quill } from "./helpers.js";
+
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
 describe("help", () => {
   it("quill --help lists commands aligned, with examples", async () => {
@@ -82,10 +85,10 @@ describe("help", () => {
     expect(show.stdout).toMatch(/\n    --json +Print the note as JSON \(keys: id, title, body, tags, createdAt, updatedAt\)\n/);
   });
 
-  it("quill --version prints the version", async () => {
+  it("quill --version prints the version in package.json", async () => {
     const result = await quill(["--version"]);
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe("  0.1.0\n");
+    expect(result.stdout).toBe(`  ${version}\n`);
   });
 });

@@ -1,4 +1,7 @@
+import { sep } from "node:path";
 import type { Readable } from "node:stream";
+import { copyText } from "../clipboard.js";
+import { resolveConfig } from "../config.js";
 import type { Context } from "../context.js";
 import { editAndSave } from "../editor.js";
 import { ExitCode } from "../errors.js";
@@ -22,12 +25,16 @@ type Exit = { type: "quit" } | { type: "edit"; note: Note; resume: Pick<Resume, 
 export async function browse(ctx: Context): Promise<number> {
   const store = ctx.store();
   let notes = await store.list();
+  const location = await folder(ctx);
+  const copy = (text: string) => copyText(text, { env: ctx.env, write: (sequence) => ctx.stdout.raw(sequence) });
   let resume: Resume | undefined;
   for (;;) {
     const exit = await fullScreen<Exit>(ctx.ui, ({ done }) => (
       <Browser
         notes={notes}
         store={store}
+        location={location}
+        copy={copy}
         resume={resume}
         onQuit={() => done({ type: "quit" })}
         onEdit={(note, view) => done({ type: "edit", note, resume: view })}
@@ -46,6 +53,17 @@ export async function browse(ctx: Context): Promise<number> {
     }
     notes = await store.list();
     resume = { ...exit.resume, select: exit.note.id, feedback };
+  }
+}
+
+/** The notes folder for the header, with the home folder as `~`. Unknown (no header path) if it can't be read. */
+async function folder(ctx: Context): Promise<string | undefined> {
+  try {
+    const { dir } = await resolveConfig(ctx.env, ctx.cwd);
+    const home = ctx.env.HOME ?? ctx.env.USERPROFILE;
+    return home && (dir === home || dir.startsWith(home + sep)) ? `~${dir.slice(home.length)}` : dir;
+  } catch {
+    return undefined;
   }
 }
 

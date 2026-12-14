@@ -87,7 +87,7 @@ function DesktopArtboard() {
 
       <path d={`M${win.x} ${win.y + win.h - 64}h${win.w}`} className="stroke-line-1" strokeWidth={2} />
       <text x={win.x + 32} y={win.y + win.h - 22} fontSize={26} className="fill-text-3 font-mono">
-        n new · e edit · d delete · / search · q quit
+        n new · e edit · d delete · y copy · / search · q quit
       </text>
 
       {/* the wire from the window to the file, at rest */}

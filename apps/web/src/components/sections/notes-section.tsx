@@ -7,6 +7,8 @@ const keys = [
   ["n", "Write a short note without leaving the list"],
   ["e", "Open the selected note in $EDITOR, then come back"],
   ["d", "Delete it, after a question that names the note"],
+  ["y", "Copy the whole note to the clipboard"],
+  ["J K", "Scroll a note that's longer than the screen"],
 ] as const;
 
 /** 02 / The notes view: the TUI, working, and its keys. */

@@ -14,7 +14,8 @@ export function KitProvider({ color, children }: { color: boolean; children: Rea
   return <Kit.Provider value={{ color }}>{children}</Kit.Provider>;
 }
 
-const useColorOn = () => useContext(Kit).color;
+/** Whether this screen draws colour (off for NO_COLOR or a non-terminal). */
+export const useColorOn = () => useContext(Kit).color;
 
 /** Focus, selection, the cursor. */
 export function Accent({ children }: { children: ReactNode }) {

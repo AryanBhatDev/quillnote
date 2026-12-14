@@ -203,12 +203,13 @@ describe("footer feedback", () => {
 
     const lines = error.split("\n");
     expect(lines.length).toBeLessThanOrEqual(12);
-    // The footer stays on the bottom line and grows upwards into a row the notes never use,
-    // keeping one blank line between the notes and the footer.
+    // The ✗ takes the key hints' row, right under the rule, and its hint goes on the
+    // spare bottom row the notes never use.
     const cross = rowOf(error, "✗");
-    expect(rowOf(before, "n new")).toBe(cross + 1);
+    expect(rowOf(before, "n new")).toBe(cross);
+    expect(cross + 1).toBe(lines.length - 1);
     expect(lines[cross + 1]).toContain("Shorten the first line.");
-    expect(lines[cross - 1]).toBe("");
+    expect(lines[cross - 1]).toMatch(/^ {2}─+$/);
     expect(lines.slice(0, cross)).toEqual(before.split("\n").slice(0, cross));
     await t.press("q");
     await t.result;
