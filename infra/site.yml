@@ -3,6 +3,23 @@ Description: >-
   quillnote website (apps/web): a static Next.js export in a private S3 bucket,
   served through CloudFront. Deploy the files with scripts/deploy-site.sh.
 
+Parameters:
+  DomainNames:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      Optional custom domains, comma-separated (e.g. quillnote.dev,www.quillnote.dev).
+      Needs CertificateArn. Leave empty to use the cloudfront.net address only.
+  CertificateArn:
+    Type: String
+    Default: ""
+    Description: >-
+      ARN of an ACM certificate in us-east-1 (CloudFront only reads certificates
+      from there) that covers every name in DomainNames.
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref CertificateArn, ""]]
+
 Resources:
   # Private bucket: only CloudFront can read it (Origin Access Control below).
   SiteBucket:
@@ -40,6 +57,13 @@ Resources:
         HttpVersion: http2and3
         IPV6Enabled: true
         PriceClass: PriceClass_100
+        Aliases: !If [HasDomain, !Ref DomainNames, !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - HasDomain
+          - AcmCertificateArn: !Ref CertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - !Ref AWS::NoValue
         Origins:
           - Id: site
             DomainName: !GetAtt SiteBucket.RegionalDomainName
@@ -89,5 +113,13 @@ Outputs:
     Value: !Ref SiteBucket
   DistributionId:
     Value: !Ref Distribution
+  CloudFrontDomain:
+    Description: Point your domain's DNS records at this name.
+    Value: !GetAtt Distribution.DomainName
   SiteUrl:
-    Value: !Sub "https://${Distribution.DomainName}"
+    Value: !If
+      - HasDomain
+      - !Sub
+        - "https://${Domain}"
+        - Domain: !Select [0, !Ref DomainNames]
+      - !Sub "https://${Distribution.DomainName}"
