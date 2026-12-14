@@ -2,7 +2,7 @@
 
 This is quillnote's own direction doc, written under `DESIGN-DIRECTIONS.md` §0 step 4 and §12 step 1. That file is the default for everything this doc doesn't change. Spec #10 overrides it on exactly two points, recorded in [Deviations](#deviations-from-design-directionsmd) and in [ADR 0001](../adr/0001-visual-system.md).
 
-`DESIGN-DIRECTIONS.md` isn't committed. Read it from the main checkout: `/Users/aryanbhat/FRONTENDMASTERS/intro-to-node-v3/DESIGN-DIRECTIONS.md`.
+`DESIGN-DIRECTIONS.md` isn't committed. Read it from the main checkout: `/Users/aryanbhat/FRONTENDMASTERS/quillnote/DESIGN-DIRECTIONS.md`.
 
 ## Product
 
