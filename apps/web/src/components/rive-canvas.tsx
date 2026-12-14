@@ -59,7 +59,7 @@ function Scene({
   const { rive, RiveComponent } = useRive({
     src: SCENE_SRC,
     artboard,
-    stateMachines: STATE_MACHINE,
+    stateMachine: STATE_MACHINE,
     layout,
     autoplay: true,
     autoBind: true,

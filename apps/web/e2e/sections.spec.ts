@@ -70,3 +70,14 @@ test("clicking a note in the notes view selects it", async ({ page }) => {
   await expect(page.getByRole("option", { selected: true })).toHaveText(/Gift ideas/);
   await expect(page.locator("#notes-view")).toContainText("a fountain pen");
 });
+
+test("on touch screens every note row in the notes view is at least 44px tall", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("phone"), "touch only");
+  await page.goto("/");
+  const heights = await page
+    .getByRole("listbox", { name: "Example notes" })
+    .getByRole("option")
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  expect(heights.length).toBeGreaterThan(0);
+  for (const height of heights) expect(height).toBeGreaterThanOrEqual(44);
+});

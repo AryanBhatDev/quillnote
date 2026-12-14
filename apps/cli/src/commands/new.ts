@@ -21,7 +21,7 @@ export const newCommand: Command = {
 
   async run(ctx, args) {
     const parsed = await parseArgs("new", args, (y) =>
-      y.option("tags", { alias: "t", type: "string", array: true, default: [] as string[] }),
+      y.option("tags", { alias: "t", type: "string", array: true, requiresArg: true, default: [] as string[] }),
     );
     const text = parsed._.map(String).join(" ");
     const tags = parsed.tags.map(String);

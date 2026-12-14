@@ -15,7 +15,7 @@ export const listCommand: Command = {
   ],
 
   async run(ctx, args) {
-    const parsed = await parseArgs("list", args, (y) => withJson(y).option("tag", { type: "string" }));
+    const parsed = await parseArgs("list", args, (y) => withJson(y).option("tag", { type: "string", requiresArg: true }));
     const [tag] = normaliseTags(parsed.tag === undefined ? [] : [parsed.tag]);
     const all = await ctx.store().list();
     const notes = tag === undefined ? all : all.filter((note) => note.tags.includes(tag));

@@ -20,7 +20,7 @@ export const migrateCommand: Command = {
   ],
 
   async run(ctx, args) {
-    const parsed = await parseArgs("migrate", args, (y) => y.option("to", { type: "string" }));
+    const parsed = await parseArgs("migrate", args, (y) => y.option("to", { type: "string", requiresArg: true }));
     const to = parsed.to;
     if (to === undefined) {
       throw new UsageError("Say which format to move notes to.", "Run quill migrate --to sqlite or quill migrate --to json.");

@@ -23,8 +23,8 @@ export const configCommand: Command = {
   async run(ctx, args) {
     const parsed = await parseArgs("config", args, (y) =>
       y
-        .option("dir", { type: "string" })
-        .option("format", { type: "string" })
+        .option("dir", { type: "string", requiresArg: true })
+        .option("format", { type: "string", requiresArg: true })
         .option("json", { type: "boolean" }),
     );
     const saved = await readConfig(ctx.env);

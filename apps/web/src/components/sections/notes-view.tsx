@@ -173,7 +173,7 @@ export function NotesView() {
                   setSelected(i);
                   listRef.current?.focus();
                 }}
-                className={`cursor-default truncate whitespace-pre ${focused ? "font-medium text-text-1" : "text-text-2"}`}
+                className={`cursor-default truncate whitespace-pre pointer-coarse:py-3 ${focused ? "font-medium text-text-1" : "text-text-2"}`}
               >
                 <span aria-hidden className={focused ? "text-accent" : ""}>
                   {focused ? "› " : "  "}

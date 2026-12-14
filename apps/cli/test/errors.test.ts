@@ -31,7 +31,30 @@ describe("errors", () => {
     const result = await quill(["list", "--colour"], { env: { NOTE_DIR: dir } });
 
     expect(result.code).toBe(2);
-    expect(result.stderr).toBe("  ✗ Unknown argument: colour\n    Run quill list --help to see how to use it.\n");
+    expect(result.stderr).toBe("  ✗ Unknown option --colour.\n    Run quill list --help to see how to use it.\n");
+  });
+
+  it("names every unknown flag as it was typed", async () => {
+    const dir = await tempDir();
+
+    const result = await quill(["list", "--colour", "-x"], { env: { NOTE_DIR: dir } });
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("✗ Unknown options --colour, -x.");
+  });
+
+  it.each([
+    [["list", "--tag"], "--tag", "list"],
+    [["new", "Milk", "-t"], "-t", "new"],
+    [["migrate", "--to"], "--to", "migrate"],
+    [["config", "--dir"], "--dir", "config"],
+  ])("exits 2 when %j leaves a flag without its value", async (argv, flag, command) => {
+    const dir = await tempDir();
+
+    const result = await quill(argv, { env: { NOTE_DIR: dir } });
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(`  ✗ ${flag} needs a value.\n    Run quill ${command} --help to see how to use it.\n`);
   });
 
   it("suggests the closest command for a typo", async () => {
