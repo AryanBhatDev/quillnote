@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { quill, tempDir } from "./helpers.js";
@@ -84,6 +84,31 @@ describe("errors", () => {
       `  ✗ ${join(dir, "notes.json")} isn't valid JSON.\n` +
         "    Fix the file by hand or restore it from a backup, then run the command again.\n",
     );
+  });
+
+  it("refuses a notes.json from a newer quill instead of rewriting it, and leaves it untouched", async () => {
+    const dir = await tempDir();
+    const file = join(dir, "notes.json");
+    const newer = JSON.stringify({ version: 2, notes: [], folders: ["work"] });
+    await writeFile(file, newer);
+
+    const result = await quill(["new", "Milk"], { env: { NOTE_DIR: dir } });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(
+      `  ✗ ${file} was written by a newer version of quill.\n    Update quill with npm install -g quillnote.\n`,
+    );
+    expect(await readFile(file, "utf8")).toBe(newer);
+  });
+
+  it("names the notes file when it's JSON but not a notes file", async () => {
+    const dir = await tempDir();
+    await writeFile(join(dir, "notes.json"), "[1, 2]");
+
+    const result = await quill(["list"], { env: { NOTE_DIR: dir } });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(`✗ ${join(dir, "notes.json")} doesn't look like a quill notes file.`);
   });
 
   it("hides the stack trace of an unexpected error unless --debug is passed", async () => {

@@ -26,14 +26,27 @@ export function jsonStore(dir: string, now: () => Date = () => new Date()): Stor
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: VERSION, notes: [] };
       throw error;
     }
+    let data: unknown;
     try {
-      return JSON.parse(text) as JsonFile;
+      data = JSON.parse(text);
     } catch {
       throw new QuillError(
         `${path} isn't valid JSON.`,
         "Fix the file by hand or restore it from a backup, then run the command again.",
       );
     }
+    const file = data as Partial<JsonFile> | null;
+    if (typeof file !== "object" || file === null || !Array.isArray(file.notes)) {
+      throw new QuillError(
+        `${path} doesn't look like a quill notes file.`,
+        'It should hold { "version": 1, "notes": [...] }. Fix it by hand or restore it from a backup.',
+      );
+    }
+    // Rewriting a newer file as this version would drop whatever this version doesn't know about.
+    if (typeof file.version === "number" && file.version > VERSION) {
+      throw new QuillError(`${path} was written by a newer version of quill.`, "Update quill with npm install -g quillnote.");
+    }
+    return file as JsonFile;
   }
 
   async function write(file: JsonFile): Promise<void> {
