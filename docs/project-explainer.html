@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>quillnote: how it's built</title>
+<style>
+:root{color-scheme:dark light;--bg:#0e0f11;--bg2:#141518;--line:rgb(255 255 255/.09);--t1:#f7f8f8;--t2:#c9cdd4;--t3:#8a8f98;--acc:#5e9bff}
+@media (prefers-color-scheme:light){:root{--bg:#fbfbfc;--bg2:#f3f4f6;--line:rgb(11 13 18/.1);--t1:#0b0d12;--t2:#3c4250;--t3:#5f6673;--acc:#2563eb}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t2);font:15px/1.6 ui-sans-serif,system-ui,-apple-system,sans-serif}
+main{max-width:960px;margin:0 auto;padding:48px 24px 96px}
+h1{color:var(--t1);font-size:32px;line-height:1.2;margin:0 0 8px;letter-spacing:-.02em}h1 span{color:var(--t3)}
+h2{color:var(--t1);font-size:22px;margin:0 0 16px;letter-spacing:-.01em}h3{color:var(--t1);font-size:16px;margin:24px 0 8px}
+section{border-top:1px solid var(--line);padding:40px 0}
+nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin:24px 0 8px;font-size:13px}nav a{color:var(--t3);text-decoration:none}nav a:hover{color:var(--t1)}
+code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--t1)}
+pre{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:16px 18px;overflow-x:auto;margin:12px 0}pre code{color:var(--t2)}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0;display:block;overflow-x:auto}th,td{text-align:left;vertical-align:top;padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}th{color:var(--t3);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em}td:first-child{color:var(--t1);white-space:nowrap}
+b{color:var(--t1);font-weight:590}a{color:var(--acc)}ul{padding-left:20px}li{margin:4px 0}.note{color:var(--t3);font-size:14px}
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;color:var(--t1);padding:12px 0;font-weight:500}details div{padding:0 0 14px;color:var(--t2)}
+</style></head><body><main>
+<h1>quillnote <span>: how it's built, and why.</span></h1>
+<p class="note">A study guide for this repo: the stack, the decisions, the code paths that matter, and questions you may be asked. Code blocks are trimmed excerpts of the real source; file paths are given so you can read the full version.</p>
+<nav><a href="#overview">1. What quillnote is</a><a href="#deps">2. Dependencies, and why each one</a><a href="#sqlite">3. Storage: JSON or SQLite, and why</a><a href="#cli">4. The CLI's architecture</a><a href="#tui">5. The TUI: how it's built</a><a href="#web">6. The website</a><a href="#tests">7. How it's tested</a><a href="#decisions">8. Decisions and trade-offs</a><a href="#interview">9. Questions an interviewer might ask (with answers)</a></nav><section id="overview"><h2>1. What quillnote is</h2>
+<p><b>quillnote</b> is a notes tool for the terminal, published to npm as <code>quillnote</code>. It installs two commands, <code>quill</code> and <code>note</code>, which are the same program. Notes are a title, a Markdown body, tags and two timestamps. They live in <b>one file in a folder the user picks</b>, either <code>notes.json</code> or <code>notes.db</code> (SQLite). Nothing is sent anywhere.</p>
+<ul>
+<li><b>Interactive:</b> a first-run setup wizard and a full-screen TUI (list, preview, fuzzy search, n/e/d to write, edit and delete).</li>
+<li><b>Scriptable:</b> <code>new list find show edit rm config migrate</code>, with <code>--json</code>, <code>NO_COLOR</code>, <code>NOTE_DIR</code>, two-line errors and exit codes.</li>
+<li><b>Website:</b> a Next.js install page with a Rive animation in the hero and sections drawn from real CLI output, shipped as a Docker image.</li>
+</ul>
+<p>It began as a small "Intro to Node" course exercise (one-line notes in a <code>db.json</code> inside the install folder). It was rebuilt against a written spec (GitHub issue #10), split into 17 tickets (#11 to #27), each built on its own branch and merged into <code>feat/quillnote</code>.</p>
+<pre><code class="text">quillnote/                       pnpm workspace + Turborepo
+├─ apps/cli/        npm package &quot;quillnote&quot;   (TypeScript → one ESM bundle)
+│  ├─ src/bin.ts         the only file that touches `process`
+│  ├─ src/run.ts         run(options) → exit code   ← the seam tests use
+│  ├─ src/commands/      new list find show edit rm config migrate
+│  ├─ src/store/         Store interface + json.ts + sqlite.ts
+│  ├─ src/setup/         first-run wizard (Ink)
+│  ├─ src/tui/           full-screen browser: state, keys, layout, fuzzy, actions
+│  └─ src/ui/kit/        small Ink component kit (Select, TextField, Confirm…)
+├─ apps/web/        Next.js 16 install site (Tailwind 4, Rive hero, Playwright)
+├─ packages/tsconfig shared strict TS configs
+├─ docs/design + docs/adr  direction doc and decision records
+└─ Dockerfile, scripts/test-docker.sh, scripts/test-pack.sh</code></pre>
+</section><section id="deps"><h2>2. Dependencies, and why each one</h2>
+<table>
+<tr><th>Package</th><th>Where</th><th>Why it's there</th><th>Alternatives considered</th></tr>
+<tr><td><code>ink</code> 8</td><td>cli</td><td>React renderer for the terminal. The wizard and TUI are React components with hooks (<code>useInput</code>, <code>useWindowSize</code>), and Flexbox layout through Yoga.</td><td>blessed (unmaintained, imperative), raw ANSI escape codes (too much hand-written redraw logic)</td></tr>
+<tr><td><code>react</code> 19</td><td>cli, web</td><td>Ink's peer dependency, and the website's UI library.</td><td>none</td></tr>
+<tr><td><code>yargs</code> 18</td><td>cli</td><td>Parses each command's flags (<code>-t</code>, <code>--json</code>, <code>--yes</code>…). quill owns help, errors and dispatch itself so they match its output style.</td><td>commander, <code>node:util parseArgs</code> (fewer features for repeated and typed flags)</td></tr>
+<tr><td><code>node:sqlite</code></td><td>cli (built into Node)</td><td>The SQLite format, with <b>no native addon to compile</b>. That's why the package needs Node ≥ 22.13, where it ships without a flag.</td><td>better-sqlite3 (native build, breaks on some installs), sql.js (WASM, whole DB held in memory)</td></tr>
+<tr><td><code>tsdown</code></td><td>cli dev</td><td>Bundles <code>src/bin.ts</code> into a single <code>dist/bin.mjs</code> (~88 kB), targeting node22.13, so npm ships one file.</td><td>tsc (many files), esbuild/tsup (tsdown is the rolldown-based successor)</td></tr>
+<tr><td><code>vitest</code> 4</td><td>cli, web</td><td>Unit and integration tests: 249 in the CLI, 132 in the web app.</td><td>jest (slower and awkward with ESM)</td></tr>
+<tr><td><code>ink-testing-library</code></td><td>cli dev</td><td>Renders Ink into fake streams so tests can read the last frame and type keys.</td><td></td></tr>
+<tr><td><code>next</code> 16</td><td>web</td><td>App Router, server components, <code>next/font</code>, and <code>output: "standalone"</code> for a small Docker image.</td><td>Astro, plain HTML</td></tr>
+<tr><td><code>tailwindcss</code> 4</td><td>web</td><td>Design tokens as CSS variables in <code>@theme</code>, so the utilities are generated from the tokens. A contract test forbids raw hex and arbitrary values in components.</td><td>CSS modules</td></tr>
+<tr><td><code>@rive-app/react-canvas</code></td><td>web</td><td>Plays the hero animation (<code>cli.riv</code>) with view-model inputs <code>play</code>, <code>reduced</code>, <code>dark</code>. The WASM runtime is served from the site itself.</td><td>Lottie (no state machines or view models), a video (can't follow the theme and isn't vector)</td></tr>
+<tr><td><code>geist</code></td><td>web</td><td>Geist Sans and Mono, with metric-matched fallbacks so a font swap doesn't shift text.</td><td></td></tr>
+<tr><td><code>@playwright/test</code>, <code>@axe-core/playwright</code></td><td>web dev</td><td>End-to-end tests on 4 projects (desktop and phone × dark and light) against the production build, plus accessibility audits.</td><td>Cypress</td></tr>
+<tr><td><code>turbo</code>, pnpm</td><td>root</td><td>Workspace tasks (build, test, typecheck) with caching and dependency order.</td><td>npm workspaces, Nx</td></tr>
+</table>
+<p class="note">The runtime dependencies are deliberately few: <b>three npm packages</b> (ink, react, yargs). SQLite comes from Node itself.</p>
+</section><section id="sqlite"><h2>3. Storage: JSON or SQLite, and why</h2>
+<h3>What SQLite is</h3>
+<p>SQLite is an <b>embedded SQL database</b>: a library, not a server, that keeps a whole database in one ordinary file. There's no process to run, no port and no login. It gives <b>ACID transactions</b> (a write either fully happens or doesn't), indexes and SQL queries. It's the most widely deployed database in the world: it's in every phone and browser.</p>
+<h3>Why offer both formats</h3>
+<table>
+<tr><th></th><th>notes.json</th><th>notes.db (SQLite)</th></tr>
+<tr><td>Readable by people</td><td>Yes: open it in any editor, diff it in git</td><td>Needs a SQLite client</td></tr>
+<tr><td>Writes</td><td>Rewrites the whole file each change (temp file + rename, so a write is atomic)</td><td>Changes one row, inside a transaction</td></tr>
+<tr><td>Grows with notes</td><td>Parses the whole file on every command</td><td>Stays quick, reading only what it needs</td></tr>
+<tr><td>Crash safety</td><td>Atomic rename: you get the old file or the new one, never half of one</td><td>Transactions plus a journal</td></tr>
+</table>
+<p><b>JSON is the default</b> because it's transparent and easy to back up or sync. SQLite is there for large notebooks. <b>Why <code>node:sqlite</code></b> and not <code>better-sqlite3</code>: a native addon needs prebuilt binaries or a compiler at install time, which is the most common way global CLI installs fail. The built-in module removes that risk. Its cost: Node ≥ 22.13, and an <code>ExperimentalWarning</code> on Node 22 that <code>bin.ts</code> filters out. The module is also <b>imported lazily</b>, so JSON users never load it.</p>
+<h3>One interface, two adapters</h3>
+<pre><code class="ts">// apps/cli/src/store/store.ts — commands only ever see this
+export interface Store {
+  list(): Promise&lt;Note[]&gt;;                          // most recently edited first
+  create(input: NewNote): Promise&lt;Note&gt;;
+  update(id: string, changes: NoteChanges): Promise&lt;Note | undefined&gt;;
+  remove(id: string): Promise&lt;boolean&gt;;
+  import(notes: readonly Note[]): Promise&lt;void&gt;;     // for migrate and fixtures
+}</code></pre>
+<pre><code class="ts">// json.ts — atomic write: write a temp file, then rename over the real one
+const temp = `${path}.${randomBytes(4).toString(&quot;hex&quot;)}.tmp`;
+await writeFile(temp, `${JSON.stringify(file, null, 2)}\n`, &quot;utf8&quot;);
+await rename(temp, path);            // rename is atomic on the same filesystem</code></pre>
+<pre><code class="sql">-- sqlite.ts — schema; tags stored as JSON text; PRAGMA user_version = 1 versions it
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL,
+  tags TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);</code></pre>
+<p><b>Schema versioning:</b> <code>PRAGMA user_version</code> stores the schema version. A file from a <i>newer</i> quill is refused with "Update quill", never rewritten. Tags are a JSON array in a TEXT column rather than a join table: notes have only a few tags, and filtering happens in memory.</p>
+<h3><code>quill migrate</code>: never leave a broken state</h3>
+<pre><code class="ts">// Order matters: every step leaves a readable notes file.
+const notes = await storeFor(from, dir).list();
+await writeCopy(dir, target, notes, toFile);   // write to a staging folder, READ IT BACK,
+                                               // deep-compare with the source, then rename in
+await writeConfig(ctx.env, { dir, format: target });     // only now switch the config
+const backup = await moveAside(fromFile);                // keep the old file as .bak</code></pre>
+</section><section id="cli"><h2>4. The CLI's architecture</h2>
+<h3>The <code>run()</code> seam</h3>
+<p>All behaviour sits behind one function. <code>bin.ts</code> only wires <code>process</code> into it. Tests call <code>run()</code> directly with fake streams, a fake env and a fake renderer, so they don't spawn processes.</p>
+<pre><code class="ts">export interface RunOptions {
+  argv: string[]; env: Env; stdin: Readable; stdout: Writable; stderr: Writable;
+  isTTY: boolean; cwd: string;
+  render?: Renderer;   // Ink in the bin; ink-testing-library in tests
+}
+export async function run(options: RunOptions): Promise&lt;number&gt;   // → exit code</code></pre>
+<ul>
+<li><b>Interactive or not:</b> questions are asked only when <i>both</i> stdin and stdout are terminals. In a pipe or CI job, quill never waits for input: it prints an error saying what to do (for example, <code>rm</code> needs <code>--yes</code>).</li>
+<li><b>Errors:</b> a <code>QuillError(message, hint)</code> prints as two lines, <code>✗ what went wrong</code> then how to fix it. No stack traces unless you pass <code>--debug</code>. Exit codes: 0 success, 1 user error, 2 usage error, 130 Ctrl+C.</li>
+<li><b>Where notes live:</b> <code>NOTE_DIR</code> (for one run) wins over the config file at <code>$XDG_CONFIG_HOME/note/config.json</code>. With neither, quill runs the setup wizard on a terminal, or prints an error everywhere else.</li>
+<li><b>Ids:</b> 6 random characters from <code>[0-9a-z]</code> (36⁶ ≈ 2.2 billion), drawn with <code>crypto.randomInt</code> and checked against the ids already used. Any unique prefix works. An ambiguous prefix lists the matches and changes nothing.</li>
+<li><b>Output:</b> one 2-column margin everywhere. Colour only for state (one accent; ✓/✗ always come with text). <code>NO_COLOR</code>, or output that isn't a terminal, gives plain text.</li>
+<li><b>EPIPE:</b> <code>quill list | head -1</code> used to crash with a stack trace once <code>head</code> closed the pipe. <code>bin.ts</code> now treats EPIPE as "the reader has enough" and exits 0.</li>
+</ul>
+<h3><code>quill edit</code>: the editor round-trip</h3>
+<p>The note goes into a temp <code>.md</code> file with front-matter (title and tags). quill opens <code>$VISUAL</code>, then <code>$EDITOR</code>, falling back to <code>vi</code>, through the shell, so commands like <code>code --wait</code> work. It parses the file back and saves <b>only if something changed</b>. The temp folder is always removed.</p>
+</section><section id="tui"><h2>5. The TUI: how it's built</h2>
+<p>The TUI is React rendered by <b>Ink</b>. <code>browse()</code> loads the notes first (so a broken file is a normal error), then mounts <code>&lt;Browser&gt;</code> on the terminal's <b>alternate screen</b>, the same way vim leaves your scrollback alone.</p>
+<h3>State as a reducer</h3>
+<p>The browser's state is a pure reducer. That makes it easy to test, and keeps rendering a function of state.</p>
+<pre><code class="ts">interface BrowserState { notes: readonly Note[]; selected: number; top: number; search?: { query: string; typing: boolean } }
+type Action =
+  | { type: &quot;move&quot;; by: number; rows: number }      // ±Infinity = g / G
+  | { type: &quot;search&quot; } | { type: &quot;query&quot;; query: string } | { type: &quot;search-done&quot; }
+  | { type: &quot;search-clear&quot;; rows: number }
+  | { type: &quot;loaded&quot;; notes: readonly Note[]; select?: string; rows: number };  // after n / e / d
+// `top` is the first visible row: only the rows that fit are drawn, so 1,000 notes cost the same as 20.</code></pre>
+<h3>Keys are data</h3>
+<pre><code class="ts">export function commandFor(input: string, key: Key): Command | undefined {
+  if (key.ctrl &amp;&amp; input === &quot;c&quot;) return { type: &quot;quit&quot; };
+  if (input === &quot;q&quot;) return { type: &quot;quit&quot; };
+  if (input === &quot;n&quot;) return { type: &quot;new&quot; };  if (input === &quot;e&quot;) return { type: &quot;edit&quot; };
+  if (key.downArrow || input === &quot;j&quot;) return { type: &quot;move&quot;, by: 1 };
+  if (key.end || input === &quot;G&quot;) return { type: &quot;move&quot;, by: Infinity };
+  if (input === &quot;/&quot;) return { type: &quot;search&quot; };
+  // …while typing a query a different map applies, so &quot;e&quot; is a letter, not &quot;edit&quot;
+}</code></pre>
+<h3>Layout</h3>
+<p><code>layoutFor(columns, rows)</code> is a pure function. At 72 columns or more, the list (40%, clamped to 24 to 48 columns) sits beside the preview; below that they stack. The footer always keeps a second line free, so a two-line ✗ error never moves the list. It's recomputed on every resize.</p>
+<h3>Fuzzy search (fzf-style)</h3>
+<p>The query's letters must appear in order, but not necessarily side by side. Each placement is scored: +16 per matched letter, +8 at the start of a word, +7 at a camelCase or digit boundary, a bonus for consecutive runs, double weight on the first letter, and penalties for gaps. Title matches win ties. Matched letters are <b>underlined as well as coloured</b>, so they still show under <code>NO_COLOR</code>. Positions are counted in code points, so emoji are never split.</p>
+<h3>n / e / d</h3>
+<ul>
+<li><b>n:</b> a title, then one line of body, in a text box inside the TUI. The new note is selected, and the footer shows <code>✓ Saved k3f9a2</code> for 1.2 s.</li>
+<li><b>d:</b> a confirmation that names the note and the consequence ("It can't be undone."), with Cancel focused first. Afterwards the next note is selected.</li>
+<li><b>e:</b> the browser <i>unmounts</i>, the editor runs, then the browser remounts with the same search and the edited note selected. The interesting bug is below.</li>
+</ul>
+<h3>The bug only a real terminal showed</h3>
+<p>After Ink unmounts, Node's TTY handle <b>keeps reading stdin</b>, so keys typed into vim could be swallowed by quill's buffer, and the editor hung waiting for a line it never got. ink-testing-library can't show this. A Python <code>pty</code> script driving the real binary did. The fix stops and restarts the handle's read around the editor:</p>
+<pre><code class="ts">function handOver(stdin: Readable) {
+  const handle = (stdin as Readable &amp; { _handle?: TtyHandle })._handle;
+  return { suspend: () =&gt; void handle?.readStop?.(),    // editor gets every key
+           resume:  () =&gt; void handle?.readStart?.() }; // the next screen can read again
+}
+await editAndSave(store, note, { env: ctx.env, ...handOver(ctx.stdin) });</code></pre>
+<p class="note">Trade-off: <code>_handle</code> is a private Node API. It's guarded with optional chaining, so on any other stream it does nothing.</p>
+<h3>Setup wizard and the component kit</h3>
+<p><code>src/ui/kit</code> holds <code>Select</code>, <code>TextField</code> (with folder autocomplete, Tab to accept), <code>Confirm</code>, <code>StatusLine</code> and <code>KeyHints</code>, all sharing one margin and one accent. The wizard asks for a folder (presets <code>~/Notes</code>, <code>~/Documents/notes</code>, this folder, or a typed path, created if missing, with an inline error if it isn't writable), then a format (JSON is preselected). Ctrl+C at any point writes nothing.</p>
+</section><section id="web"><h2>6. The website</h2>
+<ul>
+<li><b>Tokens first:</b> every colour, space, radius and duration is a CSS variable in <code>globals.css</code>, using <code>light-dark()</code> for the two themes. Tailwind 4's <code>@theme</code> turns them into utilities. A vitest contract test fails on raw hex, arbitrary values or <code>transition-all</code> in components.</li>
+<li><b>Hero:</b> exactly one screen (the page height minus the header). The Rive scene shows the "save made visible" loop. It pauses in hidden tabs and with a pause button (WCAG 2.2.2), shows its final frame under reduced motion, uses a portrait artboard on phones, and is dropped if the screen is too short to read it.</li>
+<li><b>Sections</b> (ADR 0002): first run, a <b>working copy of the TUI</b> (a listbox with <code>aria-activedescendant</code>, plus j/k and / search), commands with their real output, storage and FAQ. Each section is one or two screens tall. Nothing fades in on scroll.</li>
+<li><b>Accessibility:</b> axe passes on 4 projects. Scrolling terminal frames are focusable, labelled regions. Hover styles apply only on <code>(hover:hover) and (pointer:fine)</code>. Small controls get 44px touch targets.</li>
+<li><b>Docker:</b> <code>turbo prune</code> → Next standalone output, run as a non-root user. <code>scripts/test-docker.sh</code> checks it serves the page, the <code>.riv</code> file and the WASM runtime.</li>
+</ul>
+</section><section id="tests"><h2>7. How it's tested</h2>
+<table>
+<tr><th>Layer</th><th>How</th></tr>
+<tr><td>Commands</td><td>Scenario tables run through <code>run()</code>: argv + env + notes in → exit code, stdout, stderr and the stored notes out. Each runs <b>once per storage format</b>.</td></tr>
+<tr><td>TUI and wizard</td><td>A <code>terminal()</code> harness: <code>run()</code> with ink-testing-library, <code>press(KEY.down)</code>, <code>waitFor("› Trip")</code>, <code>resize()</code>, and a fake editor script that writes, keeps or fails.</td></tr>
+<tr><td>Binary</td><td>Builds the real bundle, then checks there's no SQLite warning and that EPIPE exits quietly.</td></tr>
+<tr><td>Package</td><td><code>pnpm test:pack</code>: <code>npm pack</code>, install globally into a temp prefix, run <code>quill</code> and <code>note</code> with JSON and SQLite, on Node 24 and 22.</td></tr>
+<tr><td>Web</td><td>Vitest contract tests (tokens, motion parity, contrast, Rive file contract) and Playwright on desktop and phone × dark and light, with axe and a CLS budget of ≤ 0.01.</td></tr>
+<tr><td>Real terminal</td><td>A manual Python <code>pty</code> check for the editor hand-over, which fake streams can't reproduce.</td></tr>
+</table>
+</section><section id="decisions"><h2>8. Decisions and trade-offs</h2>
+<table>
+<tr><th>Decision</th><th>Why</th><th>Cost</th></tr>
+<tr><td>One file per notebook, no server or sync</td><td>Users own their data; any sync tool or git works on a folder</td><td>No built-in sync or conflict handling</td></tr>
+<tr><td>JSON default, SQLite optional, <code>migrate</code> between them</td><td>Transparent by default, and it scales when needed</td><td>Two adapters to keep in step (every command scenario runs against both)</td></tr>
+<tr><td><code>node:sqlite</code>, not better-sqlite3</td><td>No native build at install time</td><td>Requires Node ≥ 22.13; experimental warning on 22</td></tr>
+<tr><td><code>run()</code> seam, <code>process</code> only in bin.ts</td><td>Fast, deterministic tests without spawning processes</td><td>One extra layer of indirection</td></tr>
+<tr><td>Ink (React) for the TUI</td><td>Components, hooks, Flexbox and a test renderer</td><td>Bigger bundle than raw ANSI; Ink's stdin handling needed the editor fix</td></tr>
+<tr><td>Short random ids plus prefix matching</td><td>Easy to type; ambiguous prefixes never guess</td><td>Collisions are checked at creation time</td></tr>
+<tr><td>Never ask for input without a TTY</td><td>Scripts and CI never hang</td><td><code>rm</code> needs <code>--yes</code> in scripts</td></tr>
+<tr><td>Atomic writes, migrate stages and verifies</td><td>A crash never leaves a half-written notebook</td><td>Each JSON write rewrites the whole file</td></tr>
+<tr><td>Bundle to one file with tsdown</td><td>An 88 kB package; fast install and startup</td><td>Stack traces point into the bundle</td></tr>
+<tr><td>Site: Rive hero, real CLI output below</td><td>A vector animation that follows the theme, and no invented claims</td><td>The <code>.riv</code> file needs the Rive editor to change</td></tr>
+</table>
+</section><section id="interview"><h2>9. Questions an interviewer might ask (with answers)</h2><details><summary>Why does quillnote offer both JSON and SQLite? When would you pick each?</summary><div>JSON is readable, diffable and easy to sync, so it's the default. SQLite suits large notebooks: it changes one row inside a transaction instead of rewriting the whole file, and doesn't parse everything on every run. Both sit behind one <code>Store</code> interface, and <code>quill migrate</code> moves notes between them safely.</div></details><details><summary>What is SQLite, and how is it different from Postgres?</summary><div>SQLite is a library that keeps a whole database in one file inside your process: no server, no network, no users. Postgres is a client-server database built for many concurrent writers. For a single-user CLI, SQLite's zero setup and ACID transactions are exactly what's needed.</div></details><details><summary>Why <code>node:sqlite</code> rather than better-sqlite3?</summary><div>better-sqlite3 is a native addon, so a global install needs a prebuilt binary or a compiler, which is a common reason CLI installs fail. <code>node:sqlite</code> ships with Node (unflagged from 22.13). The trade-offs are the minimum Node version and an experimental warning, which quill filters out.</div></details><details><summary>How do you make sure a crash never corrupts the notes?</summary><div>JSON: write a temp file, then <code>rename</code> it over the original, which is atomic on one filesystem. SQLite: every change runs in a transaction. <code>migrate</code> writes to a staging folder, reads it back and deep-compares it with the source, switches the config only after that, and keeps the old file as <code>.bak</code>.</div></details><details><summary>How would you add a new field, like 'pinned', to notes?</summary><div>Add it to <code>Note</code> and to <code>createNote</code>/<code>updateNote</code>. In SQLite, bump <code>user_version</code> to 2 and add a migration step in <code>open()</code> (<code>ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0</code>). In JSON, bump <code>version</code> and default the field when reading. SQLite files already refuse to open in an older quill. The JSON reader doesn't check <code>version</code> yet, which is a gap worth closing first.</div></details><details><summary>What is the <code>run()</code> seam, and why does it matter?</summary><div>Everything that touches the outside world (argv, env, streams, TTY flags, cwd, the renderer) is passed into <code>run()</code>, and only <code>bin.ts</code> uses <code>process</code>. Tests call <code>run()</code> in-process with fakes, so they're fast and deterministic, and they test real behaviour rather than mocks of internals.</div></details><details><summary>How does the TUI work under the hood?</summary><div>Ink renders React components to the terminal, using Yoga for Flexbox. <code>&lt;Browser&gt;</code> keeps its state in a pure reducer, maps key presses to <code>Command</code> objects, computes its layout with a pure <code>layoutFor(columns, rows)</code>, and draws only the visible rows. It runs on the alternate screen, so your scrollback comes back when it exits.</div></details><details><summary>Explain the editor bug you found.</summary><div>When <code>e</code> opened vim, quill unmounted Ink, but Node's TTY handle kept reading stdin, so keystrokes went into quill's buffer instead of the editor, and the editor hung. Unit tests with fake streams couldn't show it; driving the real binary in a pty did. The fix calls <code>readStop()</code> on the handle before spawning the editor and <code>readStart()</code> after it exits.</div></details><details><summary>How does the fuzzy search rank results?</summary><div>It's a scorer like fzf's: the query's letters must appear in order. Each match earns points, with bonuses for the start of a word, camelCase boundaries and consecutive letters, extra weight on the first letter, and penalties for gaps. Title matches win ties, and equal scores fall back to the most recently edited note.</div></details><details><summary>How does quill behave in scripts and CI?</summary><div>It asks questions only when stdin and stdout are both terminals. Otherwise it prints errors that say what to do, <code>rm</code> needs <code>--yes</code>, <code>--json</code> gives stable keys, <code>NO_COLOR</code> and non-terminal output are plain, exit codes are meaningful, and EPIPE (<code>| head</code>) exits quietly.</div></details><details><summary>Why random 6-character ids rather than auto-increment numbers?</summary><div>They're short to type, mean the same thing in both storage formats, don't leak how many notes there are, and don't collide when two notebooks are merged. Prefix matching makes them shorter still, and an ambiguous prefix lists the matches instead of guessing.</div></details><details><summary>How is the package kept small and installable?</summary><div>tsdown bundles everything into one ESM file, <code>files</code> ships only that bundle (npm adds the README, LICENSE and package.json), and there are three runtime dependencies. <code>pnpm test:pack</code> installs the real tarball into a temp prefix and runs both bins.</div></details><details><summary>How do you handle accessibility, in the terminal and on the web?</summary><div>Terminal: status is always ✓/✗ plus text, never colour alone; search matches are underlined; confirmations name the action and its consequence. Web: axe in every Playwright run, keyboard-reachable scrolling regions, a listbox with <code>aria-activedescendant</code>, reduced-motion variants, a pause button for the animation, and 44px touch targets.</div></details><details><summary>What would you do next?</summary><div>Sync through a git-backed folder or a plain hook command; full-text search with SQLite FTS5 for big notebooks; an <code>import</code> from Markdown files; Windows testing (the config path currently assumes <code>HOME</code>); and a CI workflow that runs <code>test:pack</code> on Node 22.13 exactly.</div></details><details><summary>What was hard about testing a TUI?</summary><div>Timing (Ink attaches its key listener in an effect, so the harness waits a tick before each key), terminal size (it's pinned and resize events are emitted), styling (Ink's chalk level is forced on so underline can be checked), and anything involving the real TTY, which needed a pty.</div></details></section>
+</main></body></html>
