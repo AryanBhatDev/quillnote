@@ -2,14 +2,12 @@
 
 Take notes from your terminal. Notes live in a folder you choose, in one file: `notes.json` or `notes.db` (SQLite).
 
-> **Work in progress.** The rebuild is happening on the `feat/quillnote` branch, following spec [#10](https://github.com/AryanBhatDev/quillnote/issues/10). Progress is tracked in [#9](https://github.com/AryanBhatDev/quillnote/issues/9). The package isn't on npm yet.
-
 ## What's here
 
 ```
 apps/
   cli/              # the CLI: npm package `quillnote`, commands `quill` and `note` (its README is the npm page)
-  web/              # the one-screen install site (Next.js, Tailwind 4, Rive hero)
+  web/              # the install site (Next.js, Tailwind 4, Rive hero)
 packages/
   tsconfig/         # shared TypeScript configs (node, nextjs)
 docs/
