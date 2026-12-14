@@ -26,8 +26,8 @@
   "author": "Aryan Bhat",
   "type": "module",
   "bin": {
-    "quill": "./dist/bin.mjs",
-    "note": "./dist/bin.mjs"
+    "quill": "dist/bin.mjs",
+    "note": "dist/bin.mjs"
   },
   "files": [
     "dist/bin.mjs"
