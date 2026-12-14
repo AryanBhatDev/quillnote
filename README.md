@@ -87,6 +87,20 @@ docker run -p 3000:3000 quillnote-web   # then open http://localhost:3000
 
 `pnpm test:docker` builds the image and checks that it serves the site, the Rive file and the Rive runtime on port 3000, runs as non-root, and holds only the standalone output and static assets.
 
+## Hosting (S3 + CloudFront)
+
+The site needs no server, so it's hosted as static files: `NEXT_OUTPUT=export` makes Next.js write plain files to `apps/web/out`, which sit in a private S3 bucket behind CloudFront. `infra/site.yml` is the CloudFormation stack (bucket, Origin Access Control, distribution, bucket policy). Set a region first, for example `export AWS_REGION=us-east-1`.
+
+```bash
+# once: create the bucket and the CloudFront distribution
+aws cloudformation deploy --stack-name quillnote-site --template-file infra/site.yml
+
+# every release: build, upload with per-file cache headers, clear CloudFront's cache
+scripts/deploy-site.sh
+```
+
+The script prints the site's URL at the end. Hashed assets under `_next/` are cached for a year, pages are revalidated on every request, and the Rive runtime is served as `application/wasm`.
+
 ## License
 
 MIT

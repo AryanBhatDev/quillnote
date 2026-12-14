@@ -3,7 +3,8 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "outputs": [".next/**", "!.next/cache/**", "public/*.wasm"]
+      "env": ["NEXT_OUTPUT"],
+      "outputs": [".next/**", "!.next/cache/**", "out/**", "public/*.wasm"]
     },
     "test": {
       "dependsOn": ["^build", "build"],
