@@ -9,7 +9,7 @@ import { tempDir } from "./helpers.js";
 const execFileAsync = promisify(execFile);
 /** Runs the built bin with stdin closed (a pipe with nothing in it). */
 function quillBin(args: string[], env: NodeJS.ProcessEnv) {
-  const child = execFileAsync(process.execPath, [bin, ...args], env);
+  const child = execFileAsync(process.execPath, [bin, ...args], { env });
   child.child.stdin?.end();
   return child;
 }
