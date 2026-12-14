@@ -118,3 +118,73 @@ export function formatDate(iso: string): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
+
+/** How long ago, short, as the list shows it: `just now`, `5m`, `3h`, `2d`, `1w`, `3mo`, `1y`. */
+export function timeAgo(iso: string, now: number = Date.now()): string {
+  const seconds = (now - new Date(iso).getTime()) / 1000;
+  if (!Number.isFinite(seconds)) return "";
+  const minutes = seconds / 60;
+  const hours = minutes / 60;
+  const days = hours / 24;
+  if (minutes < 1) return "just now";
+  if (hours < 1) return `${Math.floor(minutes)}m`;
+  if (days < 1) return `${Math.floor(hours)}h`;
+  if (days < 7) return `${Math.floor(days)}d`;
+  if (days < 30) return `${Math.floor(days / 7)}w`;
+  if (days < 365) return `${Math.floor(days / 30)}mo`;
+  return `${Math.floor(days / 365)}y`;
+}
+
+/** One line of wrapped text, and where it starts in `Array.from(text)` (so search marks can be placed on it). */
+export interface WrappedLine {
+  text: string;
+  start: number;
+}
+
+/**
+ * Wraps text to `width` columns the way it's drawn: at newlines, then at the
+ * last space that fits, cutting a word only when it's longer than a line.
+ */
+export function wrapLines(text: string, width: number): WrappedLine[] {
+  const max = Math.max(1, width);
+  const chars = Array.from(text);
+  const out: WrappedLine[] = [];
+  const push = (from: number, to: number) => out.push({ text: chars.slice(from, to).join(""), start: from });
+  let lineStart = 0;
+  for (;;) {
+    let end = chars.indexOf("\n", lineStart);
+    if (end < 0) end = chars.length;
+    let start = lineStart;
+    if (start === end) push(start, end);
+    while (start < end) {
+      let cols = 0;
+      let j = start;
+      let lastSpace = -1;
+      while (j < end) {
+        const w = graphemeWidth(chars[j]!);
+        if (cols + w > max) break;
+        if (chars[j] === " ") lastSpace = j;
+        cols += w;
+        j++;
+      }
+      if (j >= end) {
+        push(start, end);
+        break;
+      }
+      if (chars[j] === " ") {
+        push(start, j);
+        start = j + 1;
+      } else if (lastSpace > start) {
+        push(start, lastSpace);
+        start = lastSpace + 1;
+      } else {
+        const cut = Math.max(j, start + 1);
+        push(start, cut);
+        start = cut;
+      }
+    }
+    if (end >= chars.length) break;
+    lineStart = end + 1;
+  }
+  return out;
+}

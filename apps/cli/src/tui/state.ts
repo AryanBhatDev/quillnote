@@ -14,6 +14,8 @@ export interface BrowserState {
   selected: number;
   /** Index of the first list row on screen. Kept so the list doesn't jump when the selection moves inside it. */
   top: number;
+  /** Lines the preview's body is scrolled down by (J/K). Back to 0 when another note is selected. */
+  scroll: number;
   /**
    * The search, while there is one. `selected` and `top` then index into the
    * matches (see `shown`), not `notes`. `typing` is true while keys go to the
@@ -29,6 +31,8 @@ export interface Search {
 
 export type Action =
   | { type: "move"; by: number; rows: number }
+  /** J/K: scroll the preview's body by lines, up to `max` (how far the body overflows). */
+  | { type: "scroll"; by: number; max: number }
   /** `/`: start typing a query (keeping the current one, if any). */
   | { type: "search" }
   | { type: "query"; query: string }
@@ -44,7 +48,7 @@ export type Action =
    */
   | { type: "loaded"; notes: readonly Note[]; select?: string; rows: number };
 
-export const initialState = (notes: readonly Note[]): BrowserState => ({ notes, selected: 0, top: 0 });
+export const initialState = (notes: readonly Note[]): BrowserState => ({ notes, selected: 0, top: 0, scroll: 0 });
 
 /** What the list shows: every note, or the matches for the query (best first) with their matched letters. */
 export function shown(state: BrowserState): { notes: readonly Note[]; hits?: readonly Hit[] } {
@@ -66,13 +70,15 @@ export function reduce(state: BrowserState, action: Action): BrowserState {
     case "move": {
       const count = shown(state).notes.length;
       const selected = clamp(state.selected + action.by, 0, count - 1);
-      return { ...state, selected, top: scrollTop(state.top, selected, action.rows, count) };
+      return { ...state, selected, top: scrollTop(state.top, selected, action.rows, count), scroll: selected === state.selected ? state.scroll : 0 };
     }
+    case "scroll":
+      return { ...state, scroll: clamp(Math.min(state.scroll, action.max) + action.by, 0, action.max) };
     case "search":
       return { ...state, search: { query: state.search?.query ?? "", typing: true } };
     case "query":
       // A new query puts the best match on top.
-      return { ...state, search: { query: action.query, typing: true }, selected: 0, top: 0 };
+      return { ...state, search: { query: action.query, typing: true }, selected: 0, top: 0, scroll: 0 };
     case "search-done": {
       if (!state.search) return state;
       // Enter on an empty query just closes the field.
@@ -87,7 +93,7 @@ export function reduce(state: BrowserState, action: Action): BrowserState {
       const current = shown(state).notes[state.selected];
       const selected = Math.max(0, current ? state.notes.indexOf(current) : 0);
       const { search: _, ...rest } = state;
-      return { ...rest, selected, top: scrollTop(state.top, selected, action.rows, state.notes.length) };
+      return { ...rest, selected, top: scrollTop(state.top, selected, action.rows, state.notes.length), scroll: 0 };
     }
     case "loaded": {
       let next: BrowserState = { ...state, notes: action.notes };
@@ -99,7 +105,7 @@ export function reduce(state: BrowserState, action: Action): BrowserState {
       const listed = shown(next).notes;
       const found = action.select === undefined ? -1 : find(next);
       const selected = found >= 0 ? found : clamp(state.selected, 0, listed.length - 1);
-      return { ...next, selected, top: scrollTop(state.top, selected, action.rows, listed.length) };
+      return { ...next, selected, top: scrollTop(state.top, selected, action.rows, listed.length), scroll: 0 };
     }
   }
 }

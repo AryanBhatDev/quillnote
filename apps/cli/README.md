@@ -33,6 +33,8 @@ Run `quill` with no arguments in a terminal to open the full-screen notes view, 
 | --- | --- |
 | `↑` `↓` or `j` `k` | Move through notes |
 | `PgUp` `PgDn`, `g` `G` | Move a page, jump to the first or last note |
+| `J` `K` or `Shift+↓` `Shift+↑` | Scroll a long note in the preview |
+| `y` | Copy the selected note's text to the clipboard |
 | `/` | Search: type to filter by approximate match, `Enter` to keep the filter, `Esc` to clear it |
 | `n` | Write a short note: a title, then one line of body |
 | `e` | Open the selected note in your editor |

@@ -1,19 +1,24 @@
 import { Box, Text, useInput, useWindowSize } from "ink";
-import { useReducer, useState } from "react";
+import { type ReactNode, useReducer, useState } from "react";
+import type { Copied } from "../clipboard.js";
 import type { Note } from "../note.js";
 import type { Store } from "../store/store.js";
-import { formatDate, MAX_TITLE, truncate } from "../ui/format.js";
-import { Accent, Dim, KeyHints, Pointer, TextField } from "../ui/kit/index.js";
+import { displayWidth, formatDate, MAX_TITLE, timeAgo, truncate, wrapLines } from "../ui/format.js";
+import { Accent, Dim, KeyHints, Pointer, TextField, useColorOn } from "../ui/kit/index.js";
 import { DeleteQuestion, failure, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
 import type { Hit } from "./fuzzy.js";
 import { commandFor, FOOTER_KEYS, SEARCH_KEYS, searchCommandFor } from "./keys.js";
-import { type Layout, LIST_PREVIEW_GAP, layoutFor } from "./layout.js";
+import { type Layout, layoutFor } from "./layout.js";
 import { initialState, reduce, type Search, scrollTop, shown } from "./state.js";
 
 export interface BrowserProps {
   notes: readonly Note[];
   /** Where n and d write (#19). */
   store: Store;
+  /** The notes folder as the header shows it (`~/notes`), when known. */
+  location?: string | undefined;
+  /** `y`: puts text on the clipboard. */
+  copy(text: string): Promise<Copied>;
   /** Set when the browser comes back after the editor: what to restore and the outcome to show. */
   resume?: Resume | undefined;
   onQuit(): void;
@@ -30,11 +35,12 @@ export interface Resume {
 }
 
 /**
- * The full-screen notes browser: the list (left, or on top when narrow), a
- * preview of the selected note, one blank line, then the keys footer.
- * Navigation redraws instantly; nothing here animates.
+ * The full-screen notes browser, drawn like the hero scene (public/cli.riv):
+ * the notes folder over a rule, the list (left, or on top when narrow) with
+ * each note's age, a vertical line, the preview of the selected note, a rule,
+ * then the keys footer. Navigation redraws instantly; nothing here animates.
  */
-export function Browser({ notes, store, resume, onQuit, onEdit }: BrowserProps) {
+export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }: BrowserProps) {
   const { columns, rows } = useWindowSize();
   const layout = layoutFor(columns, rows);
   const [state, dispatch] = useReducer(reduce, notes, (notes) =>
@@ -49,6 +55,11 @@ export function Browser({ notes, store, resume, onQuit, onEdit }: BrowserProps) 
   const [feedback, setFeedback, dismiss] = useFeedback(resume?.feedback);
   const { notes: listed, hits } = shown(state);
   const selected = listed[state.selected];
+  // Side by side the list fills its column; stacked, it's only as tall as its rows, and the preview gets the rest.
+  const listShown = Math.min(layout.listRows, listed.length);
+  const previewRows = layout.kind === "split" ? layout.previewRows : Math.max(1, layout.bodyRows - listShown - 1);
+  const body = selected ? previewBody(selected, layout.previewWidth, previewRows) : undefined;
+  const maxScroll = body?.maxScroll ?? 0;
 
   /** Runs a store write: pending (a spinner only after 150ms), then re-list, select, and ✓ or ✗. */
   const write = async (pending: string, action: () => Promise<{ done: string; select?: string }>) => {
@@ -58,6 +69,16 @@ export function Browser({ notes, store, resume, onQuit, onEdit }: BrowserProps) 
       const { done, select } = await action();
       dispatch({ type: "loaded", notes: await store.list(), rows: layout.listRows, ...(select ? { select } : {}) });
       setFeedback({ state: "success", text: done });
+    } catch (error) {
+      setFeedback(failure(error));
+    }
+  };
+
+  /** `y`: the note's body (or its title, when it has none), whole, however much of it is on screen. */
+  const copyNote = async (note: Note) => {
+    try {
+      await copy(note.body || note.title);
+      setFeedback({ state: "success", text: `Copied ${note.id}  ${truncate(note.title, MAX_TITLE)}` });
     } catch (error) {
       setFeedback(failure(error));
     }
@@ -73,6 +94,10 @@ export function Browser({ notes, store, resume, onQuit, onEdit }: BrowserProps) 
           return onQuit();
         case "move":
           return dispatch({ type: "move", by: command.by, rows: layout.listRows });
+        case "scroll":
+          return dispatch({ type: "scroll", by: command.by, max: maxScroll });
+        case "copy":
+          return selected && copyNote(selected);
         case "page":
           return dispatch({ type: "move", by: command.direction * layout.listRows, rows: layout.listRows });
         case "search":
@@ -94,9 +119,13 @@ export function Browser({ notes, store, resume, onQuit, onEdit }: BrowserProps) 
   // Re-derived on every draw, so a resize keeps the selection on screen.
   const top = scrollTop(state.top, state.selected, layout.listRows, listed.length);
 
+  const scroll = Math.min(state.scroll, maxScroll);
+
   return (
-    <Box flexDirection="column" paddingLeft={2} paddingTop={1} rowGap={1} height={rows}>
-      <Box flexGrow={1} flexDirection={layout.kind === "split" ? "row" : "column"} columnGap={LIST_PREVIEW_GAP} rowGap={1}>
+    <Box flexDirection="column" paddingLeft={2} height={rows}>
+      <Header location={location} count={state.notes.length} width={layout.width} />
+      <Rule width={layout.width} />
+      <Box height={layout.bodyRows} flexShrink={1} flexDirection="column" overflow="hidden">
         {task?.kind === "new" ? (
           <NewNoteBox
             title={task.title}
@@ -121,22 +150,80 @@ export function Browser({ notes, store, resume, onQuit, onEdit }: BrowserProps) 
                 : setTask(undefined)
             }
           />
-        ) : selected ? (
-          <>
-            <NoteList notes={listed} hits={hits} selected={state.selected} top={top} layout={layout} />
-            <Preview note={selected} hit={hits?.[state.selected]} layout={layout} />
-          </>
+        ) : selected && body ? (
+          layout.kind === "split" ? (
+            <Box flexDirection="row" columnGap={1}>
+              <NoteList notes={listed} hits={hits} selected={state.selected} top={top} layout={layout} />
+              <Divided rows={layout.bodyRows}>
+                <Preview note={selected} hit={hits?.[state.selected]} width={layout.previewWidth} body={body} scroll={scroll} />
+              </Divided>
+            </Box>
+          ) : (
+            <Box flexDirection="column">
+              <NoteList notes={listed} hits={hits} selected={state.selected} top={top} layout={layout} />
+              <Rule width={layout.width} />
+              <Preview note={selected} hit={hits?.[state.selected]} width={layout.previewWidth} body={body} scroll={scroll} />
+            </Box>
+          )
         ) : state.notes.length > 0 && state.search ? (
-          <NoMatches query={state.search.query} width={layout.previewWidth + layout.listWidth} />
+          <NoMatches query={state.search.query} width={layout.width} />
         ) : (
           <Empty />
         )}
       </Box>
+      <Rule width={layout.width} />
       {state.search && !task && feedback.state === "idle" ? (
         <SearchFooter search={state.search} onChange={(query) => dispatch({ type: "query", query })} onDone={() => dispatch({ type: "search-done" })} />
       ) : (
-        <Footer feedback={feedback} keys={task ? taskKeys(task) : FOOTER_KEYS} />
+        <Footer feedback={feedback} keys={task ? taskKeys(task) : footerKeys(layout.width)} />
       )}
+    </Box>
+  );
+}
+
+/** The footer's keys, without `y copy` when they'd wrap (a long note's scroll line names it too). */
+function footerKeys(width: number): ReadonlyArray<readonly [string, string]> {
+  const fits = (keys: ReadonlyArray<readonly [string, string]>) => displayWidth(keys.map(([k, a]) => `${k} ${a}`).join(" · ")) <= width;
+  return fits(FOOTER_KEYS) ? FOOTER_KEYS : FOOTER_KEYS.filter(([key]) => key !== "y");
+}
+
+/** The top line: where the notes live, and how many there are. */
+function Header({ location, count, width }: { location: string | undefined; count: number; width: number }) {
+  const right = `${count} ${count === 1 ? "note" : "notes"}`;
+  const left = truncate(location ?? "quill", Math.max(1, width - displayWidth(right) - 2));
+  return (
+    <Box width={width} justifyContent="space-between" flexShrink={0}>
+      <Dim>{left}</Dim>
+      <Dim>{right}</Dim>
+    </Box>
+  );
+}
+
+/** A dim horizontal line across the content. */
+function Rule({ width }: { width: number }) {
+  return (
+    <Box flexShrink={0}>
+      <Dim>{"─".repeat(width)}</Dim>
+    </Box>
+  );
+}
+
+/** The vertical line between the list and the preview, the full height of the notes area. */
+function Divided({ rows, children }: { rows: number; children: ReactNode }) {
+  const color = useColorOn();
+  return (
+    <Box
+      height={rows}
+      flexGrow={1}
+      borderStyle="single"
+      borderTop={false}
+      borderRight={false}
+      borderBottom={false}
+      borderDimColor={color}
+      paddingLeft={2}
+      overflow="hidden"
+    >
+      {children}
     </Box>
   );
 }
@@ -158,14 +245,30 @@ function NoteList({
   const visible = notes.slice(top, top + layout.listRows);
   // Side by side the list fills its column; stacked, it's only as tall as its rows, so the preview follows right after.
   const height = layout.kind === "split" ? layout.listRows : visible.length;
+  const now = Date.now();
+  const ages = visible.map((note) => timeAgo(note.updatedAt, now));
+  // Each note's age sits at the right edge of the list, as in the hero scene; dropped when the list is too narrow for it.
+  const ageWidth = Math.max(0, ...ages.map(displayWidth));
+  const showAges = ageWidth > 0 && layout.listWidth - 2 - ageWidth - 2 >= 8;
+  const titleWidth = showAges ? layout.listWidth - 2 - ageWidth - 2 : layout.listWidth - 2;
   return (
     <Box flexDirection="column" width={layout.listWidth} height={height} flexShrink={0}>
       {visible.map((note, i) => {
         const focused = top + i === selected;
-        const title = <Marked text={note.title} width={layout.listWidth - 2} positions={hits?.[top + i]?.title} />;
+        const cut = truncate(note.title, titleWidth);
+        const title = <Marked text={note.title} width={titleWidth} positions={hits?.[top + i]?.title} />;
+        const age = ages[i] ?? "";
         return (
           <Text key={note.id} wrap="truncate">
-            <Pointer focused={focused}>{focused ? <Text bold>{title}</Text> : title}</Pointer>
+            <Pointer focused={focused}>
+              {focused ? <Text bold>{title}</Text> : title}
+              {showAges ? (
+                <>
+                  {" ".repeat(Math.max(2, titleWidth - displayWidth(cut) + 2 + ageWidth - displayWidth(age)))}
+                  {focused ? age : <Dim>{age}</Dim>}
+                </>
+              ) : null}
+            </Pointer>
           </Text>
         );
       })}
@@ -173,8 +276,29 @@ function NoteList({
   );
 }
 
-/** The selected note: title, dim metadata, a blank line, then as much of the body as fits. */
-function Preview({ note, hit, layout }: { note: Note; hit: Hit | undefined; layout: Layout }) {
+/** The preview's body, wrapped to its width, and how many lines fit under the title and metadata. */
+interface PreviewBody {
+  lines: ReturnType<typeof wrapLines>;
+  /** Body lines on screen. When the body overflows, one row goes to the "J/K scroll" line. */
+  fit: number;
+  overflows: boolean;
+  maxScroll: number;
+}
+
+function previewBody(note: Note, width: number, rows: number): PreviewBody {
+  const lines = note.body ? wrapLines(note.body, width) : [];
+  const room = Math.max(0, rows - 3);
+  const overflows = lines.length > room;
+  const fit = overflows ? Math.max(1, room - 1) : lines.length;
+  return { lines, fit, overflows, maxScroll: Math.max(0, lines.length - fit) };
+}
+
+/**
+ * The selected note: title, dim metadata, a blank line, then the body. A body
+ * longer than the screen scrolls with J/K (the terminal's own scrollback is
+ * gone in a full-screen app), and y copies all of it.
+ */
+function Preview({ note, hit, width, body, scroll }: { note: Note; hit: Hit | undefined; width: number; body: PreviewBody; scroll: number }) {
   const meta = [note.id, formatDate(note.updatedAt), ...note.tags.map((tag) => `#${tag}`)].join(" · ");
   // Where each tag's letters sit in `meta`, so matched tag letters can be marked there.
   const tagStart = Array.from(`${note.id} · ${formatDate(note.updatedAt)} · #`).length;
@@ -184,30 +308,45 @@ function Preview({ note, hit, layout }: { note: Note; hit: Hit | undefined; layo
     for (const p of hit?.tags[i] ?? []) metaPositions.push(offset + p);
     offset += Array.from(tag).length + Array.from(" · #").length;
   });
+  const shown = body.lines.slice(scroll, scroll + body.fit);
+  const below = body.lines.length - scroll - shown.length;
   return (
-    <Box flexDirection="column" width={layout.previewWidth} flexGrow={1} overflow="hidden">
-      {/* Title and metadata never give up their line; only the body is cut to fit. */}
-      <Box flexShrink={0}>
-        <Text wrap="truncate">
-          <Marked text={note.title} width={layout.previewWidth} positions={hit?.title} />
-        </Text>
-      </Box>
-      <Box flexShrink={0}>
-        <Text wrap="truncate">
-          <Dim>
-            <Marked text={meta} width={layout.previewWidth} positions={metaPositions} />
-          </Dim>
-        </Text>
-      </Box>
-      {note.body ? (
-        <Box marginTop={1} flexDirection="column" flexShrink={1} overflow="hidden">
-          <Text wrap="wrap">
-            <Marked text={note.body} positions={hit?.body} />
+    <Box flexDirection="column" width={width} flexShrink={0}>
+      <Text wrap="truncate">
+        <Marked text={note.title} width={width} positions={hit?.title} />
+      </Text>
+      <Text wrap="truncate">
+        <Dim>
+          <Marked text={meta} width={width} positions={metaPositions} />
+        </Dim>
+      </Text>
+      <Box marginTop={1} flexDirection="column">
+        {body.lines.length === 0 ? (
+          <Dim>No body yet. Press e to edit.</Dim>
+        ) : (
+          shown.map((line) => (
+            <Text key={line.start} wrap="truncate">
+              <Marked text={line.text} positions={linePositions(hit?.body, line.start, Array.from(line.text).length)} />
+            </Text>
+          ))
+        )}
+        {body.overflows ? (
+          <Text wrap="truncate">
+            <Dim>
+              {scroll > 0 ? "↑ " : ""}
+              {below > 0 ? `↓ ${below} more ${below === 1 ? "line" : "lines"}` : "end of note"} · J K scroll · y copy
+            </Dim>
           </Text>
-        </Box>
-      ) : null}
+        ) : null}
+      </Box>
     </Box>
   );
+}
+
+/** The body's match positions that fall on one wrapped line, relative to its start. */
+function linePositions(positions: readonly number[] | undefined, start: number, length: number): number[] | undefined {
+  if (!positions?.length) return undefined;
+  return positions.filter((p) => p >= start && p < start + length).map((p) => p - start);
 }
 
 /** An empty notebook teaches: what this is, then the key to press. */
