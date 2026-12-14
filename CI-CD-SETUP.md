@@ -38,6 +38,8 @@ If `token.actions.githubusercontent.com` is listed, skip this step. It probably 
 
 Create a role named `quillnote-site-deploy` with this trust policy. It lets workflows from this repo, and only this repo, swap a GitHub OIDC token for short-lived AWS credentials. No AWS keys are ever stored in GitHub.
 
+This repo uses GitHub's immutable OIDC subject (`owner@owner_id/repo@repo_id`), so the role keeps working through a rename and can't be claimed by someone who later takes over the name. Check the exact prefix with `gh api repos/AryanBhatDev/quillnote/actions/oidc/customization/sub`.
+
 ```json
 {
   "Version": "2012-10-17",
@@ -48,7 +50,7 @@ Create a role named `quillnote-site-deploy` with this trust policy. It lets work
       "Action": "sts:AssumeRoleWithWebIdentity",
       "Condition": {
         "StringEquals": { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
-        "StringLike": { "token.actions.githubusercontent.com:sub": "repo:AryanBhatDev/quillnote:*" }
+        "StringLike": { "token.actions.githubusercontent.com:sub": "repo:AryanBhatDev@177858493/quillnote@1293794641:*" }
       }
     }
   ]
