@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   deploy:
-    # Skipped until the AWS side exists and the repo variable is set (see CI-CD-SETUP.md).
+    # Skipped until the AWS side exists and the repo variable is set.
     if: vars.AWS_ROLE_TO_ASSUME != ''
     runs-on: ubuntu-latest
     permissions:
