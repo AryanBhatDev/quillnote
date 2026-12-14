@@ -11,7 +11,7 @@ quillnote is a terminal notes tool (npm package `quillnote`, command `quill`, al
 | Surface | Mode | What it is |
 | --- | --- | --- |
 | The CLI: setup wizard, plain commands, full-screen TUI | Operate | Where the product lives. Rendered with Ink, so pixel tokens don't apply; the principles do (see [Terminal](#terminal)). |
-| The install site (`apps/web`) | Persuade | One 100dvh screen: what it is, a Rive scene of it working, the install command. |
+| The install site (`apps/web`) | Persuade | A one-screen hero (what it is, a Rive scene of it working, the install command), then five sections explaining it from real output ([ADR 0002](../adr/0002-scrolling-page-below-the-hero.md)). |
 
 ## Stance
 
@@ -160,7 +160,7 @@ The CLI applies `DESIGN-DIRECTIONS.md`'s principles, not its pixel values (spec 
 
 Exactly two, both set by spec #10, and recorded in [ADR 0001](../adr/0001-visual-system.md):
 
-1. **One 100dvh screen, no scrolling.** `DESIGN-DIRECTIONS.md` §6 plans a nine-section page. quillnote is one small tool with one action (install it), so the "Works with", how-it-works, bento, inspect, pricing, FAQ and final-CTA sections have nothing true to say; filling them would mean invented content, which the copy rules forbid. What the scene shows replaces them. Consequences: no sticky header, the H1 drops to `--text-d1`, the hero row puts the install box beside the copy, and short screens drop the scene rather than scroll.
+1. **~~One 100dvh screen, no scrolling.~~ Superseded by [ADR 0002](../adr/0002-scrolling-page-below-the-hero.md):** the hero is still exactly one screen, and five sections plus a closing install section now follow it. `DESIGN-DIRECTIONS.md` §6 plans a nine-section page. quillnote is one small tool with one action (install it), so the "Works with", how-it-works, bento, inspect, pricing, FAQ and final-CTA sections have nothing true to say; filling them would mean invented content, which the copy rules forbid. What the scene shows replaces them. Consequences: no sticky header, the H1 drops to `--text-d1`, the hero row puts the install box beside the copy, and short screens drop the scene rather than scroll.
 2. **The hero's visual is Rive, not real app components.** §6 says "no Rive in the hero" and wants the real app running in the frame. quillnote's real UI is an Ink TUI in a terminal; it can't run in a browser at real size, and a screenshot or recording is forbidden (§2.2.10). A vector scene drawn in the site's own tokens is the closest thing to "the real product at full size". It follows every explainer rule in §6 (two artboards, minimum text sizes, view-model control, reduced-motion final frame, runtime export with components marked) and every motion rule in §7.
 
 Everything else (tokens, component anatomy, motion tokens and rules, accessibility, the §10 definition of done, the §12.6 polish sequence) applies unchanged.

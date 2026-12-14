@@ -9,7 +9,7 @@ function rgb(hex: string): string {
   return `rgb(${(n >> 16) & 0xff}, ${(n >> 8) & 0xff}, ${n & 0xff})`;
 }
 
-test("the page shows the headline on one screen in the system colour scheme", async ({ page }, testInfo) => {
+test("the page shows the headline in the system colour scheme", async ({ page }, testInfo) => {
   await page.goto("/");
 
   const heading = page.getByRole("heading", { level: 1 });
@@ -32,12 +32,10 @@ test("the page shows the headline on one screen in the system colour scheme", as
   await expect(heading).toHaveCSS("font-family", /^"?Geist[^,]*"?, "?Geist[^,]*Fallback"?,/i);
   await expect(page.locator("code").first()).toHaveCSS("font-family", /^"?Geist ?Mono"?, "?Geist Mono Fallback"?,/i);
 
-  // One screen: nothing scrolls, nothing overflows sideways.
-  const overflow = await page.evaluate(() => ({
-    vertical: document.documentElement.scrollHeight - window.innerHeight,
-    horizontal: document.documentElement.scrollWidth - window.innerWidth,
-  }));
-  expect(overflow).toEqual({ vertical: 0, horizontal: 0 });
+  // The page scrolls down (ADR 0002), never sideways.
+  const horizontal = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  // ≤ 0: the reserved scrollbar gutter can make the page narrower than the viewport.
+  expect(horizontal).toBeLessThanOrEqual(0);
 
   // Audit the settled page, not a frame of the hero entrance's fade.
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));

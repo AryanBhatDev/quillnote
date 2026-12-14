@@ -10,8 +10,8 @@ const commands = {
 test("the install box defaults to npm and the tabs switch the command", async ({ page }) => {
   await page.goto("/");
 
-  const tabs = page.getByRole("tablist", { name: "Package manager" });
-  const panel = page.getByRole("tabpanel");
+  const tabs = page.locator(".hero-screen").getByRole("tablist", { name: "Package manager" });
+  const panel = page.locator(".hero-screen").getByRole("tabpanel");
 
   await expect(tabs.getByRole("tab", { name: "npm", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(panel).toHaveText(commands.npm);
@@ -26,22 +26,22 @@ test("the install box defaults to npm and the tabs switch the command", async ({
 test("copy puts the exact command on the clipboard and shows the check", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
-  await page.getByRole("tab", { name: "pnpm", exact: true }).click();
+  await page.locator(".hero-screen").getByRole("tab", { name: "pnpm", exact: true }).click();
 
-  const copy = page.getByRole("button", { name: "Copy install command" });
+  const copy = page.locator(".hero-screen").getByRole("button", { name: "Copy install command" });
   const [copyIcon, checkIcon] = [copy.locator("svg").nth(0), copy.locator("svg").nth(1)];
   await expect(checkIcon).toHaveCSS("opacity", "0");
 
   await copy.click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(commands.pnpm);
-  await expect(page.getByRole("status")).toHaveText("Copied");
+  await expect(page.locator(".hero-screen").getByRole("status")).toHaveText("Copied");
   await expect(checkIcon).toHaveCSS("opacity", "1");
   await expect(copyIcon).toHaveCSS("opacity", "0");
 
   // The check holds for --dur-success (1200ms), then the copy icon returns.
   await expect(copyIcon).toHaveCSS("opacity", "1", { timeout: 3000 });
   await expect(checkIcon).toHaveCSS("opacity", "0");
-  await expect(page.getByRole("status")).toHaveText("");
+  await expect(page.locator(".hero-screen").getByRole("status")).toHaveText("");
 });
 
 test("if the clipboard refuses, the error shows next to the command and stays until the next try", async ({ page }) => {
@@ -52,32 +52,32 @@ test("if the clipboard refuses, the error shows next to the command and stays un
     });
   });
   await page.goto("/");
-  const fact = page.getByText(/^MIT · Node/);
+  const fact = page.locator(".hero-screen").getByText(/^MIT · Node/);
   await expect(fact).toBeVisible();
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
-  const before = await page.getByRole("img", { name: /quill running in a terminal/ }).boundingBox();
+  const before = await page.locator(".hero-screen").getByRole("img", { name: /quill running in a terminal/ }).boundingBox();
 
-  await page.getByRole("button", { name: "Copy install command" }).click();
-  const error = page.getByText("Couldn't copy. Select the command and copy it.");
+  await page.locator(".hero-screen").getByRole("button", { name: "Copy install command" }).click();
+  const error = page.locator(".hero-screen").getByText("Couldn't copy. Select the command and copy it.");
   await expect(error).toBeVisible();
   await expect(fact).toBeHidden();
   // Longer than the success hold: an error has to be read.
   await page.waitForTimeout(1500);
   await expect(error).toBeVisible();
   // It takes the fact line's place, so nothing below moves.
-  expect(await page.getByRole("img", { name: /quill running in a terminal/ }).boundingBox()).toEqual(before);
+  expect(await page.locator(".hero-screen").getByRole("img", { name: /quill running in a terminal/ }).boundingBox()).toEqual(before);
 
-  await page.getByRole("tab", { name: "pnpm", exact: true }).click();
+  await page.locator(".hero-screen").getByRole("tab", { name: "pnpm", exact: true }).click();
   await expect(error).toBeHidden();
   await expect(fact).toBeVisible();
 });
 
 test("the chosen package manager is remembered", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("tab", { name: "bun", exact: true }).click();
+  await page.locator(".hero-screen").getByRole("tab", { name: "bun", exact: true }).click();
   await page.reload();
-  await expect(page.getByRole("tab", { name: "bun", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tabpanel")).toHaveText(commands.bun);
+  await expect(page.locator(".hero-screen").getByRole("tab", { name: "bun", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".hero-screen").getByRole("tabpanel")).toHaveText(commands.bun);
 });
 
 test("keyboard: every control is reachable with a visible focus ring, and arrows move between tabs", async ({
@@ -109,7 +109,7 @@ test("keyboard: every control is reachable with a visible focus ring, and arrows
   await expectRing("npm");
   await page.keyboard.press("ArrowRight");
   await expectRing("pnpm");
-  await expect(page.getByRole("tabpanel")).toHaveText(commands.pnpm);
+  await expect(page.locator(".hero-screen").getByRole("tabpanel")).toHaveText(commands.pnpm);
   await page.keyboard.press("End");
   await expectRing("bun");
   await page.keyboard.press("ArrowRight");
@@ -119,16 +119,20 @@ test("keyboard: every control is reachable with a visible focus ring, and arrows
   await expectRing("Copy install command");
 });
 
-test("one screen: no scroll, the scene reserves its artboard's shape, axe is clean", async ({ page }, testInfo) => {
+test("the hero is exactly the first screen, the scene reserves its artboard's shape, axe is clean", async ({ page }, testInfo) => {
   await page.goto("/");
 
-  const overflow = await page.evaluate(() => ({
-    vertical: document.documentElement.scrollHeight - window.innerHeight,
-    horizontal: document.documentElement.scrollWidth - window.innerWidth,
+  // The hero and the sticky header fill the first screen exactly; the sections start below it (ADR 0002).
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  const fit = await page.evaluate(() => ({
+    heroBottom: Math.round(document.querySelector(".hero-screen")!.getBoundingClientRect().bottom),
+    screen: window.innerHeight,
+    horizontal: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   }));
-  expect(overflow).toEqual({ vertical: 0, horizontal: 0 });
+  expect(fit.heroBottom).toBe(fit.screen);
+  expect(fit.horizontal).toBeLessThanOrEqual(0);
 
-  const scene = page.getByRole("img", { name: /quill running in a terminal/ });
+  const scene = page.locator(".hero-screen").getByRole("img", { name: /quill running in a terminal/ });
   await expect(scene).toBeVisible();
   const phone = testInfo.project.name.startsWith("phone");
   // The poster and the Rive canvas draw the same artboard, picked by viewport width.
@@ -148,15 +152,20 @@ test("one screen: no scroll, the scene reserves its artboard's shape, axe is cle
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 });
 
-test("a screen too short for the scene drops it rather than scrolling", async ({ page }, testInfo) => {
+test("a screen too short for the scene drops it rather than overflowing the hero", async ({ page }, testInfo) => {
   const { width } = testInfo.project.use.viewport ?? { width: 390 };
   await page.setViewportSize({ width, height: width > 1000 ? 600 : 560 });
   await page.goto("/");
 
-  await expect(page.getByRole("img", { name: /quill running in a terminal/ })).toBeHidden();
-  await expect(page.getByRole("button", { name: "Copy install command" })).toBeInViewport();
-  const vertical = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
-  expect(vertical).toBe(0);
+  await expect(page.locator(".hero-screen").getByRole("img", { name: /quill running in a terminal/ })).toBeHidden();
+  await expect(page.locator(".hero-screen").getByRole("button", { name: "Copy install command" })).toBeInViewport();
+  // The hero's content still fits its one screen (measured after the entrance's 12px rise).
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  const overflow = await page.evaluate(() => {
+    const hero = document.querySelector(".hero-screen")!;
+    return hero.scrollHeight - hero.clientHeight;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
 });
 
 test("CLS stays at or under 0.01 through load, entrance and a restored tab choice", async ({ page }) => {
@@ -171,7 +180,7 @@ test("CLS stays at or under 0.01 through load, entrance and a restored tab choic
     }).observe({ type: "layout-shift", buffered: true });
   });
   await page.goto("/", { waitUntil: "load" });
-  await expect(page.getByRole("tabpanel")).toHaveText(commands.pnpm);
+  await expect(page.locator(".hero-screen").getByRole("tabpanel")).toHaveText(commands.pnpm);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(1000); // the entrance (600ms + 200ms delay) has finished
 

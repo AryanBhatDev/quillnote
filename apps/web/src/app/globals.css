@@ -181,6 +181,8 @@
   --shadow-elev-3: var(--elev-3);
   --shadow-elev-frame: var(--elev-frame);
   --shadow-elev-secondary: var(--elev-secondary);
+  /* A selected row: the 2px accent bar on the leading edge (§4.6). */
+  --shadow-row-selected: inset 2px 0 0 var(--accent);
 
   --font-*: initial;
   /* next/font's variables already carry each face's metric-matched fallback. */
@@ -407,11 +409,9 @@
     }
   }
 
-  /* The site is one 100dvh screen that never scrolls (ADR 0001). */
-  html,
-  body {
-    height: 100dvh;
-    overflow: hidden;
+  /* The page scrolls (ADR 0002); the gutter is reserved so nothing jumps sideways (§3.2). */
+  html {
+    scrollbar-gutter: stable;
   }
 
   :focus-visible {
@@ -545,6 +545,36 @@
   /* The scene slot is sized by the layout, never by its content, so it can
      be a size container: on screens too short for a legible scene it drops
      the scene instead of letting the page scroll (ADR 0001). */
+  /* The hero fills the first screen under the sticky header, exactly. */
+  .hero-screen {
+    height: calc(100dvh - var(--spacing-header));
+  }
+  /* Sticky header (§6): translucent with a blur, and a bottom hairline that
+     appears only once the page has scrolled 8px. */
+  .site-header {
+    background-color: color-mix(in oklab, var(--bg-0) 80%, transparent);
+    backdrop-filter: blur(20px);
+    box-shadow: 0 1px 0 transparent;
+    transition: box-shadow var(--dur-hover) var(--ease-hover);
+  }
+  .site-header[data-scrolled="true"] {
+    box-shadow: 0 1px 0 var(--line-1);
+  }
+  /* FAQ rows (§6.7): no native marker; the chevron turns over 200ms. */
+  .faq-item > summary::-webkit-details-marker {
+    display: none;
+  }
+  .faq-chevron {
+    transition: rotate 200ms var(--ease-out);
+  }
+  .faq-item[open] .faq-chevron {
+    rotate: 180deg;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .faq-chevron {
+      transition: none;
+    }
+  }
   .scene-slot {
     container: scene-slot / size;
   }

@@ -5,13 +5,13 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 const sceneName = /quill running in a terminal/;
 
 function scene(page: Page) {
-  const img = page.getByRole("img", { name: sceneName });
+  const img = page.locator(".hero-screen").getByRole("img", { name: sceneName });
   return {
     img,
     canvas: img.locator("canvas"),
     poster: img.locator("svg:visible"),
-    pause: page.getByRole("button", { name: "Pause animation" }),
-    play: page.getByRole("button", { name: "Play animation" }),
+    pause: page.locator(".hero-screen").getByRole("button", { name: "Pause animation" }),
+    play: page.locator(".hero-screen").getByRole("button", { name: "Play animation" }),
   };
 }
 
@@ -131,8 +131,8 @@ test("the install box works while the Rive runtime is still loading", async ({ p
   await page.route("**/*.wasm", () => {});
   await page.goto("/");
 
-  await page.getByRole("tab", { name: "bun", exact: true }).click();
-  await page.getByRole("button", { name: "Copy install command" }).click();
+  await page.locator(".hero-screen").getByRole("tab", { name: "bun", exact: true }).click();
+  await page.locator(".hero-screen").getByRole("button", { name: "Copy install command" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("bun add -g quillnote");
   await expect(scene(page).poster).toHaveCount(1);
 });

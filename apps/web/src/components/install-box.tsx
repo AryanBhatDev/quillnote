@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { CopyButton } from "./copy-button";
 
 export const packageManagers = ["npm", "pnpm", "bun"] as const;
@@ -30,6 +30,8 @@ export function InstallBox({ note }: { note: ReactNode }) {
   const [selected, setSelected] = useState<PackageManager>("npm");
   const [copyError, setCopyError] = useState<string | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  // The box appears more than once on the page (hero and the closing section).
+  const uid = useId();
 
   useEffect(() => {
     try {
@@ -92,9 +94,9 @@ export function InstallBox({ note }: { note: ReactNode }) {
             }}
             type="button"
             role="tab"
-            id={`pm-tab-${pm}`}
+            id={`${uid}-tab-${pm}`}
             aria-selected={pm === selected}
-            aria-controls="pm-panel"
+            aria-controls={`${uid}-panel`}
             tabIndex={pm === selected ? 0 : -1}
             onClick={() => select(pm)}
             className={`hit-area pressable relative h-6.5 w-14 rounded-sm font-mono text-mono-xs select-none ${
@@ -111,9 +113,9 @@ export function InstallBox({ note }: { note: ReactNode }) {
           $
         </span>
         <code
-          id="pm-panel"
+          id={`${uid}-panel`}
           role="tabpanel"
-          aria-labelledby={`pm-tab-${selected}`}
+          aria-labelledby={`${uid}-tab-${selected}`}
           className="min-w-0 flex-1 truncate font-mono text-mono-sm text-text-1 select-all"
         >
           {command}
