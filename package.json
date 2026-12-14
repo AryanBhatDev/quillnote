@@ -1,23 +1,20 @@
 {
-  "name": "intro-to-node-v3",
-  "version": "1.0.0",
-  "description": "",
-  "main": "main.js",
-  "type": "module",
-  "bin": {
-    "note": "./main.js"
+  "name": "quillnote-monorepo",
+  "private": true,
+  "packageManager": "pnpm@10.8.0",
+  "engines": {
+    "node": ">=22.13"
   },
   "scripts": {
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "dependencies": {
-    "open": "^11.0.0",
-    "yargs": "^18.0.0"
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test:docker": "scripts/test-docker.sh",
+    "test:pack": "scripts/test-pack.sh"
   },
   "devDependencies": {
-    "jest": "^30.4.2"
+    "turbo": "^2.11.14"
   }
 }

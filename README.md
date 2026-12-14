@@ -1,131 +1,92 @@
-# Note CLI
+# quillnote
 
-A simple and elegant command-line note-taking application built with Node.js. Create, search, and manage your notes directly from the terminal, or view them in a beautiful web interface.
+Take notes from your terminal. Notes live in a folder you choose, in one file: `notes.json` or `notes.db` (SQLite).
 
-## Features
+## What's here
 
-- **Create Notes** - Add new notes with optional tags for organization
-- **List Notes** - View all your saved notes
-- **Search Notes** - Find notes by content
-- **Remove Notes** - Delete individual notes or clear everything
-- **Web Interface** - Launch a local server to view notes in your browser
+```
+apps/
+  cli/              # the CLI: npm package `quillnote`, commands `quill` and `note` (its README is the npm page)
+  web/              # the install site (Next.js, Tailwind 4, Rive hero)
+packages/
+  tsconfig/         # shared TypeScript configs (node, nextjs)
+docs/
+  design/           # direction.md: the visual direction for the site and the terminal UI
+  adr/              # architecture decision records
+scripts/
+  test-docker.sh    # builds the web image and checks what it contains and serves
+  test-pack.sh      # packs the CLI and installs it globally into a temp prefix
+Dockerfile          # multi-stage image for apps/web
+```
 
-## Installation
+This is a [pnpm](https://pnpm.io) workspace driven by [Turborepo](https://turborepo.com). Everything is strict TypeScript, tested with Vitest; the site also has Playwright tests.
+
+## The CLI
+
+Run `quill` with no arguments in a terminal to open the full-screen notes view: a list on the left, a preview on the right, `↑`/`↓` or `j`/`k` to move, `/` to search, `n` to write a note, `e` to edit the selected one in your editor, `d` to delete it, `q` to quit. The first run asks where to keep notes and whether to use JSON or SQLite, then remembers it.
+
+The plain commands work in scripts too (the full user guide is [`apps/cli/README.md`](apps/cli/README.md)):
+
+| Command | What it does |
+| --- | --- |
+| `quill new "text"` | Save a note. `-t work,urgent` adds tags; piped stdin becomes the body. |
+| `quill list` | Notes, most recently edited first. `--tag work` filters. |
+| `quill find <text>` | Exact, case-insensitive search across title, body and tags. |
+| `quill show <id>` | Print one note. Any unambiguous id prefix works. |
+| `quill edit <id>` | Open the note in `$VISUAL` / `$EDITOR`; saved only if it changed. |
+| `quill rm <id>` | Delete after confirming; `--yes` skips the question. |
+| `quill config` | Show or change the notes folder (`--dir`) and format (`--format`). |
+| `quill migrate --to sqlite\|json` | Convert your notes; the old file is kept as a `.bak`. |
+
+- `--json` on `list`, `find` and `show` prints machine-readable output.
+- `NOTE_DIR=<folder>` uses another folder for one run.
+- `NO_COLOR` or a non-terminal stdout gives plain output.
+- Exit codes: `0` success, `1` user error, `2` usage error, `130` cancelled with Ctrl+C.
+- The config lives in `$XDG_CONFIG_HOME/note/config.json` (default `~/.config/note/config.json`).
+
+## Development
+
+Requires Node 22.13 or newer and pnpm 10.
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/intro-to-node-v3.git
-cd intro-to-node-v3
-
-# Install dependencies
-npm install
-
-# Link the CLI globally (optional)
-npm link
+pnpm install
+pnpm build         # build every package
+pnpm test          # every package's tests (the site's Playwright tests run against the production build)
+pnpm typecheck
 ```
 
-## Usage
+The site's Playwright tests need Chromium once: `pnpm --filter @quillnote/web exec playwright install chromium`.
 
-After linking globally, you can use the `note` command directly. Otherwise, use `node main.js` instead.
-
-### Create a Note
+Run the CLI from source:
 
 ```bash
-note new "Your note content here"
-
-# With tags
-note new "Remember to buy groceries" --tags "shopping,personal"
-# or
-note new "Meeting at 3pm" -t "work,urgent"
+pnpm --filter quillnote build
+node apps/cli/dist/bin.mjs                          # first run: setup, then the notes view
+node apps/cli/dist/bin.mjs new "Buy milk" -t home
+NOTE_DIR=/tmp/scratch node apps/cli/dist/bin.mjs list
 ```
 
-### List All Notes
+Run the site locally:
 
 ```bash
-note all
+pnpm --filter @quillnote/web dev    # http://localhost:3000
 ```
 
-Output:
+## Releasing the CLI
 
-```
-id:  1720000000000
-tags:  work, urgent
-note:  Meeting at 3pm
-```
+`pnpm test:pack` checks the package without publishing it: the tarball holds only the bundle, README, LICENSE and package.json, and a global install into a temp prefix gives working `quill` and `note` commands (JSON and SQLite). Set `NODE=/path/to/node` to try another Node version. `npm publish` runs from `apps/cli`, and its `prepack` script builds the bundle first.
 
-### Search Notes
+## Docker
+
+The site ships as a Docker image: Next.js standalone output, pruned with `turbo prune`, running as a non-root user. Build and run it from the repo root:
 
 ```bash
-note find "meeting"
+docker build -t quillnote-web .
+docker run -p 3000:3000 quillnote-web   # then open http://localhost:3000
 ```
 
-### Remove a Note
+`pnpm test:docker` builds the image and checks that it serves the site, the Rive file and the Rive runtime on port 3000, runs as non-root, and holds only the standalone output and static assets.
 
-```bash
-note remove 1720000000000
-```
+## License
 
-### Remove All Notes
-
-```bash
-note clean
-```
-
-### View Notes in Browser
-
-```bash
-note web
-
-# Specify a custom port
-note web 3000
-```
-
-This launches a local HTTP server and opens your default browser to display all notes.
-
-## Project Structure
-
-```
-intro-to-node-v3/
-├── main.js           # CLI entry point
-├── src/
-│   ├── commands.js   # CLI command definitions (yargs)
-│   ├── notes.js      # Note CRUD operations
-│   ├── db.js         # JSON database operations
-│   ├── server.js     # HTTP server for web view
-│   └── template.html # HTML template for web interface
-├── tests/
-│   └── notes.test.js # Unit tests
-├── db.json           # JSON database file
-└── package.json
-```
-
-## Tech Stack
-
-- **Node.js** - Runtime environment (ES Modules)
-- **[yargs](https://yargs.js.org/)** - CLI argument parsing
-- **[open](https://github.com/sindresorhus/open)** - Cross-platform browser opening
-- **[Jest](https://jestjs.io/)** - Testing framework
-
-## Running Tests
-
-```bash
-npm test
-```
-
-## How It Works
-
-Notes are stored in a local `db.json` file with the following structure:
-
-```json
-{
-  "notes": [
-    {
-      "id": 1720000000000,
-      "content": "Your note content",
-      "tags": ["tag1", "tag2"]
-    }
-  ]
-}
-```
-
-Each note is assigned a unique ID based on the timestamp when it was created.
+MIT

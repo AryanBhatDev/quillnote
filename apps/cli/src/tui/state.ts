@@ -1,0 +1,116 @@
+import type { Note } from "../note.js";
+import { type Hit, search } from "./fuzzy.js";
+
+/**
+ * Everything the browser shows that isn't derived from the window size. Kept
+ * as plain data with a pure reducer, so each new key is one action here plus
+ * one binding in keys.ts. (#18 adds a search query; #19 adds a mode for the
+ * new-note box and the delete question, and footer feedback.)
+ */
+export interface BrowserState {
+  /** Most recently edited first, as the store lists them. */
+  notes: readonly Note[];
+  /** Index of the selected note in `notes` (0 when there are none). */
+  selected: number;
+  /** Index of the first list row on screen. Kept so the list doesn't jump when the selection moves inside it. */
+  top: number;
+  /**
+   * The search, while there is one. `selected` and `top` then index into the
+   * matches (see `shown`), not `notes`. `typing` is true while keys go to the
+   * query; Enter keeps the filter and gives the keys back to the list.
+   */
+  search?: Search;
+}
+
+export interface Search {
+  query: string;
+  typing: boolean;
+}
+
+export type Action =
+  | { type: "move"; by: number; rows: number }
+  /** `/`: start typing a query (keeping the current one, if any). */
+  | { type: "search" }
+  | { type: "query"; query: string }
+  /** Enter: stop typing, keep the filter. */
+  | { type: "search-done" }
+  /** Esc: drop the search and show every note, keeping the selected note selected. */
+  | { type: "search-clear"; rows: number }
+  /**
+   * The notes after a write (#19). The note with id `select` is selected (a new
+   * or edited note); without it, or when it's gone (a delete), the selection
+   * stays at the same position, which is the next note. A search stays on,
+   * unless the note to select doesn't match it.
+   */
+  | { type: "loaded"; notes: readonly Note[]; select?: string; rows: number };
+
+export const initialState = (notes: readonly Note[]): BrowserState => ({ notes, selected: 0, top: 0 });
+
+/** What the list shows: every note, or the matches for the query (best first) with their matched letters. */
+export function shown(state: BrowserState): { notes: readonly Note[]; hits?: readonly Hit[] } {
+  const query = state.search?.query.trim();
+  if (!query) return { notes: state.notes };
+  const hits = matches(state.notes, query);
+  return { notes: hits.map((hit) => hit.note), hits };
+}
+
+/** The last search, kept so redrawing (or moving through) the same matches doesn't score every note again. */
+let last: { notes: readonly Note[]; query: string; hits: Hit[] } | undefined;
+function matches(notes: readonly Note[], query: string): Hit[] {
+  if (last?.notes !== notes || last.query !== query) last = { notes, query, hits: search(notes, query) };
+  return last.hits;
+}
+
+export function reduce(state: BrowserState, action: Action): BrowserState {
+  switch (action.type) {
+    case "move": {
+      const count = shown(state).notes.length;
+      const selected = clamp(state.selected + action.by, 0, count - 1);
+      return { ...state, selected, top: scrollTop(state.top, selected, action.rows, count) };
+    }
+    case "search":
+      return { ...state, search: { query: state.search?.query ?? "", typing: true } };
+    case "query":
+      // A new query puts the best match on top.
+      return { ...state, search: { query: action.query, typing: true }, selected: 0, top: 0 };
+    case "search-done": {
+      if (!state.search) return state;
+      // Enter on an empty query just closes the field.
+      if (!state.search.query.trim()) {
+        const { search: _, ...rest } = state;
+        return rest;
+      }
+      return { ...state, search: { ...state.search, typing: false } };
+    }
+    case "search-clear": {
+      if (!state.search) return state;
+      const current = shown(state).notes[state.selected];
+      const selected = Math.max(0, current ? state.notes.indexOf(current) : 0);
+      const { search: _, ...rest } = state;
+      return { ...rest, selected, top: scrollTop(state.top, selected, action.rows, state.notes.length) };
+    }
+    case "loaded": {
+      let next: BrowserState = { ...state, notes: action.notes };
+      const find = (s: BrowserState) => shown(s).notes.findIndex((n) => n.id === action.select);
+      if (action.select !== undefined && next.search && find(next) < 0) {
+        const { search: _, ...rest } = next;
+        next = rest;
+      }
+      const listed = shown(next).notes;
+      const found = action.select === undefined ? -1 : find(next);
+      const selected = found >= 0 ? found : clamp(state.selected, 0, listed.length - 1);
+      return { ...next, selected, top: scrollTop(state.top, selected, action.rows, listed.length) };
+    }
+  }
+}
+
+/** The first row to draw so `selected` is on screen, moving the window as little as possible. */
+export function scrollTop(top: number, selected: number, rows: number, count: number): number {
+  const visible = Math.max(1, rows);
+  let next = top;
+  if (selected < next) next = selected;
+  if (selected >= next + visible) next = selected - visible + 1;
+  return clamp(next, 0, count - visible);
+}
+
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(Math.max(min, max), n));

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "outputs": [".next/**", "!.next/cache/**", "public/*.wasm"]
+    },
+    "test": {
+      "dependsOn": ["^build", "build"],
+      "env": ["CI"],
+      "outputs": ["test-results/**", "playwright-report/**"]
+    }
+  }
+}

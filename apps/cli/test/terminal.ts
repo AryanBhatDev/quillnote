@@ -1,0 +1,145 @@
+import type { EventEmitter } from "node:events";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { render } from "ink-testing-library";
+import type { ReactElement } from "react";
+import { run } from "../src/run.js";
+import { collect, tempDir, type Result } from "./helpers.js";
+
+/** Raw key sequences a terminal sends. */
+export const KEY = {
+  enter: "\r",
+  up: "\u001b[A",
+  down: "\u001b[B",
+  left: "\u001b[D",
+  right: "\u001b[C",
+  tab: "\t",
+  backspace: "\u007f",
+  escape: "\u001b",
+  ctrlC: "\u0003",
+  ctrlU: "\u0015",
+  pageUp: "\u001b[5~",
+  pageDown: "\u001b[6~",
+  home: "\u001b[H",
+  end: "\u001b[F",
+} as const;
+
+export interface TerminalOptions {
+  env?: Record<string, string | undefined>;
+  home?: string;
+  cwd?: string;
+  /** Terminal size. Defaults to 100×30. */
+  columns?: number;
+  rows?: number;
+}
+
+export interface Terminal {
+  /** Resolves when quill exits. */
+  result: Promise<Result>;
+  /** The screen as Ink last drew it ("" before anything is drawn). */
+  screen(): string;
+  /** Waits until the screen shows `text`, failing with the screen after 2s. */
+  waitFor(text: string | RegExp): Promise<string>;
+  /** Types keys or text, one write each, letting Ink handle each before the next. */
+  press(...keys: string[]): Promise<void>;
+  /** Resizes the terminal, as when the user drags the window. */
+  resize(columns: number, rows: number): void;
+  /** How many interactive screens are drawn right now (0 while quill has handed the terminal to an editor). */
+  mounted(): number;
+}
+
+/**
+ * Runs quill through `run()` as if in a real terminal: stdin and stdout are
+ * TTYs, and interactive screens are drawn by ink-testing-library, so a test
+ * can read the screen and type keys. Plain output still lands in `result`.
+ */
+export async function terminal(args: string[], options: TerminalOptions = {}): Promise<Terminal> {
+  const home = options.home ?? (await tempDir());
+  const screens: ReturnType<typeof render>[] = [];
+  let mounted = 0;
+  const size = { columns: options.columns ?? 100, rows: options.rows ?? 30 };
+  const stdin = Object.assign(new PassThrough(), { isTTY: true });
+  const stdout = collect();
+  const stderr = collect();
+  const result = run({
+    argv: args,
+    env: { HOME: home, XDG_CONFIG_HOME: join(home, ".config"), NO_COLOR: "1", ...options.env },
+    stdin,
+    stdout: stdout.stream,
+    stderr: stderr.stream,
+    isTTY: true,
+    cwd: options.cwd ?? home,
+    render: (tree: ReactElement) => {
+      const instance = render(tree);
+      screens.push(instance);
+      mounted++;
+      const unmount = instance.unmount;
+      instance.unmount = () => {
+        mounted--;
+        unmount();
+      };
+      setSize(instance.stdout, size);
+      return instance;
+    },
+  }).then((code) => ({ code, stdout: stdout.text(), stderr: stderr.text() }));
+
+  const screen = () => screens.at(-1)?.lastFrame() ?? "";
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  return {
+    result,
+    screen,
+    async waitFor(text) {
+      const deadline = Date.now() + 2000;
+      const matches = () => (typeof text === "string" ? screen().includes(text) : text.test(screen()));
+      while (!matches()) {
+        if (Date.now() > deadline) throw new Error(`Timed out waiting for ${String(text)}. Screen:\n${screen()}`);
+        await tick();
+      }
+      return screen();
+    },
+    mounted: () => mounted,
+    resize(columns, rows) {
+      size.columns = columns;
+      size.rows = rows;
+      for (const instance of screens) setSize(instance.stdout, size);
+    },
+    async press(...keys) {
+      for (const key of keys) {
+        // A screen that just appeared starts listening for keys in an effect, a moment after it's drawn.
+        await tick();
+        const current = screens.at(-1);
+        if (!current) throw new Error("Nothing is on screen to type into.");
+        current.stdin.write(key);
+      }
+    },
+  };
+}
+
+/**
+ * ink-testing-library's stdout is always 100 columns with no rows (so Ink would
+ * guess the rows from the real terminal). Pin both, then announce it the way a
+ * terminal does, so `useWindowSize` redraws.
+ */
+function setSize(stdout: EventEmitter, size: { columns: number; rows: number }): void {
+  Object.defineProperty(stdout, "columns", { value: size.columns, configurable: true });
+  Object.defineProperty(stdout, "rows", { value: size.rows, configurable: true });
+  stdout.emit("resize");
+}
+
+/**
+ * Under vitest stdout isn't a terminal, so Ink draws frames without any ANSI
+ * styling. This turns Ink's styling on (the chalk instance Ink itself uses)
+ * until the returned function is called, so a test can see bold, underline
+ * and colour. quill's own NO_COLOR handling is unaffected.
+ */
+export async function withInkStyles(): Promise<() => void> {
+  const fromInk = createRequire(createRequire(import.meta.url).resolve("ink"));
+  const { default: chalk } = (await import(fromInk.resolve("chalk"))) as { default: { level: number } };
+  const before = chalk.level;
+  chalk.level = 3;
+  return () => {
+    chalk.level = before;
+  };
+}
