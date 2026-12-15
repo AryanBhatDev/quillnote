@@ -4,7 +4,7 @@
  * (1600×900 from 768px up, 900×1200 below, fit `contain` on --bg-1 like the
  * Rive canvas), and stays if Rive can't load. It draws the TUI with the new
  * note on top and the file it was saved to. Accent is absent because nothing
- * is live at rest (direction.md, Accent).
+ * is live at rest.
  */
 
 const notes = [

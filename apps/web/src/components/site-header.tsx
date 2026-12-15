@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 /**
- * The sticky header (DESIGN-DIRECTIONS §6): translucent with a blur, and a
+ * The sticky header: translucent with a blur, and a
  * bottom hairline only once the page has scrolled 8px.
  */
 export function SiteHeader({ children }: { children: ReactNode }) {

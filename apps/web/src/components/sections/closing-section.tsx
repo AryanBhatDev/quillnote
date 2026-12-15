@@ -1,6 +1,6 @@
 import { InstallBox } from "../install-box";
 
-/** The one centred section (DESIGN-DIRECTIONS §6.8): the install command again, then the footer. */
+/** The one centred section: the install command again, then the footer. */
 export function ClosingSection() {
   return (
     <section aria-labelledby="install-heading" className="flex flex-col items-center py-section-y text-center lg:px-6">

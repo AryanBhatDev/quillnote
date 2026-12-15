@@ -1,6 +1,6 @@
 /**
- * The hero scene's contract with `public/cli.riv` (#25) and the rules for
- * when its loop runs (docs/design/direction.md, Motion). Kept free of the
+ * The hero scene's contract with `public/cli.riv` and the rules for
+ * when its loop runs. Kept free of the
  * Rive runtime so it can be unit-tested.
  */
 

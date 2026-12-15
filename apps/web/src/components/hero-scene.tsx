@@ -63,7 +63,7 @@ class SceneBoundary extends Component<{ onError: () => void; children: ReactNode
 
 /**
  * The hero scene: the SVG poster on the server, then the Rive loop once the
- * frame's entrance has finished (direction.md, Motion). The frame is sized by
+ * frame's entrance has finished. The frame is sized by
  * the page, so the canvas swapping in shifts nothing. The loop pauses in a
  * hidden tab, off-screen and on the pause button; under reduced motion it
  * shows the final frame with no loop and no button. If anything fails, the

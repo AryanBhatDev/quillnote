@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * A terminal window drawn in the site's tokens (direction.md, Anti-goals 1):
+ * A terminal window drawn in the site's tokens:
  * a --bg-1 window, a --line-2 hairline, radius 20, and a mono title row. No
  * traffic-light dots, no gradient backdrop.
  */

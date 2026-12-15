@@ -32,7 +32,7 @@ test("the page shows the headline in the system colour scheme", async ({ page },
   await expect(heading).toHaveCSS("font-family", /^"?Geist[^,]*"?, "?Geist[^,]*Fallback"?,/i);
   await expect(page.locator("code").first()).toHaveCSS("font-family", /^"?Geist ?Mono"?, "?Geist Mono Fallback"?,/i);
 
-  // The page scrolls down (ADR 0002), never sideways.
+  // The page scrolls down, never sideways.
   const horizontal = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   // ≤ 0: the reserved scrollbar gutter can make the page narrower than the viewport.
   expect(horizontal).toBeLessThanOrEqual(0);

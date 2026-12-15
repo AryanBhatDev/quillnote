@@ -119,7 +119,7 @@ test("keyboard: every control is reachable with a visible focus ring, and arrows
 test("the hero is exactly the first screen, the scene reserves its artboard's shape, axe is clean", async ({ page }, testInfo) => {
   await page.goto("/");
 
-  // The hero and the sticky header fill the first screen exactly; the sections start below it (ADR 0002).
+  // The hero and the sticky header fill the first screen exactly; the sections start below it.
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
   const fit = await page.evaluate(() => ({
     heroBottom: Math.round(document.querySelector(".hero-screen")!.getBoundingClientRect().bottom),
@@ -206,7 +206,7 @@ test("with motion allowed, the entrance rises in order: top bar, copy, scene", a
   expect(timing).toEqual(["hero-enter 0.06s 0.6s", "hero-enter 0.12s 0.6s", "hero-enter 0.2s 0.6s"]);
 });
 
-test("shipped CSS: hover only on fine pointers, no `transition: all` (DESIGN-DIRECTIONS.md §10)", async ({ page }) => {
+test("shipped CSS: hover only on fine pointers, no `transition: all`", async ({ page }) => {
   await page.goto("/");
   const problems = await page.evaluate(() => {
     const found: string[] = [];

@@ -1,7 +1,7 @@
 import { Section } from "../section";
 import { TerminalFrame } from "../terminal-frame";
 
-/** The 28px document glyph from the file tile (direction.md, The core activity). */
+/** The 28px document glyph from the file tile. */
 function FileGlyph() {
   return (
     <svg viewBox="0 0 28 28" aria-hidden className="size-7 fill-none stroke-text-2" strokeWidth={1.5}>

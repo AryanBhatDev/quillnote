@@ -18,7 +18,7 @@ const groceries = note({
 const plans = note({ id: "k3a001", title: "Weekend plans", updatedAt: "2026-01-04T12:00:00.000Z" });
 const ideas = note({ id: "p7q2m1", title: "Ideas", updatedAt: "2026-01-01T12:00:00.000Z" });
 
-// Worst-case data (DESIGN-DIRECTIONS §8): emoji, right-to-left text, very long titles, 1,000 notes.
+// Worst-case data: emoji, right-to-left text, very long titles, 1,000 notes.
 const party = note({ id: "e1e1e1", title: "🎉 Launch party 👩‍👩‍👧", body: "Bring 🍰 and 🇯🇵 snacks", tags: ["🎉"] });
 const hebrew = note({ id: "r7r7r7", title: "רשימת קניות", body: "חלב וביצים", tags: ["בית"] });
 const long = note({ id: "l0l0l0", title: `${"Very long title ".repeat(40)}end` });

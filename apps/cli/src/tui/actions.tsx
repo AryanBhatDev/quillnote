@@ -6,7 +6,7 @@ import { MAX_TITLE, truncate } from "../ui/format.js";
 import { Confirm, ErrorBox, KeyHints, Prompt, StatusLine, TextField, type Status } from "../ui/kit/index.js";
 
 /**
- * #19: the TUI's write actions. Each one is a task that takes over the notes
+ * The TUI's write actions. Each one is a task that takes over the notes
  * area while it runs (the browser stops listening to keys), and reports its
  * outcome in the footer.
  */
@@ -15,7 +15,7 @@ export type Task =
   | { kind: "new"; title?: string }
   | { kind: "delete"; note: Note };
 
-/** How long a ✓ stays in the footer before the key hints come back (direction.md § Terminal). */
+/** How long a ✓ stays in the footer before the key hints come back. */
 export const SUCCESS_HOLD = 1200;
 
 /** What the footer shows instead of the key hints. */

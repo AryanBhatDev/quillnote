@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-// The Rive hero scene (#26): docs/design/direction.md "Motion" and the #25 notes.
+// The Rive hero scene: poster, loop, pause button and reduced motion.
 
 const sceneName = /quill running in a terminal/;
 

@@ -119,9 +119,8 @@ const examples: Example[] = [
 ];
 
 /**
- * 03 / Commands: a list on the left, the terminal on the right (the Stripe
- * docs split, DESIGN-DIRECTIONS §6.5). Choosing a row swaps the output
- * instantly; it never changes on a timer.
+ * 03 / Commands: a list on the left, the terminal on the right.
+ * Choosing a row swaps the output instantly; it never changes on a timer.
  */
 export function CommandsSection() {
   const [selected, setSelected] = useState(0);

@@ -23,7 +23,7 @@ type Props = {
 };
 
 /**
- * The Rive hero scene (#25's `cli.riv`). Loaded lazily by HeroScene, so none
+ * The Rive hero scene (`cli.riv`). Loaded lazily by HeroScene, so none
  * of this (or the 2.4 MB wasm) is on the page's critical path.
  */
 export default function RiveCanvas({ artboard, reduced, dark, running, onLive, onFail }: Props) {

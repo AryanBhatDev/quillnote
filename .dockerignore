@@ -17,7 +17,6 @@
 .git
 .claude
 .agents
-.mcp.json
 skills-lock.json
 **/.env*
 **/.DS_Store

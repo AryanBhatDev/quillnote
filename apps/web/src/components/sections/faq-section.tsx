@@ -34,7 +34,7 @@ const questions: { q: string; a: ReactNode }[] = [
   },
 ];
 
-/** 05 / Questions: heading on the left third, the answers on the right (DESIGN-DIRECTIONS §6.7). */
+/** 05 / Questions: heading on the left third, the answers on the right. */
 export function FaqSection() {
   return (
     <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-header py-section-y lg:px-6">

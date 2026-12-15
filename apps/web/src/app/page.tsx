@@ -11,7 +11,7 @@ import { StorageSection } from "@/components/sections/storage-section";
 
 /**
  * The site: the hero fills the first screen exactly (the Rive scene takes
- * what the copy leaves), then one section per screen below it (ADR 0002).
+ * what the copy leaves), then one section per screen below it.
  */
 export default function Home() {
   return (

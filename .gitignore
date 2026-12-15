@@ -1,12 +1,10 @@
 node_modules
 
-# Agent skills (installed via `npx skills add`)
+# Local tooling
 .agents/
 .claude/
+.mcp.json
 skills-lock.json
-
-# Local Claude Code settings
-.claude/settings.local.json
 
 # OS / editor
 .DS_Store

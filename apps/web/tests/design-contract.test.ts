@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// DESIGN-DIRECTIONS.md §3 and §10: components use tokens only.
+// Components use design tokens only, never raw values.
 const roots = ["src/app", "src/components"];
 const files = roots.flatMap((root) =>
   readdirSync(root, { recursive: true, encoding: "utf8" })

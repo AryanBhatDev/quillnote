@@ -81,7 +81,7 @@ function Marked({ text, marks }: { text: string; marks: number[] }) {
 /**
  * The notes view, working: the list, the preview and the keys footer, drawn
  * like the TUI. Click the list, then ↑↓ / j k move and / searches. Nothing
- * animates: keys used constantly respond instantly (§7.1).
+ * animates: keys used constantly respond instantly.
  */
 export function NotesView() {
   const [selected, setSelected] = useState(0);

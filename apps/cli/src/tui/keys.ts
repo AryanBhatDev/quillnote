@@ -17,7 +17,7 @@ export type Command =
   | { type: "search-done" }
   /** Drop the search and show every note. */
   | { type: "search-clear" }
-  /** #19: write a note in the TUI, open the selected one in the editor, delete it. */
+  /** Write a note in the TUI, open the selected one in the editor, delete it. */
   | { type: "new" }
   | { type: "edit" }
   | { type: "delete" };

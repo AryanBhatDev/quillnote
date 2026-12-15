@@ -40,12 +40,12 @@ describe("motion tokens: CSS and TS agree", () => {
     expect(pressScale.card).toBe(Number(css["press-scale-card"]));
   });
 
-  it("the layout spring is bounce-free (DESIGN-DIRECTIONS.md §3.7)", () => {
+  it("the layout spring is bounce-free", () => {
     expect(spring.layout).toEqual({ type: "spring", duration: 0.35, bounce: 0 });
   });
 });
 
-describe("motion tokens: known values from DESIGN-DIRECTIONS.md §3.7", () => {
+describe("motion tokens: known values", () => {
   it("pins the curves and key durations", () => {
     expect(ease.out).toEqual([0.23, 1, 0.32, 1]);
     expect(ease.inOut).toEqual([0.77, 0, 0.175, 1]);

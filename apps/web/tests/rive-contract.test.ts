@@ -1,4 +1,4 @@
-// Contract test for the hero scene (spec #10, Testing Decisions, seam 3).
+// Contract test for the hero scene.
 // Reads the exported runtime file and checks what the web app relies on:
 // the artboards and their sizes, the state machine name, and the view-model
 // inputs. Type and property keys come from rive-runtime's generated headers

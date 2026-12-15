@@ -4,8 +4,7 @@ import { type Hit, search } from "./fuzzy.js";
 /**
  * Everything the browser shows that isn't derived from the window size. Kept
  * as plain data with a pure reducer, so each new key is one action here plus
- * one binding in keys.ts. (#18 adds a search query; #19 adds a mode for the
- * new-note box and the delete question, and footer feedback.)
+ * one binding in keys.ts.
  */
 export interface BrowserState {
   /** Most recently edited first, as the store lists them. */
@@ -41,7 +40,7 @@ export type Action =
   /** Esc: drop the search and show every note, keeping the selected note selected. */
   | { type: "search-clear"; rows: number }
   /**
-   * The notes after a write (#19). The note with id `select` is selected (a new
+   * The notes after a write. The note with id `select` is selected (a new
    * or edited note); without it, or when it's gone (a delete), the selection
    * stays at the same position, which is the next note. A search stays on,
    * unless the note to select doesn't match it.

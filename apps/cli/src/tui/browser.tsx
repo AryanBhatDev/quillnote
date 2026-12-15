@@ -13,7 +13,7 @@ import { initialState, reduce, type Search, scrollTop, shown } from "./state.js"
 
 export interface BrowserProps {
   notes: readonly Note[];
-  /** Where n and d write (#19). */
+  /** Where n and d write. */
   store: Store;
   /** The notes folder as the header shows it (`~/notes`), when known. */
   location?: string | undefined;

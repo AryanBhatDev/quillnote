@@ -1,6 +1,5 @@
 // The hero scene's decisions, separate from the Rive runtime: which artboard a
-// viewport gets, and whether the loop should be running. Values come from
-// docs/design/direction.md ("The one-screen hero plan") and the #25 notes.
+// viewport gets, and whether the loop should be running.
 import { describe, expect, it } from "vitest";
 import { artboardFor, sceneShouldRun } from "../src/lib/scene/hero-scene";
 

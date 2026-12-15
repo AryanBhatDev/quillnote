@@ -1,4 +1,4 @@
-// Serves the production build the way the Docker image does (#24): Next's
+// Serves the production build the way the Docker image does: Next's
 // standalone server with .next/static and public/ copied next to it. Used by
 // Playwright's webServer, since `next start` doesn't support output: standalone.
 //

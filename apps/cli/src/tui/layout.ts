@@ -26,7 +26,7 @@ export interface Layout {
  * Where everything goes for a terminal `columns` × `rows`. The frame follows
  * the hero scene: the notes folder on top with a rule under it, the list and
  * the preview split by a vertical line, a rule, then the footer. The footer is
- * one line of key hints at rest but two for a ✗ error (#19), so its second
+ * one line of key hints at rest but two for a ✗ error, so its second
  * line is always kept free and the notes never move when an error appears.
  */
 export function layoutFor(columns: number, rows: number): Layout {

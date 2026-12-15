@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** The hairline between sections, rail to rail, with a + where it crosses each rail (§3.6). */
+/** The hairline between sections, rail to rail, with a + where it crosses each rail. */
 export function Hairline() {
   return (
     <div aria-hidden className="relative h-px shrink-0 bg-line-1">
@@ -25,7 +25,7 @@ function Tick({ side }: { side: "left" | "right" }) {
 }
 
 /**
- * A section under the hero (DESIGN-DIRECTIONS §6, Section anatomy): a mono
+ * A section under the hero: a mono
  * eyebrow, 16px, the two-tone H2, 16px, the lead, then 48/64px to the content.
  */
 export function Section({

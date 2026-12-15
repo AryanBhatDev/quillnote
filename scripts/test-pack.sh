@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the quillnote npm package (#20) without publishing it: the tarball
+# Checks the quillnote npm package without publishing it: the tarball
 # holds only the bundle, README, LICENSE and package.json, and installing it
 # globally into a throwaway prefix gives working `quill` and `note` commands.
 #

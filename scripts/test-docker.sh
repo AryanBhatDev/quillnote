@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the web app's Docker image (#24): the build context is clean, the
+# Checks the web app's Docker image: the build context is clean, the
 # image builds from the repo root, serves the site on port 3000, runs as a
 # non-root user, and holds only the standalone output, static assets and public/.
 #
@@ -66,7 +66,7 @@ else
   fail "static assets not served"
 fi
 
-# Files under apps/web/public (e.g. the Rive hero scene, #25) are served from /.
+# Files under apps/web/public (e.g. the Rive hero scene) are served from /.
 riv_bytes=$(curl -fsS "http://localhost:$PORT/cli.riv" 2>/dev/null | wc -c | tr -d ' ' || true)
 if [[ "$riv_bytes" == "$(wc -c < apps/web/public/cli.riv | tr -d ' ')" ]]; then
   pass "serves public assets (/cli.riv, $riv_bytes bytes)"

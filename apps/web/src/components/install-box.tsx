@@ -19,8 +19,8 @@ function isPackageManager(value: unknown): value is PackageManager {
 }
 
 /**
- * npm / pnpm / bun tabs over the install command (direction.md, Install box):
- * a §4.5 segmented control over a §4.2 copyable field. Renders npm on the
+ * npm / pnpm / bun tabs over the install command:
+ * a segmented control over a copyable field. Renders npm on the
  * server; a stored choice is applied after hydration inside fixed-width
  * boxes, so nothing shifts. Under the field, `note` (the fact line) shares
  * its place with a copy error, so an error appears inline without moving
