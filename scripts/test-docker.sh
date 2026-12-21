@@ -26,7 +26,7 @@ if printf 'FROM busybox\nCOPY . /ctx\n' | docker build -q -t "$ctx_image" -f - .
 else
   fail "could not inspect build context"; context=""
 fi
-for junk in node_modules .next .turbo .git test-results playwright-report; do
+for junk in node_modules .next .next-server .exports .turbo .git test-results playwright-report; do
   if grep -qE "/${junk//./\\.}(/|$)" <<<"$context"; then
     fail "context contains $junk"
   else
@@ -86,7 +86,7 @@ echo "contents"
 files=$(docker exec "$NAME" find /app -path /app/node_modules -prune -o -print)
 # Next may trace files the server reads at runtime (e.g. src/app/globals.css
 # for colour tokens); source code itself must not ship.
-for unwanted in '\.tsx?$' '\.test\.' '/node_modules/\.bin' '/\.next/cache' '/apps/cli' '/e2e/' '/tests/' 'playwright' 'pnpm-lock' '\.turbo'; do
+for unwanted in '\.tsx?$' '\.test\.' '/node_modules/\.bin' '/\.next(-server)?/cache' '/apps/cli' '/e2e/' '/tests/' 'playwright' 'pnpm-lock' '\.turbo'; do
   if grep -qE "$unwanted" <<<"$files"; then
     fail "image contains $unwanted: $(grep -E "$unwanted" <<<"$files" | head -3 | tr '\n' ' ')"
   else
