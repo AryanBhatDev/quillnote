@@ -1,0 +1,6 @@
+[
+  { "title": "Start", "pages": ["index", "quick-start", "quick-start-scripts"] },
+  { "title": "Learn", "pages": ["notes", "storage", "notes-view", "editing", "scripting"] },
+  { "title": "Guides", "pages": ["save-command-output", "notes-per-project", "change-format", "back-up-notes", "fix-a-problem"] },
+  { "title": "Reference", "pages": ["commands", "keys", "configuration", "output"] }
+]
