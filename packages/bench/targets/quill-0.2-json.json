@@ -20,6 +20,7 @@
     "quit": "q",
     "search": {
       "open": "/",
+      "shows": "enter done",
       "prompt": "/ ",
       "close": "\u001b"
     },

@@ -44,7 +44,7 @@ export function markdown({ label, date, machine, floor, runs }: Report): string 
     const row = (what: string, times: Stats, cpu: string, result: string) =>
       `| ${run.target} | ${run.count} | ${what} | ${ms(times.median)} | ${ms(times.p95)} | ${ms(times.worst)} | ${times.n} | ${cpu} | ${load(run.load.before)} | ${result} |`;
     lines.push(row("startup", run.startup.ms, `${ms(run.startup.cpu.median)} per launch`, verdict(run.startup.ms, LIMITS.startup)));
-    lines.push(row("first key after startup", run.startup.firstKey, "", ""));
+    lines.push(row("first key after startup", run.startup.firstKey, "", verdict(run.startup.firstKey, { worst: LIMITS.key.worst })));
     for (const s of run.scenarios) lines.push(row(s.name, s.ms, cpuOf(s), verdict(s.ms, limitFor(s.name))));
     if (run.inside) lines.push(row("inside: every key, as the program times it", run.inside, "", ""));
   }

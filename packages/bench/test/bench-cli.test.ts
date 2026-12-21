@@ -28,7 +28,7 @@ describe("bench", () => {
         installed: ["{here}/files"],
         keys: {
           down: "j", up: "k", first: "g", last: "G", quit: "q",
-          search: { open: "/", prompt: "/ ", close: "\x1b" },
+          search: { open: "/", shows: "/", prompt: "/ ", close: "\x1b" },
           edit: { open: "\r", shows: "EDITING", close: "\x1b" },
           typing: { nextLine: "\r" },
         },

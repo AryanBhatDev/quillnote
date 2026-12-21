@@ -4,6 +4,30 @@ Generates fixed note collections and measures a Quillnote program in a real pseu
 opening a note, startup, memory and program size. The program is an argument, described by a small JSON file in
 `targets/`, so 0.2 and 1.0 builds are measured by the same code.
 
+## Running it
+
+It uses the Bun version pinned in this package (1.5.0), not the one on your PATH. From the repository root:
+
+```sh
+pnpm install
+npm install --prefix packages/bench/.programs/quill-0.2 quillnote@0.2.0   # the baseline, as users get it
+
+cd packages/bench
+pnpm bench --target targets/quill-0.2-sqlite.json                 # 500, 5,000 and 10,000 notes
+pnpm bench --target targets/quill-0.2-sqlite.json --count 500 --quick   # checks that it runs
+pnpm generate --count 5000 --out /tmp/notes --format sqlite       # only the notes
+./docker.sh arm64 musl results-linux --target <file>              # a Linux program, in a container
+```
+
+Results go to `results/report.md` and `results/results.json`. Each run uses its own home folder and never reads your
+notes or settings. The load average is saved with every run, and the report calls itself provisional when it was over
+half the cores: use a quiet machine for numbers that decide anything.
+
+To measure another program, copy a file from `targets/`. `src/target.ts` explains each field.
+
+The notes are the same on every machine and in every version (a test pins their hash). Most have 0.3-4 KB of text,
+every 50th about 20 KB, and the last 100 KB; 10,000 of them hold about 20 MB.
+
 ## What each number includes
 
 Every time is taken from outside the program, on one monotonic clock.
@@ -11,10 +35,10 @@ Every time is taken from outside the program, on one monotonic clock.
 | Metric | Starts | Ends |
 |---|---|---|
 | Work per keypress | just before the key's bytes are written to the terminal | the read that delivers the last byte needed for the expected change to be on screen |
-| Search | the same, for each key typed into the search box | the read after which the screen shows the full query and, on the last key, the expected note |
+| Search | the same, for each key typed into the search box, which searches again | the read after which the screen shows the full query and, on the last key, the expected note |
 | Opening a note | the key that opens it | the note's own text is on screen |
 | Startup to usable | just before the process is spawned | the first note is on screen, in the list and in the preview. The next key is then sent at once, and its time is reported as "first key" |
-| Memory | - | resident memory (RSS) after startup, at the end of the session, and the highest point. macOS also reports its physical footprint |
+| Memory | - | resident memory (RSS) after startup, at the end of the session, and the highest point, which is what the limit applies to. macOS also reports its physical footprint |
 | Program size | - | bytes of the files a user installs, and those bytes after `gzip -9` |
 
 "On screen" means a terminal emulator that has been fed the program's output shows it. A frame is never assumed to be

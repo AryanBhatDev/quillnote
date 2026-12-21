@@ -213,10 +213,10 @@ export async function measure(target: Target, options: Options): Promise<Result>
       { query: COMMON_WORD },
       { query: `${COMMON_WORD} and` },
     ];
-    const { open: openSearch, close: closeSearch, prompt } = keys.search;
+    const { open: openSearch, close: closeSearch, shows: searching, prompt } = keys.search;
     await run("search", async (press) => {
       for (const { query, finds } of queries) {
-        await app.send("the search box", openSearch, shows(prompt.trimEnd()));
+        await app.send("the search box", openSearch, shows(searching));
         for (let end = 1; end <= query.length; end++) {
           const typed = prompt + query.slice(0, end);
           await press(`"${typed}"`, query[end - 1]!, (screen) => {
@@ -225,14 +225,16 @@ export async function measure(target: Target, options: Options): Promise<Result>
             return end < query.length || !finds || screen.some((row, i) => i !== field && row.includes(finds));
           });
         }
-        await app.send("the search to close", closeSearch, hides(prompt + query));
+        await app.send("the search to close", closeSearch, hides(searching));
         await toFirst();
       }
     });
 
     await app.quiet(500);
     const end = app.usage();
-    const peakRss = await app.close(keys.quit);
+    // On Linux the total for an ended process also counts the harness it was started from, so ask before it quits.
+    const closed = await app.close(keys.quit);
+    const peakRss = end.peakRss ?? closed;
     terminal = undefined;
     const inside = await readFile(trace, "utf8").then(
       (text) => stats((JSON.parse(text) as { keys: number[] }).keys),

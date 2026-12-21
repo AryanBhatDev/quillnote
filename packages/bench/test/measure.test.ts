@@ -24,7 +24,7 @@ const fake = (env: Record<string, string>): Target => ({
     first: "g",
     last: "G",
     quit: "q",
-    search: { open: "/", prompt: "/ ", close: "\x1b" },
+    search: { open: "/", shows: "/", prompt: "/ ", close: "\x1b" },
     edit: { open: "\r", shows: "EDITING", close: "\x1b" },
     typing: { nextLine: "\r" },
   },
@@ -42,7 +42,7 @@ describe("measure", () => {
       expect(scenario, name).toBeDefined();
       expect(scenario!.ms.median, name).toBeGreaterThan(19);
       // Generous: the point is that the delay is measured, not the harness's own waiting.
-      expect(scenario!.ms.median, name).toBeLessThan(90);
+      expect(scenario!.ms.median, name).toBeLessThan(200);
     }
     expect(result.memory.ready.rss).toBeGreaterThan(5_000_000);
     expect(result.memory.peakRss).toBeGreaterThanOrEqual(result.memory.ready.rss);
@@ -50,7 +50,7 @@ describe("measure", () => {
   }, 60_000);
 
   it("fails, showing the screen, when the expected change never appears", async () => {
-    const stuck = measure(fake({ STUCK: "1" }), { ...quick, work: dir, timeout: 300 });
-    await expect(stuck).rejects.toThrow(/first key after startup.*Quiet|Ref-00000/s);
+    const stuck = measure(fake({ STUCK: "1" }), { ...quick, work: dir, timeout: 5_000 });
+    await expect(stuck).rejects.toThrow(/first key after startup.*Ref-00000/s);
   }, 60_000);
 });

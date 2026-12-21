@@ -7,6 +7,8 @@ export interface Usage {
   cpu: number;
   /** Resident memory in bytes: everything in RAM, shared pages included. */
   rss: number;
+  /** Linux only: the highest resident memory so far, in bytes. */
+  peakRss?: number;
   /** macOS only: physical footprint in bytes, the number Activity Monitor shows. */
   footprint?: number;
   /** macOS only: instructions run. Barely affected by other work on the machine. */
@@ -41,6 +43,7 @@ function linux(pid: number): Usage {
       // The thread ended while we were reading.
     }
   }
-  const rss = /^VmRSS:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"));
-  return { cpu, rss: Number(rss?.[1] ?? 0) * 1024 };
+  const status = readFileSync(`/proc/${pid}/status`, "utf8");
+  const bytes = (name: string) => Number(new RegExp(`^${name}:\\s+(\\d+) kB`, "m").exec(status)?.[1] ?? 0) * 1024;
+  return { cpu, rss: bytes("VmRSS"), peakRss: bytes("VmHWM") };
 }

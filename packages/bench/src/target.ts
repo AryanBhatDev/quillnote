@@ -25,6 +25,8 @@ export interface Target {
     quit: string;
     search: {
       open: string;
+      /** Text on screen only while typing a query. */
+      shows: string;
       /** What the screen shows straight before the query, e.g. "/ ". */
       prompt: string;
       close: string;
