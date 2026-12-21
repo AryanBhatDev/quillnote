@@ -13,6 +13,7 @@
     "test": {
       "dependsOn": ["^build", "build", "build:exports"],
       "env": ["CI"],
+      "passThroughEnv": ["PW_PORT"],
       "outputs": ["test-results/**", "playwright-report/**"]
     }
   }

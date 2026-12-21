@@ -25,6 +25,7 @@ test("the install box defaults to npm and the tabs switch the command", async ({
 
 test("copy puts the exact command on the clipboard and shows the check", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.clock.install();
   await page.goto("/");
   await page.locator(".hero-screen").getByRole("tab", { name: "pnpm", exact: true }).click();
 
@@ -32,6 +33,8 @@ test("copy puts the exact command on the clipboard and shows the check", async (
   const [copyIcon, checkIcon] = [copy.locator("svg").nth(0), copy.locator("svg").nth(1)];
   await expect(checkIcon).toHaveCSS("opacity", "0");
 
+  // Stop the page's clock, so a slow machine can't miss the moment the check shows.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
   await copy.click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(commands.pnpm);
   await expect(page.locator(".hero-screen").getByRole("status")).toHaveText("Copied");
@@ -39,7 +42,10 @@ test("copy puts the exact command on the clipboard and shows the check", async (
   await expect(copyIcon).toHaveCSS("opacity", "0");
 
   // The check holds for --dur-success (1200ms), then the copy icon returns.
-  await expect(copyIcon).toHaveCSS("opacity", "1", { timeout: 3000 });
+  await page.clock.runFor(1100);
+  await expect(checkIcon).toHaveCSS("opacity", "1");
+  await page.clock.runFor(200);
+  await expect(copyIcon).toHaveCSS("opacity", "1");
   await expect(checkIcon).toHaveCSS("opacity", "0");
   await expect(page.locator(".hero-screen").getByRole("status")).toHaveText("");
 });
