@@ -103,6 +103,8 @@ test("keyboard: every control is reachable with a visible focus ring, and arrows
   }
 
   await page.keyboard.press("Tab");
+  await expectRing("Docs");
+  await page.keyboard.press("Tab");
   await expectRing("npm");
   await page.keyboard.press("ArrowRight");
   await expectRing("pnpm");
