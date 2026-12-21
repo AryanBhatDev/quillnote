@@ -25,3 +25,7 @@ playwright/.cache/
 
 # Rive runtime wasm, copied from node_modules by apps/web/scripts/copy-rive-wasm.mjs
 apps/web/public/*.wasm
+
+# Benchmark output and the programs it installs
+packages/bench/.programs/
+packages/bench/results*/

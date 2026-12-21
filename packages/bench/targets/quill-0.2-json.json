@@ -1,0 +1,32 @@
+{
+  "name": "quill 0.2 (json)",
+  "collection": "json",
+  "command": [
+    "node",
+    "{here}/../.programs/quill-0.2/node_modules/quillnote/dist/bin.mjs"
+  ],
+  "env": {},
+  "files": {
+    ".config/note/config.json": "{\"dir\": \"{notes}\", \"format\": \"json\"}"
+  },
+  "installed": [
+    "{here}/../.programs/quill-0.2/node_modules"
+  ],
+  "keys": {
+    "down": "j",
+    "up": "k",
+    "first": "g",
+    "last": "G",
+    "quit": "q",
+    "search": {
+      "open": "/",
+      "prompt": "/ ",
+      "close": "\u001b"
+    },
+    "typing": {
+      "open": "n",
+      "shows": "Title",
+      "close": "\u001b"
+    }
+  }
+}
