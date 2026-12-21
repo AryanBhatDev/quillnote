@@ -3,11 +3,15 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "env": ["NEXT_OUTPUT"],
-      "outputs": [".next/**", "!.next/cache/**", "out/**", "public/*.wasm"]
+      "env": ["NEXT_OUTPUT", "DOCS_FIXTURE"],
+      "outputs": [".next-server/**", "!.next-server/cache/**", "out/**", "public/*.wasm"]
+    },
+    "build:exports": {
+      "dependsOn": ["^build", "build"],
+      "outputs": [".exports/**"]
     },
     "test": {
-      "dependsOn": ["^build", "build"],
+      "dependsOn": ["^build", "build", "build:exports"],
       "env": ["CI"],
       "outputs": ["test-results/**", "playwright-report/**"]
     }

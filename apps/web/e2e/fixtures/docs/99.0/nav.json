@@ -1,0 +1,4 @@
+[
+  { "title": "Start", "pages": ["index", "quick-start"] },
+  { "title": "Reference", "pages": ["commands", "fixture-only"] }
+]

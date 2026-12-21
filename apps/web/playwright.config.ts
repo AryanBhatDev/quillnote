@@ -1,7 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-
-// Override with PW_PORT when several checkouts run e2e at once (reuseExistingServer would hit the wrong app).
-const PORT = Number(process.env.PW_PORT ?? 3100);
+import { PORT, SITE_PORT, VERSIONS_PORT } from "./e2e/servers";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -30,11 +28,22 @@ export default defineConfig({
   ),
   // Serves the production build as the Docker image runs it (standalone
   // server); `turbo test` builds the app first.
-  webServer: {
-    command: `node scripts/serve-standalone.mjs`,
-    env: { PORT: String(PORT) },
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-  },
+  webServer: [
+    {
+      command: `node scripts/serve-standalone.mjs`,
+      env: { PORT: String(PORT) },
+      url: `http://localhost:${PORT}`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+    ...[
+      { folder: "site", port: SITE_PORT },
+      { folder: "versions", port: VERSIONS_PORT },
+    ].map(({ folder, port }) => ({
+      command: `node scripts/serve-export.mjs .exports/${folder}`,
+      env: { PORT: String(port) },
+      url: `http://localhost:${port}`,
+      reuseExistingServer: !process.env.CI,
+    })),
+  ],
 });
