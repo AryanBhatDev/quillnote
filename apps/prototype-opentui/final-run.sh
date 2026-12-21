@@ -49,10 +49,11 @@ for libc in glibc musl; do
   suffix=$([[ $libc == musl ]] && echo -musl || true)
   for arch in arm64 x64; do
     # Emulated runs only show that the program works, so they stay short.
-    size=(--count 10000)
+    size=(--count 10000) baseline=(--target "$old/quill-0.2-sqlite.json")
+    [[ $arch == "$native" ]] || baseline=()
     [[ $arch == "$native" && -z ${QUICK:-} ]] || size=(--quick --count 500)
     try "Linux $arch $libc" packages/bench/docker.sh "$arch" "$libc" "$out/linux-$arch-$libc" "${size[@]}" \
-      --target "$(target "core-linux-$arch$suffix-bytecode")" --target "$(target "react-linux-$arch$suffix-bytecode")" --target "$old/quill-0.2-sqlite.json"
+      --target "$(target "core-linux-$arch$suffix-bytecode")" --target "$(target "react-linux-$arch$suffix-bytecode")" ${baseline[@]+"${baseline[@]}"}
   done
 done
 
