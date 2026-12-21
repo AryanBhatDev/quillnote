@@ -29,7 +29,7 @@ for (const program of programs) {
   };
   await step("move", Array(200).fill("j"));
   await step("type", ["\r", "\r", "\x1b[A", ...Array.from("the quick brown fox jumps over the lazy dog and ".repeat(5))].slice(0, 200));
-  await app.send("the list", "\x1b", () => true);
+  await app.sendBlind("\x1b");
   await app.close("q");
   const { stages, saves } = JSON.parse(readFileSync(trace, "utf8")) as { stages: Record<string, number>[]; saves: number[] };
   for (const [name, some] of [["move", stages.slice(100, 200)], ["type", stages.slice(250, 400)]] as const) {
