@@ -26,6 +26,9 @@ if [[ $(uname -m) != "$arch" && ! ($(uname -m) == x86_64 && $arch == x64) && ! (
   label="$label, EMULATED: these times are not evidence of speed"
 fi
 
+# Inside, the load average only covers Docker's own machine, so note this one's.
+label="$label (load outside the container at the start:$(uptime | sed 's/.*averages*://'))"
+
 (cd "$here" && node_modules/.bin/bun build --compile --target="bun-linux-$arch$suffix" --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
   src/bench-cli.ts --outfile "$out/harness" >/dev/null)
 # The image is only a base with Node for 0.2; building it under its own name leaves local node images alone.
