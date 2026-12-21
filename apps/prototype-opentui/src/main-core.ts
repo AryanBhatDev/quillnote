@@ -69,8 +69,9 @@ await start((renderer, model) => {
   };
   model.onChange = draw;
   renderer.keyInput.on("keypress", (event) => {
+    const version = model.version;
     if (model.key(event)) event.preventDefault();
-    handled();
+    handled(model.mode !== "edit" && model.version === version);
   });
   draw();
 });

@@ -16,8 +16,10 @@ export function mark(name: string): void {
   marks[name] ??= performance.now();
 }
 
-export function handled(): void {
+/** With `ignored`, the key changed nothing, so no frame follows and the next one isn't its. */
+export function handled(ignored: boolean): void {
   handledAt = performance.now();
+  if (ignored) pressed = undefined;
 }
 
 export function saved(ms: number): void {
@@ -26,8 +28,9 @@ export function saved(ms: number): void {
 
 export function trace(renderer: CliRenderer): void {
   if (path) {
-    process.stdin.prependListener("data", () => {
-      pressed = performance.now();
+    process.stdin.prependListener("data", (data: Buffer | string) => {
+      // A lone Esc could be the start of a longer key, so the parser waits before passing it on. That wait isn't work.
+      pressed = data.toString() === "\x1b" ? undefined : performance.now();
     });
   }
   renderer.on("frame", () => {

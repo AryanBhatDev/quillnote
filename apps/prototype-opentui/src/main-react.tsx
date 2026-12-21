@@ -26,8 +26,9 @@ function App({ model }: { model: Model }) {
   const editor = useRef<TextareaRenderable>(null);
   model.text = () => editor.current?.plainText ?? model.draft;
   useKeyboard((event) => {
+    const version = model.version;
     if (model.key(event)) event.preventDefault();
-    handled();
+    handled(model.mode !== "edit" && model.version === version);
   });
   const listWidth = Math.floor(width * 0.4);
   const noteWidth = width - listWidth - 2;
