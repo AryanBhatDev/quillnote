@@ -29,3 +29,5 @@ apps/web/public/*.wasm
 # Benchmark output and the programs it installs
 packages/bench/.programs/
 packages/bench/results*/
+apps/prototype-opentui/.native/
+apps/prototype-opentui/targets/

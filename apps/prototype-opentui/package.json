@@ -1,0 +1,25 @@
+{
+  "name": "@quillnote/prototype-opentui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "PROTOTYPE, throwaway (#33): can TypeScript on Bun with OpenTUI meet the speed limits?",
+  "type": "module",
+  "scripts": {
+    "core": "bun src/main-core.ts",
+    "react": "bun src/main-react.tsx",
+    "compile": "bun build.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.19",
+    "@opentui/react": "0.9.19",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@quillnote/tsconfig": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "@types/react": "^19.3.3",
+    "bun": "1.5.0",
+    "typescript": "^6.0.3"
+  }
+}
