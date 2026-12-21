@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
   // use both without one overwriting the other.
   ...(isExport ? {} : { distDir: ".next-server" }),
   outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
+  // The docs pages read folders of Markdown at build time, so tracing also picks
+  // up the tests' made-up version and leftover test output. Keep both out of the image.
+  outputFileTracingExcludes: { "/**": ["./e2e/**", "./test-results/**", "./playwright-report/**"] },
   // Don't write AGENTS.md into the app on `next dev` / `next build`.
   agentRules: false,
   experimental: { agentUpgrade: false },
