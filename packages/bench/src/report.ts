@@ -6,6 +6,10 @@ export interface Report {
   label?: string;
   date: string;
   machine: { cpu: string; cores: number; memory: number; system: string; bun: string };
+  /** The highest 1-minute load a run may start under before its times stop counting as evidence. */
+  maxLoad: number;
+  /** Started above that load anyway. */
+  overridden: boolean;
   floor: Stats;
   runs: (Result & { size: Size })[];
 }
@@ -28,16 +32,17 @@ function verdict(times: Stats, limit: { median?: number; worst?: number }): stri
   return over ? "over" : "ok";
 }
 
-export function markdown({ label, date, machine, floor, runs }: Report): string {
+export function markdown({ label, date, machine, maxLoad, overridden, floor, runs }: Report): string {
   const lines: string[] = [
     `# Benchmark${label ? `: ${label}` : ""}`,
     "",
     `${date}. ${machine.cpu}, ${machine.cores} cores, ${(machine.memory / 2 ** 30).toFixed(0)} GB, ${machine.system}. Harness on Bun ${machine.bun}.`,
     `Floor (the same timing for \`cat\`): median ${ms(floor.median)} ms, p95 ${ms(floor.p95)} ms, worst ${ms(floor.worst)} ms. Included in every time below.`,
   ];
-  const busy = runs.filter((run) => Math.max(run.load.before[0]!, run.load.after[0]!) > machine.cores / 2);
-  if (busy.length) {
-    lines.push("", `**Provisional:** the machine was busy during ${busy.length} of ${runs.length} runs (load over half the cores).`);
+  // The benchmark itself adds about 1 to the load by the end of a run.
+  const busy = runs.filter((run) => run.load.before[0]! > maxLoad + 1 || run.load.after[0]! > maxLoad + 1);
+  if (overridden || busy.length) {
+    lines.push("", `**Provisional:** ${overridden ? `started on a busy machine (load over ${maxLoad}); ` : ""}it was busy during ${busy.length} of ${runs.length} runs (load over ${maxLoad + 1}).`);
   }
   lines.push("", "## Times (ms)", "", "| Program | Notes | What | Median | p95 | Worst | Keys | CPU per key | Load | Limit |", "|---|---|---|---|---|---|---|---|---|---|");
   for (const run of runs) {

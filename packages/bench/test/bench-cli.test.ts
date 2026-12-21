@@ -52,6 +52,18 @@ describe("bench", () => {
     expect(report).toContain("a test");
   }, 90_000);
 
+  it("refuses to start on a busy machine, and says how to override that", () => {
+    const run = cli("--target", "app/fake.json", "--count", "500", "--max-load", "0");
+    expect(run.exitCode).toBe(3);
+    expect(run.stderr.toString()).toMatch(/busy.*--busy-ok/s);
+  });
+
+  it("marks results provisional when the refusal was overridden", () => {
+    const run = cli("--target", "app/fake.json", "--count", "500", "--max-load", "0", "--busy-ok", "--quick", "--out", "busy");
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString()).toContain("**Provisional:**");
+  }, 90_000);
+
   it("explains a missing target", () => {
     const run = cli("--count", "500");
     expect(run.exitCode).toBe(2);

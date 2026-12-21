@@ -20,8 +20,17 @@ pnpm generate --count 5000 --out /tmp/notes --format sqlite       # only the not
 ```
 
 Results go to `results/report.md` and `results/results.json`. Each run uses its own home folder and never reads your
-notes or settings. The load average is saved with every run, and the report calls itself provisional when it was over
-half the cores: use a quiet machine for numbers that decide anything.
+notes or settings. The load average is saved with every run.
+
+A run refuses to start when the 1-minute load is over the number of fast cores less one (3 on an M4, which has 4), and
+`--busy-ok` overrides that. The program and the harness take turns and need about one core. Above that load they can
+be moved to a slow core or made to wait, which has made the same program over four times slower here. The report is
+marked provisional if the check was overridden or the machine got busy later.
+
+A full run takes about a minute per fast program: 20 launches, 200 list moves, 300 typed keys and up to 105 search
+keys with 10,000 notes, and a third of that with fewer notes, because the limits apply to 10,000. Quillnote 0.2 takes
+several minutes, since each search key can take seconds. A worst time from a few hundred keys can miss something that
+happens once in a thousand.
 
 To measure another program, copy a file from `targets/`. `src/target.ts` explains each field.
 
