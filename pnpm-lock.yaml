@@ -101,6 +101,24 @@ importers:
         specifier: ^4.1.0
         version: 4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(jiti@2.7.0))
 
+  packages/bench:
+    devDependencies:
+      '@quillnote/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/bun':
+        specifier: ^1.5.0
+        version: 1.5.0
+      '@xterm/headless':
+        specifier: ^6.0.0
+        version: 6.0.0
+      bun:
+        specifier: 1.5.0
+        version: 1.5.0
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
   packages/tsconfig: {}
 
 packages:
@@ -394,6 +412,66 @@ packages:
   '@next/swc-win32-x64-msvc@16.5.1':
     resolution: {integrity: sha512-xWyqkDtS21d3PyKdQSHb6EqLAeCePWSADum3rbkEuYsY/ZYoJtS0dJ+qLum4Z8CAMrGRUvDKru+/+5LOH8BC+A==}
     engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
+
+  '@oven/bun-darwin-aarch64@1.5.0':
+    resolution: {integrity: sha512-4TxAYZCfVYcbjWLSCJQHnSHy6MO+XcVeyntguKYiUZfuYsQAVb3M0urLb4e6GkUosL6r3hfbZUwvjKTiG3uNNQ==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@oven/bun-darwin-x64@1.5.0':
+    resolution: {integrity: sha512-89GflEv5byPV6J6z+Zxu0l6HOxoNp69bY1gDezNp9Cxjb1Oy+ZHf8+9XrOfEdPxgAItKGsQBzaJTGtHdFYEJRg==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@oven/bun-freebsd-aarch64@1.5.0':
+    resolution: {integrity: sha512-ic5i+b1s1pyokBEPNf1YhywJVpRI+guyG1RB38dSNug7qYiOrkoBqu8BUPtKSy87kRr5r3/3450e5gStkO9+MQ==}
+    cpu: [arm64]
+    os: [freebsd]
+
+  '@oven/bun-freebsd-x64@1.5.0':
+    resolution: {integrity: sha512-DsjsiTu4jz3x/34+p95PE/KvK9+QA92aCna0ojzSzhFAudkFT1gGkUyAiL/WuZqLwOnT/CEZq3YHd18w01g0Mw==}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@oven/bun-linux-aarch64-android@1.5.0':
+    resolution: {integrity: sha512-tnhkoNPprz7dD40k/1fr9r1Q0M22TxVM6dAveeiGUjN+BSPCAWz3rIpgxjKTdR2LOWWOfo7lght/jlIsj8THYg==}
+    cpu: [arm64]
+    os: [android]
+
+  '@oven/bun-linux-aarch64-musl@1.5.0':
+    resolution: {integrity: sha512-uHMFw7IYa4SdOzGx2VOspHzhfnokhjDzijTBIXmLDLMlhruztINa8fPrglLXcO+NW72EczF1u/Uh6mFKs+tizQ==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@oven/bun-linux-aarch64@1.5.0':
+    resolution: {integrity: sha512-2wuCl4uzDRyEcce91YcO/znzgCJPHNQ4tWp8tA24hreFW0jVlOwochNZ4ikPQ7rLFuh13ZpnWj766m3JcrVYhQ==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@oven/bun-linux-x64-android@1.5.0':
+    resolution: {integrity: sha512-VY/6IIbeheSF+aGDB+8w/MOpnftmtOfKUKQUBmB87U6hK1YG5Cl9YGuAQIvEJlKy2i05rG8B8b3vDrfaf7Txiw==}
+    cpu: [x64]
+    os: [android]
+
+  '@oven/bun-linux-x64-musl@1.5.0':
+    resolution: {integrity: sha512-GMoAjsyAqgmE/8oOvyzs836TnfCbdzm3lH1ydY8W3SfttCw8WyfgrN/NSGep9umWH9wNYsjxHNv/IBXpDgTarA==}
+    cpu: [x64]
+    os: [linux]
+
+  '@oven/bun-linux-x64@1.5.0':
+    resolution: {integrity: sha512-D42dKQKqEJGGJ7ECSHkF8BV2M/nTP6ZJPr1p1ph3LHo79R4WPicLRDewd9O7yLRnExExNmr033YebWE8INHAPg==}
+    cpu: [x64]
+    os: [linux]
+
+  '@oven/bun-windows-aarch64@1.5.0':
+    resolution: {integrity: sha512-ggpDqzEelHMQ3oEQXE+oRcOozstKZdDe9UJVZMsvCzZSIVQXSHAfv36xOZfIk9tj2y2nm0wBaiJfCQxgInEQeg==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@oven/bun-windows-x64@1.5.0':
+    resolution: {integrity: sha512-9iCXtcNoh0fpbjttB6ee1m2nAJ2RNQSWbL4gW9DYW5NQfn61Twx/y3E3Ht5vlyD5eN3DKd5DaNJjkhy/IZ3+Fg==}
     cpu: [x64]
     os: [win32]
 
@@ -735,6 +813,9 @@ packages:
     cpu: [arm64]
     os: [win32]
 
+  '@types/bun@1.5.0':
+    resolution: {integrity: sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ==}
+
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
@@ -792,6 +873,9 @@ packages:
 
   '@vitest/utils@4.1.12':
     resolution: {integrity: sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA==}
+
+  '@xterm/headless@6.0.0':
+    resolution: {integrity: sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==}
 
   '@yuku-toolchain/darwin-arm64@0.30.2':
     resolution: {integrity: sha512-OiAT1wBr+OE73Z4Q95CysZUwMhKPxhdJ5HpdmsUSjtbttTxgjebQb7KJFp6o4Zw0tkSDXkKLjnu8PajmG5aUdg==}
@@ -854,6 +938,15 @@ packages:
   baseline-browser-mapping@2.11.44:
     resolution: {integrity: sha512-PLpJYAY52EQ4M5wQLvf3P4xUN5YkMKgvSj4blxNwUphH7AqgHzXSscLg1xGVHJp0Q7bWAONvTQ8NjUo3R5ERIw==}
     engines: {node: '>=6.0.0'}
+    hasBin: true
+
+  bun-types@1.5.0:
+    resolution: {integrity: sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w==}
+
+  bun@1.5.0:
+    resolution: {integrity: sha512-fnjFwrqqG0tBFZJQAXa1ePCglq28xIWD/3dSw6yQgvmPhdlV5SCGUza6visx92X6PYy+4wiGOtRBlIwYjx3aGQ==}
+    cpu: [arm64, x64]
+    os: [darwin, linux, android, freebsd, win32]
     hasBin: true
 
   cac@7.1.1:
@@ -1752,6 +1845,42 @@ snapshots:
   '@next/swc-win32-x64-msvc@16.5.1':
     optional: true
 
+  '@oven/bun-darwin-aarch64@1.5.0':
+    optional: true
+
+  '@oven/bun-darwin-x64@1.5.0':
+    optional: true
+
+  '@oven/bun-freebsd-aarch64@1.5.0':
+    optional: true
+
+  '@oven/bun-freebsd-x64@1.5.0':
+    optional: true
+
+  '@oven/bun-linux-aarch64-android@1.5.0':
+    optional: true
+
+  '@oven/bun-linux-aarch64-musl@1.5.0':
+    optional: true
+
+  '@oven/bun-linux-aarch64@1.5.0':
+    optional: true
+
+  '@oven/bun-linux-x64-android@1.5.0':
+    optional: true
+
+  '@oven/bun-linux-x64-musl@1.5.0':
+    optional: true
+
+  '@oven/bun-linux-x64@1.5.0':
+    optional: true
+
+  '@oven/bun-windows-aarch64@1.5.0':
+    optional: true
+
+  '@oven/bun-windows-x64@1.5.0':
+    optional: true
+
   '@oxc-project/types@0.161.0': {}
 
   '@oxc-project/types@0.162.0': {}
@@ -1964,6 +2093,10 @@ snapshots:
   '@turbo/windows-arm64@2.11.14':
     optional: true
 
+  '@types/bun@1.5.0':
+    dependencies:
+      bun-types: 1.5.0
+
   '@types/chai@5.2.3':
     dependencies:
       '@types/deep-eql': 4.0.2
@@ -2044,6 +2177,8 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.1
 
+  '@xterm/headless@6.0.0': {}
+
   '@yuku-toolchain/darwin-arm64@0.30.2':
     optional: true
 
@@ -2079,6 +2214,26 @@ snapshots:
   axe-core@4.14.1: {}
 
   baseline-browser-mapping@2.11.44: {}
+
+  bun-types@1.5.0:
+    dependencies:
+      '@types/node': 26.6.12
+      undici-types: 8.9.0
+
+  bun@1.5.0:
+    optionalDependencies:
+      '@oven/bun-darwin-aarch64': 1.5.0
+      '@oven/bun-darwin-x64': 1.5.0
+      '@oven/bun-freebsd-aarch64': 1.5.0
+      '@oven/bun-freebsd-x64': 1.5.0
+      '@oven/bun-linux-aarch64': 1.5.0
+      '@oven/bun-linux-aarch64-android': 1.5.0
+      '@oven/bun-linux-aarch64-musl': 1.5.0
+      '@oven/bun-linux-x64': 1.5.0
+      '@oven/bun-linux-x64-android': 1.5.0
+      '@oven/bun-linux-x64-musl': 1.5.0
+      '@oven/bun-windows-aarch64': 1.5.0
+      '@oven/bun-windows-x64': 1.5.0
 
   cac@7.1.1: {}
 
