@@ -75,12 +75,13 @@ export class NoteArea extends TextareaRenderable {
     return this.#step(this.#redo, this.#undo, () => super.redo());
   }
   #step(from: number[], to: number[], one: () => boolean): boolean {
+    // Even with nothing to undo or redo, what's typed next is a step of its own.
+    this.#last = undefined;
     // Deleting a character without a width isn't noticed, and leaves a point over.
     const points = from.pop() ?? (from === this.#undo && this.editBuffer.canUndo() ? 1 : undefined);
     if (points === undefined) return false;
     for (let i = 0; i < points; i++) one();
     to.push(points);
-    this.#last = undefined;
     this.#stepped = true;
     this.onEdit?.();
     return true;

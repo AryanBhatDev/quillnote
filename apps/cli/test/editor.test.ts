@@ -115,6 +115,13 @@ describe("writing in the editor", () => {
     await t.result;
   });
 
+  it("starts a new undo step after a redo that had nothing to redo", async () => {
+    const { t, dir } = await open([note(1, "")]);
+    await t.press("e", ..."one", CTRL.y, ..."two", CTRL.z, KEY.ctrlC);
+    await t.result;
+    expect(body(dir)).toBe("one");
+  });
+
   it("E opens the user's own editor, with what was just typed", async () => {
     const editor = join(await tempDir(), "editor");
     await writeFile(editor, `#!/bin/sh\n/bin/echo outside >> "$1"\n`, { mode: 0o755 });
