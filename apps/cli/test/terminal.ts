@@ -47,6 +47,8 @@ export interface Terminal {
   resize(columns: number, rows: number): void;
   /** How many interactive screens are drawn right now (0 while quill has handed the terminal to an editor). */
   mounted(): number;
+  /** How often quill has let go of the keyboard. A key typed then is shown on the screen and lost. */
+  released(): number;
 }
 
 /**
@@ -58,6 +60,7 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
   const home = options.home ?? (await tempDir());
   const screens: ReturnType<typeof render>[] = [];
   let mounted = 0;
+  let released = 0;
   const size = { columns: options.columns ?? 100, rows: options.rows ?? 30 };
   const stdin = Object.assign(new PassThrough(), { isTTY: true });
   const stdout = collect();
@@ -74,6 +77,7 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
       const instance = render(tree);
       screens.push(instance);
       mounted++;
+      Object.assign(instance.stdin, { setRawMode: (on: boolean) => void (on || released++) });
       const unmount = instance.unmount;
       instance.unmount = () => {
         mounted--;
@@ -100,6 +104,7 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
       return screen();
     },
     mounted: () => mounted,
+    released: () => released,
     resize(columns, rows) {
       size.columns = columns;
       size.rows = rows;

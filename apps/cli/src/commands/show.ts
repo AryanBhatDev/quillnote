@@ -2,7 +2,7 @@ import { formatDate } from "../ui/format.js";
 import type { Command } from "./command.js";
 import { jsonOption, printJson, withJson } from "./notes-output.js";
 import { parseArgs } from "./parse.js";
-import { idArgument, resolveNote } from "./resolve.js";
+import { idArgument, openNote } from "./resolve.js";
 
 export const showCommand: Command = {
   name: "show",
@@ -16,7 +16,7 @@ export const showCommand: Command = {
 
   async run(ctx, args) {
     const parsed = await parseArgs("show", args, withJson);
-    const note = await resolveNote(ctx.store(), idArgument("show", parsed._));
+    const note = openNote(await ctx.store(), idArgument("show", parsed._));
     if (parsed.json) {
       printJson(ctx.stdout, note);
       return 0;

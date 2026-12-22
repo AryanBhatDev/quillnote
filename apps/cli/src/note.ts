@@ -14,6 +14,9 @@ export interface Note {
   updatedAt: string;
 }
 
+/** A note as lists show it, without its text. */
+export type NoteSummary = Omit<Note, "body">;
+
 export interface NewNote {
   title: string;
   body?: string;
@@ -67,7 +70,7 @@ const ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
 export const ID_LENGTH = 6;
 
 /** A 6-character lowercase base36 id that isn't in `taken`. */
-export function newId(taken: ReadonlySet<string>): string {
+export function newId(taken: Pick<ReadonlySet<string>, "has">): string {
   for (;;) {
     let id = "";
     for (let i = 0; i < ID_LENGTH; i++) id += ID_ALPHABET[randomInt(ID_ALPHABET.length)];
@@ -85,7 +88,7 @@ export function noteFromText(text: string): NewNote {
 }
 
 /** A new note from `input`, with tags normalised and length limits enforced. */
-export function createNote(input: NewNote, taken: ReadonlySet<string>, now: Date): Note {
+export function createNote(input: NewNote, taken: Pick<ReadonlySet<string>, "has">, now: Date): Note {
   const tags = normaliseTags(input.tags ?? []);
   checkLimits({ title: input.title, tags });
   const timestamp = now.toISOString();

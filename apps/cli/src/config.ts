@@ -4,10 +4,9 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { Env } from "./context.js";
 import { QuillError } from "./errors.js";
 
+/** What 0.2 could store notes in. Now it's always SQLite; "json" stays in the config only for a folder of 0.2 notes. */
 export const FORMATS = ["json", "sqlite"] as const;
 export type Format = (typeof FORMATS)[number];
-/** The SQLite notes file's name (the adapter arrives in a later ticket). */
-export const SQLITE_FILE = "notes.db";
 
 /** What the config file stores. */
 export interface Config {
@@ -56,7 +55,7 @@ export async function readConfig(env: Env): Promise<Config | undefined> {
   if (!FORMATS.includes(format as Format)) {
     throw new QuillError(
       `${path} has an unknown format ${JSON.stringify(format)}.`,
-      `Set "format" to "json" or "sqlite", or run quill config --format json.`,
+      `Set "format" to "sqlite" in that file.`,
     );
   }
   const home = env.HOME ?? "";

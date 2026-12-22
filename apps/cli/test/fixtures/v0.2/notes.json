@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "notes": [
+    {
+      "id": "nxi52m",
+      "title": "Groceries",
+      "body": "- milk\n- eggs",
+      "tags": [
+        "home",
+        "errands"
+      ],
+      "createdAt": "2026-12-22T00:48:26.532Z",
+      "updatedAt": "2026-12-22T00:48:26.532Z"
+    },
+    {
+      "id": "yyvhwc",
+      "title": "🎉 Launch party",
+      "body": "",
+      "tags": [
+        "🎉"
+      ],
+      "createdAt": "2026-12-22T00:48:29.490Z",
+      "updatedAt": "2026-12-22T00:48:29.490Z"
+    },
+    {
+      "id": "jk4fnd",
+      "title": "רשימת קניות",
+      "body": "חלב\n\n> quoted",
+      "tags": [
+        "work/api"
+      ],
+      "createdAt": "2026-12-22T00:48:32.355Z",
+      "updatedAt": "2026-12-22T00:48:32.355Z"
+    }
+  ]
+}

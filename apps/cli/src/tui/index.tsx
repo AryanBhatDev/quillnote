@@ -5,13 +5,13 @@ import { resolveConfig } from "../config.js";
 import type { Context } from "../context.js";
 import { editAndSave } from "../editor.js";
 import { ExitCode } from "../errors.js";
-import type { Note } from "../note.js";
+import type { OpenNote } from "../store/notes.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
 import { fullScreen } from "../ui/kit/index.js";
 import { failure, type Feedback } from "./actions.js";
 import { Browser, type Resume } from "./browser.js";
 
-type Exit = { type: "quit" } | { type: "edit"; note: Note; resume: Pick<Resume, "search"> };
+type Exit = { type: "quit" } | { type: "edit"; note: OpenNote; resume: Pick<Resume, "search"> };
 
 /**
  * `quill` with no arguments on a terminal. Notes are loaded before the screen
@@ -23,8 +23,8 @@ type Exit = { type: "quit" } | { type: "edit"; note: Note; resume: Pick<Resume, 
  * of raw mode, with nothing reading stdin.
  */
 export async function browse(ctx: Context): Promise<number> {
-  const store = ctx.store();
-  let notes = await store.list();
+  const store = await ctx.store();
+  let notes = store.list();
   const location = await folder(ctx);
   const copy = (text: string) => copyText(text, { env: ctx.env, write: (sequence) => ctx.stdout.raw(sequence) });
   let resume: Resume | undefined;
@@ -43,16 +43,20 @@ export async function browse(ctx: Context): Promise<number> {
     if (exit.type === "quit") return ExitCode.ok;
 
     let feedback: Feedback;
+    let select = exit.note.id;
     try {
       const result = await editAndSave(store, exit.note, { env: ctx.env, ...handOver(ctx.stdin) });
-      feedback = result.changed
+      select = result.note.id;
+      feedback = result.conflict
+        ? { state: "info", text: `${exit.note.id} ${result.conflict === "deleted" ? "was deleted" : "changed"} while you were editing, so your text is in a new note, ${select}.` }
+        : result.changed
         ? { state: "success", text: `Saved ${result.note.id}  ${truncate(result.note.title, MAX_TITLE)}` }
         : { state: "info", text: `No changes to ${exit.note.id}; nothing saved.` };
     } catch (error) {
       feedback = failure(error);
     }
-    notes = await store.list();
-    resume = { ...exit.resume, select: exit.note.id, feedback };
+    notes = store.list();
+    resume = { ...exit.resume, select, feedback };
   }
 }
 

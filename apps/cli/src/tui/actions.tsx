@@ -1,7 +1,7 @@
 import { Box, Text } from "ink";
 import { useCallback, useEffect, useState } from "react";
 import { QuillError } from "../errors.js";
-import type { Note } from "../note.js";
+import type { NoteSummary } from "../note.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
 import { Confirm, ErrorBox, KeyHints, Prompt, StatusLine, TextField, type Status, useKeys } from "../ui/kit/index.js";
 
@@ -13,7 +13,13 @@ import { Confirm, ErrorBox, KeyHints, Prompt, StatusLine, TextField, type Status
 export type Task =
   /** `n`: the title is asked first; once given, the body. */
   | { kind: "new"; title?: string }
-  | { kind: "delete"; note: Note };
+  | { kind: "delete"; note: NoteSummary };
+
+/** What was typed for a new note. */
+export interface Draft {
+  title: string;
+  body: string;
+}
 
 /** How long a ✓ stays in the footer before the key hints come back. */
 export const SUCCESS_HOLD = 1200;
@@ -57,7 +63,7 @@ export const DELETE_KEYS = [
 ] as const;
 
 /** `d`: the kit's confirmation, naming the note. Esc, n and Ctrl+C cancel. */
-export function DeleteQuestion({ note, onAnswer }: { note: Note; onAnswer(confirmed: boolean): void }) {
+export function DeleteQuestion({ note, onAnswer }: { note: NoteSummary; onAnswer(confirmed: boolean): void }) {
   useKeys((input, key) => {
     if (key.ctrl && input === "c") onAnswer(false);
   });
@@ -83,8 +89,10 @@ export function taskKeys(task: Task): ReadonlyArray<readonly [string, string]> {
 export interface NewNoteBoxProps {
   /** Set once the title step is done. */
   title: string | undefined;
+  /** What the fields start with, when saving it failed before. */
+  draft?: Draft | undefined;
   onTitle(title: string): void;
-  onSave(draft: { title: string; body: string }): void;
+  onSave(draft: Draft): void;
   onCancel(): void;
 }
 
@@ -93,7 +101,7 @@ export interface NewNoteBoxProps {
  * (required, with an inline error when empty), then an optional one-line body.
  * Esc or Ctrl+C cancels without saving.
  */
-export function NewNoteBox({ title, onTitle, onSave, onCancel }: NewNoteBoxProps) {
+export function NewNoteBox({ title, draft, onTitle, onSave, onCancel }: NewNoteBoxProps) {
   const [empty, setEmpty] = useState(false);
   useKeys((input, key) => {
     if (key.escape || (key.ctrl && input === "c")) onCancel();
@@ -103,6 +111,7 @@ export function NewNoteBox({ title, onTitle, onSave, onCancel }: NewNoteBoxProps
       {title === undefined ? (
         <Prompt label="Title">
           <TextField
+            initial={draft?.title ?? ""}
             onChange={() => setEmpty(false)}
             onSubmit={(value) => (value.trim() ? onTitle(value.trim()) : setEmpty(true))}
           />
@@ -111,7 +120,7 @@ export function NewNoteBox({ title, onTitle, onSave, onCancel }: NewNoteBoxProps
         <>
           <Text wrap="truncate">Title  {title}</Text>
           <Prompt label="Body (optional)" detail="One line. Press e on the note later for more.">
-            <TextField key="body" onSubmit={(body) => onSave({ title, body: body.trim() })} />
+            <TextField key="body" initial={draft?.body ?? ""} onSubmit={(body) => onSave({ title, body: body.trim() })} />
           </Prompt>
         </>
       )}

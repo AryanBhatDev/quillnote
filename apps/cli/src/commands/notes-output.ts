@@ -1,5 +1,5 @@
 import type { Argv } from "yargs";
-import type { Note } from "../note.js";
+import type { Note, NoteSummary } from "../note.js";
 import { displayWidth, formatDate, MAX_TITLE, type Output, padEnd, truncate } from "../ui/format.js";
 import type { Option } from "./command.js";
 
@@ -22,13 +22,23 @@ const ordered = (n: Note): Note => ({
 });
 
 /** `--json` output: pretty-printed, no margin and never coloured, ready for jq. */
-export function printJson(out: Output, value: Note | readonly Note[]): void {
-  const data = Array.isArray(value) ? value.map(ordered) : ordered(value as Note);
-  out.raw(`${JSON.stringify(data, null, 2)}\n`);
+export function printJson(out: Output, note: Note): void {
+  out.raw(`${JSON.stringify(ordered(note), null, 2)}\n`);
+}
+
+/** The same for an array, written one note at a time so the notes are never all in memory. */
+export async function printJsonArray(out: Output, notes: Iterable<Note>): Promise<void> {
+  let count = 0;
+  for (const note of notes) {
+    // Line breaks inside a note are escaped in JSON, so every real one is layout.
+    const text = JSON.stringify(ordered(note), null, 2).replaceAll("\n", "\n  ");
+    await out.raw(`${count++ === 0 ? "[" : ","}\n  ${text}`);
+  }
+  await out.raw(count === 0 ? "[]\n" : "\n]\n");
 }
 
 /** One row per note: dim id, the title cut and padded to one column, dim date. */
-export function printRows(out: Output, notes: readonly Note[]): void {
+export function printRows(out: Output, notes: readonly NoteSummary[]): void {
   const { line, style } = out;
   const titles = notes.map((note) => truncate(note.title, MAX_TITLE));
   const width = Math.max(...titles.map(displayWidth));

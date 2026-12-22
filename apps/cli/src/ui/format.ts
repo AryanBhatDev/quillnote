@@ -51,8 +51,8 @@ export interface Output {
    * lines. `details` (rare) are listed under the hint at the same indent.
    */
   failure(message: string, hint: string, details?: readonly string[]): void;
-  /** Raw text, for things like stack traces that keep their own layout. */
-  raw(text: string): void;
+  /** Raw text, for things like stack traces that keep their own layout. Wait for it when there's a lot, so a slow reader doesn't fill the memory. */
+  raw(text: string): void | Promise<void>;
 }
 
 export function output(stream: Writable, color: boolean): Output {
@@ -67,7 +67,7 @@ export function output(stream: Writable, color: boolean): Output {
         `${MARGIN}${s.danger(SYMBOL.failure)} ${message}\n${MARGIN}  ${s.dim(hint)}\n` +
           details.map((detail) => `${MARGIN}  ${detail}\n`).join(""),
       ),
-    raw: write,
+    raw: (text) => (write(text) ? undefined : new Promise((resolve) => stream.once("drain", resolve))),
   };
 }
 

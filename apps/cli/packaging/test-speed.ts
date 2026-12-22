@@ -55,7 +55,8 @@ await writeFile(
   target,
   JSON.stringify({
     name: "quill (this build)",
-    collection: "sqlite",
+    collection: "json",
+    prepare: [process.execPath, join(import.meta.dirname, "prepare-speed.ts"), "{notes}"],
     command: [launcher],
     env: {},
     files: { ".config/note/config.json": '{"dir": "{notes}", "format": "sqlite"}' },

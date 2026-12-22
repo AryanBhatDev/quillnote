@@ -3,12 +3,14 @@ import type { ReadStream } from "node:tty";
 import { render as inkRender } from "ink";
 import { commands } from "./commands/index.js";
 import { listCommand } from "./commands/list.js";
-import { type Context, type Env, openStore } from "./context.js";
+import { resolveConfig } from "./config.js";
+import type { Context, Env } from "./context.js";
 import { ExitCode, QuillError, UsageError } from "./errors.js";
 import pkg from "../package.json" with { type: "json" };
 import { printCommandHelp, printHelp } from "./help.js";
 import { closest } from "./suggest.js";
 import { runSetup } from "./setup/setup.js";
+import { type Notes, openNotes } from "./store/notes.js";
 import { browse } from "./tui/index.js";
 import { output, useColor } from "./ui/format.js";
 import { Cancelled, type Renderer, type Ui } from "./ui/kit/index.js";
@@ -42,6 +44,7 @@ export async function run(options: RunOptions): Promise<number> {
   const ui: Ui = { color, render: options.render ?? inkRenderer(options) };
   const setup = interactive ? () => runSetup(ui, options.env, options.cwd, stdout) : undefined;
 
+  let notes: Notes | undefined;
   const ctx: Context = {
     env: options.env,
     stdin: options.stdin,
@@ -51,7 +54,7 @@ export async function run(options: RunOptions): Promise<number> {
     interactive,
     ui,
     cwd: options.cwd,
-    store: () => openStore(options.env, options.cwd, setup),
+    store: async () => (notes ??= openNotes((await resolveConfig(options.env, options.cwd, setup)).dir)),
   };
 
   try {
@@ -90,6 +93,8 @@ export async function run(options: RunOptions): Promise<number> {
     );
     if (debug && error instanceof Error && error.stack) stderr.raw(`\n${error.stack}\n`);
     return ExitCode.error;
+  } finally {
+    notes?.close();
   }
 }
 

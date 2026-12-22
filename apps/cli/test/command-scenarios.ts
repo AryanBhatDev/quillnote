@@ -32,8 +32,8 @@ const thousand = Array.from({ length: 1000 }, (_, i) =>
 );
 
 /**
- * The command scenario table. Every row runs once per storage format
- * (commands.test.ts), so rows only use quill itself to set up and check state.
+ * The command scenario table (commands.test.ts). Rows only use quill itself to
+ * set up and check state.
  */
 export const commandScenarios: Scenario[] = [
   {

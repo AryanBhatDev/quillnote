@@ -1,6 +1,6 @@
 import { normaliseTags } from "../note.js";
 import type { Command } from "./command.js";
-import { jsonOption, printJson, printRows, withJson } from "./notes-output.js";
+import { jsonOption, printJsonArray, printRows, withJson } from "./notes-output.js";
 import { parseArgs } from "./parse.js";
 
 export const listCommand: Command = {
@@ -17,12 +17,15 @@ export const listCommand: Command = {
   async run(ctx, args) {
     const parsed = await parseArgs("list", args, (y) => withJson(y).option("tag", { type: "string", requiresArg: true }));
     const [tag] = normaliseTags(parsed.tag === undefined ? [] : [parsed.tag]);
-    const all = await ctx.store().list();
-    const notes = tag === undefined ? all : all.filter((note) => note.tags.includes(tag));
-
+    const store = await ctx.store();
+    const filter = tag === undefined ? {} : { tag };
     if (parsed.json) {
-      printJson(ctx.stdout, notes);
-    } else if (notes.length === 0 && tag !== undefined) {
+      await printJsonArray(ctx.stdout, store.each(filter));
+      return 0;
+    }
+
+    const notes = store.list(filter);
+    if (notes.length === 0 && tag !== undefined) {
       ctx.stdout.line(`No notes tagged "${tag}".`);
       ctx.stdout.line("Run quill list to see every note.");
     } else if (notes.length === 0) {
