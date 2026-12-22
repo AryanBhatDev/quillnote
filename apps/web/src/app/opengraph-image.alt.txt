@@ -1,0 +1,1 @@
+The quillnote website: “Notes for your terminal”, the command npm install -g quillnote, and a list of notes in a terminal window.
