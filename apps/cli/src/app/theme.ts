@@ -11,6 +11,8 @@ export interface Theme {
   match: Look;
   done: Look;
   error: Look;
+  /** Selected text in the editor. */
+  selection: { selectionBg: string; selectionFg: string };
 }
 export interface Look {
   fg?: RGBA;
@@ -19,16 +21,23 @@ export interface Look {
 
 const { NONE, BOLD, DIM, UNDERLINE } = TextAttributes;
 
-export function theme(color: boolean): Theme {
+/** Each at least 4.5:1 on its background: white for the light ones, black for the dark ones. */
+const DARK = { accent: "#5E9BFF", done: "#4CC38A", error: "#FF7369" };
+const LIGHT = { accent: "#1F5FD0", done: "#1B7F4F", error: "#C4322A" };
+
+export function theme(color: boolean, light = false): Theme {
+  const { accent, done, error } = light ? LIGHT : DARK;
   const look = (attributes: number, hex?: string): Look => ({ attributes, ...(color && hex ? { fg: parseColor(hex) } : {}) });
   return {
     plain: look(NONE),
     dim: look(color ? DIM : NONE),
-    focus: look(BOLD, "#5E9BFF"),
+    focus: look(BOLD, accent),
     strong: look(BOLD),
-    match: look(UNDERLINE, "#5E9BFF"),
-    done: look(NONE, "#4CC38A"),
-    error: look(NONE, "#FF7369"),
+    match: look(UNDERLINE, accent),
+    done: look(NONE, done),
+    error: look(BOLD, error),
+    // OpenTUI's own is black on the terminal's text colour, which is black on a light background. The grey stands out on both.
+    selection: !color ? { selectionBg: "#6B6B6B", selectionFg: "#FFFFFF" } : { selectionBg: accent, selectionFg: light ? "#FFFFFF" : "#000000" },
   };
 }
 

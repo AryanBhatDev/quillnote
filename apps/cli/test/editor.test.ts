@@ -1,6 +1,8 @@
+import { TextAttributes } from "@opentui/core";
 import { chmod, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { theme } from "../src/app/theme.js";
 import type { Note } from "../src/note.js";
 import { openNotes } from "../src/store/notes.js";
 import { seed, tempDir } from "./helpers.js";
@@ -195,6 +197,69 @@ describe("writing in the editor", () => {
   });
 });
 
+describe("what the editor shows", () => {
+  const TITLE = "Plan for the first public release of quill, with everything that has to be in it before it goes out";
+
+  it.each(SIZES)("%i×%i: a title that doesn't fit has … where it's cut", async (columns, rows) => {
+    const { t } = await open([{ ...note(1), title: TITLE }], { columns, rows });
+    await t.press("e");
+    await t.waitFor("esc done");
+    const shown = () => t.screen().split("\n")[2]!.split("│").at(-1)!.trim();
+    expect(shown()).toMatch(/^Plan for the.*…$/);
+    await t.press(CTRL.t, CTRL.end);
+    await t.waitFor(/│ ….*it goes out/);
+    expect(shown()).toMatch(/^….*out$/);
+    await t.press(KEY.ctrlC);
+    await t.result;
+  });
+
+  it("the title is underlined while it has the keys, without colour too", async () => {
+    const { t } = await open([note(1)]);
+    await t.press("e");
+    await t.waitFor("esc done");
+    const title = () => t.spans()[2]!.spans.findLast(({ text }) => text.includes("Title 1"))!.attributes;
+    await expect.poll(title).toBe(TextAttributes.BOLD);
+    await t.press(CTRL.t);
+    await expect.poll(title).toBe(TextAttributes.BOLD | TextAttributes.UNDERLINE);
+    await t.press(KEY.ctrlC);
+    await t.result;
+  });
+
+  it("ctrl+c is said to copy while text is selected, and to quit when none is", async () => {
+    const { t } = await open([note(1, "abc")]);
+    await t.press("e", SHIFT.right);
+    await t.waitFor("ctrl+c copy");
+    expect(t.screen()).not.toContain("quit");
+    await t.press(KEY.backspace);
+    await t.waitFor("ctrl+c quit");
+    await t.press(KEY.ctrlC);
+    await t.result;
+  });
+
+  it("selected text can be read on a light background too", async () => {
+    const { t } = await open([note(1, "abc")]);
+    await t.press("e", SHIFT.right, SHIFT.right);
+    await t.waitFor("ctrl+c copy");
+    const { fg, bg } = t.spans().flatMap(({ spans }) => spans).find(({ text }) => text === "ab")!;
+    // Neither is the terminal's own colour, which could be the same as the other.
+    expect([fg, bg].map((color) => color.toInts())).toEqual([[255, 255, 255, 255], [107, 107, 107, 255]]);
+    await t.press(KEY.ctrlC, KEY.escape);
+    await t.waitFor("tab next pane");
+    await t.press("q");
+    await t.result;
+  });
+
+  it.each([[false, 0], [true, 1]] as const)("colours can be read on their background (light: %s)", (light, background) => {
+    const { focus, match, done, error } = theme(true, light);
+    for (const { fg } of [focus, match, done, error]) {
+      const [r, g, b] = [fg!.r, fg!.g, fg!.b].map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+      const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const [low, high] = [luminance, background].sort((a, b) => a - b) as [number, number];
+      expect((high + 0.05) / (low + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 describe("when saving goes wrong", () => {
   it("keeps the text and says so while the disk can't be written, then saves it", async () => {
     const { t, dir } = await open([note(1)]);
@@ -204,10 +269,10 @@ describe("when saving goes wrong", () => {
     await chmod(dir, 0o555);
     try {
       await t.press(..."kept ");
-      await t.waitFor("Note · not saved");
+      await t.waitFor("Note · ✗ not saved");
       await t.waitFor(`Not saved: Can't write to`);
       await t.press(..."more ");
-      expect(t.screen()).toContain("Note · not saved");
+      expect(t.screen()).toContain("Note · ✗ not saved");
       expect(t.screen()).toContain("kept more Text of 1");
       expect(body(dir)).toBe("Text of 1");
       // Quitting says it first, and the text is still there.
@@ -268,8 +333,8 @@ describe("when saving goes wrong", () => {
     await t.waitFor("esc done");
     other(dir, (store) => (why === "deleted" ? store.remove("n00001") : store.update("n00001", 1, { title: "Title 1", body: "theirs", tags: [] })));
     await t.press(..."mine ");
-    await t.waitFor("Note · saved as a new note");
-    await t.waitFor(`Another program ${why} n00001 while you were editing.`);
+    await t.waitFor("Note · saved as new note");
+    await t.waitFor(`Another program ${why} n00001. Your text is in a new note, `);
     await t.press(..."more ");
     await t.waitFor(/more Text of 1/);
     await t.press(KEY.ctrlC);

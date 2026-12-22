@@ -3,7 +3,7 @@ import { Cancelled, QuillError } from "../errors.js";
 import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
 import type { Notebook, Notes, OpenNote } from "../store/notes.js";
-import { displayWidth, MAX_TITLE, truncate } from "../ui/format.js";
+import { MAX_TITLE, truncate } from "../ui/format.js";
 import type { Saver } from "../store/saver.js";
 import type { Context } from "./commands.js";
 import { EditSession } from "./edit-session.js";
@@ -33,6 +33,7 @@ export interface Host {
 export interface TextArea {
   onEdit: (() => void) | undefined;
   readonly plainText: string;
+  hasSelection(): boolean;
   getSelectedText(): string;
   undo(): boolean;
   redo(): boolean;
@@ -41,8 +42,8 @@ export interface TextArea {
   focus(): void;
 }
 
-/** What the footer shows instead of the keys: an outcome, or a problem with what to do about it. */
-export type Message = { kind: "done" | "info"; text: string } | { kind: "error"; text: string; hint: string };
+/** What the footer shows instead of the keys: an outcome, a problem with what to do about it, or files, whose paths are shown whole. */
+export type Message = { kind: "done" | "info"; text: string } | { kind: "error"; text: string; hint: string } | { kind: "files"; text: string; files: readonly string[] };
 
 export interface Search {
   query: string;
@@ -105,6 +106,8 @@ export class App {
   #clipboard = "";
   /** The user has been told that quitting leaves text that couldn't be saved. */
   #warned = false;
+  /** The files written so far for text that couldn't be saved, and what's in them. */
+  readonly #kept = new Map<EditSession, { file: string; title: string; body: string }>();
 
   constructor(
     private readonly store: Notes,
@@ -260,6 +263,15 @@ export class App {
     return this.editing ?? (this.selectedNote && this.#sessions.get(this.selectedNote.id));
   }
 
+  /** Notes whose last save failed, also when another note is on screen. */
+  get unsaved(): readonly EditSession[] {
+    return [...this.#sessions.values()].filter(({ state }) => state === "failed");
+  }
+  /** Whether text is selected in the editor. */
+  get selecting(): boolean {
+    return this.area?.hasSelection() ?? false;
+  }
+
   /** Opens the selected note in the editor. */
   startEditing(): void {
     const id = this.selectedNote?.id;
@@ -315,6 +327,11 @@ export class App {
     this.#changed();
   }
 
+  /** Text was selected, or no longer is: ctrl+c means something else now. */
+  selectionChanged(): void {
+    this.#changed();
+  }
+
   undo(): void {
     if (this.area?.undo() === false) this.say({ kind: "info", text: "Nothing to undo." });
   }
@@ -355,14 +372,29 @@ export class App {
       this.#sessions.delete(before);
       this.#sessions.set(session.id, session);
     }
+    if (session.state === "saved" && !session.copied) this.#retitle(session.details);
     if (session !== this.editing && session.state === "saved") this.#settle(session);
     this.#changed();
+  }
+  /** Shows a saved title in the list. The note moves to its new place when it's left, so the list stays still while typing. */
+  #retitle({ id, title }: { id: string; title: string }): void {
+    if ((this.all.find((note) => note.id === id)?.title ?? title) === title) return;
+    const renamed = (notes: readonly NoteSummary[]) => notes.map((note) => (note.id === id ? { ...note, title } : note));
+    this.all = renamed(this.all);
+    this.#inNotebook = renamed(this.#inNotebook);
+    this.#hitNotes &&= renamed(this.#hitNotes);
+    // The letters that matched were the old title's.
+    if (this.search?.hits) this.search = { ...this.search, hits: this.search.hits.map((hit) => (hit.note.id === id ? { ...hit, note: { ...hit.note, title }, title: [] } : hit)) };
   }
   /** After an edited note is left and saved: reads the list again, and says if the text went into another note. */
   #settle(session: EditSession): void {
     if (session === this.editing || session.state !== "saved" || !this.#sessions.delete(session.id)) return;
     const { copied, id } = session;
-    this.#show(copied && this.selectedNote?.id === copied.from ? id : this.selectedNote?.id);
+    const selected = this.selectedNote?.id;
+    const { scroll } = this;
+    this.#show(copied && selected === copied.from ? id : selected);
+    // It may have taken a few tries, with the user reading something else by now.
+    if (this.selectedNote?.id === selected) this.scroll = Math.min(scroll, this.maxScroll);
     if (copied) this.say({ kind: "error", ...copiedText(copied, id) });
     else this.#changed();
   }
@@ -373,19 +405,35 @@ export class App {
     const saved = await Promise.all(sessions.map((session) => session.flush()));
     return sessions.filter((_, i) => !saved[i]);
   }
-  /** Puts what couldn't be saved into files, and gives their paths. */
-  async #rescue(sessions: readonly EditSession[]): Promise<string[]> {
+  /** Puts what couldn't be saved into files. When one can't be written the others still are, and every note stays open for another try. */
+  async #rescue(sessions: readonly EditSession[]): Promise<{ files: string[]; failure?: unknown }> {
     const files: string[] = [];
+    let failure: unknown;
     for (const session of sessions) {
-      files.push(await this.host.rescue(session.note));
+      const { note } = session;
+      try {
+        let kept = this.#kept.get(session);
+        if (kept?.title !== note.title || kept.body !== note.body) {
+          kept = { file: await this.host.rescue(note), title: note.title, body: note.body };
+          this.#kept.set(session, kept);
+        }
+        files.push(kept.file);
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    if (failure !== undefined) return { files, failure };
+    for (const session of sessions) {
       session.discard();
       this.#sessions.delete(session.id);
     }
-    return files;
+    return { files };
   }
-  /** Before the app closes, however it does: saves what's left, or puts it into files, whose paths it gives. */
-  async finish(): Promise<string[]> {
-    return this.#rescue(await this.#flush());
+  /** Before the app closes, however it does: saves what's left, or puts it into files. `failure` is why some of it couldn't be. */
+  async finish(): Promise<{ files: string[]; failure?: unknown }> {
+    const result = await this.#rescue(await this.#flush());
+    for (const session of this.#sessions.values()) session.discard();
+    return result;
   }
 
   async editOutside(): Promise<void> {
@@ -404,6 +452,8 @@ export class App {
     if (!note) return;
     await this.#task(async () => {
       if (!(await this.host.confirmDelete(note))) return undefined;
+      // A save that finds the note gone would put the text into a new one.
+      await this.#sessions.get(note.id)?.idle();
       this.store.remove(note.id);
       this.#sessions.get(note.id)?.discard();
       this.#sessions.delete(note.id);
@@ -414,7 +464,12 @@ export class App {
 
   /** Copies the whole text, however much is on screen, or the title when there's no text. */
   async copyNote(): Promise<void> {
-    await this.#withNote(async (note) => {
+    const id = this.selectedNote?.id;
+    if (id === undefined) return;
+    await this.#task(async () => {
+      // As it is here, on disk or not: copying is a way to keep text that can't be saved.
+      const note = this.#read(id);
+      if (note instanceof QuillError) throw note;
       await this.host.copy(note.body || note.title);
       return { kind: "done", text: `Copied ${named(note)}` };
     });
@@ -428,9 +483,18 @@ export class App {
       const failed = await this.#flush();
       if (failed.length > 0 && !this.#warned) {
         this.#warned = true;
-        return { kind: "error", text: `Not saved: ${failed[0]!.problem?.message ?? ""}`, hint: "Press ctrl+c again to quit and keep your text in a file." };
+        const several = failed.length > 1;
+        return {
+          kind: "error",
+          text: `${several ? `${failed.length} notes aren't saved` : "Not saved"}: ${failed[0]!.problem?.message ?? ""}`,
+          hint: `Press ctrl+c again to quit and keep your text in ${several ? "files" : "a file"}.`,
+        };
       }
-      files = await this.#rescue(failed);
+      const rescued = await this.#rescue(failed);
+      if (rescued.failure !== undefined) {
+        return { kind: "error", text: `Writing your text to a file failed: ${reason(rescued.failure)}`, hint: "quill stays open. Copy the text somewhere safe, or free some disk space." };
+      }
+      files = rescued.files;
       return undefined;
     });
     if (files) this.host.quit(files);
@@ -438,20 +502,16 @@ export class App {
 
   /** Says where text is that couldn't be saved at an earlier time. */
   remindOf(files: readonly string[]): void {
-    const [file] = files;
-    if (!file) return;
-    const room = this.layout.width - 2;
-    const text = files.length === 1 ? "Unsaved changes are in this file until you delete it:" : `Unsaved changes are in ${files.length} files until you delete them. The first:`;
-    // The path has to be there whole, over both lines if it takes them.
-    if (displayWidth(file) <= room) this.say({ kind: "error", text, hint: file });
-    else this.say({ kind: "error", text: `Unsaved: ${file.slice(0, room - 9)}`, hint: file.slice(room - 9) });
+    if (files.length === 0) return;
+    const text = files.length === 1 ? "Unsaved changes are in this file until you delete it:" : `Unsaved changes are in these ${files.length} files until you delete them:`;
+    this.say({ kind: "files", text, files });
   }
 
   say(message: Message | undefined): void {
     clearTimeout(this.#messageTimer);
     this.message = message;
-    // An error stays until the next key, so it can be read.
-    if (message && message.kind !== "error") this.#messageTimer = setTimeout(() => this.say(undefined), MESSAGE_MS);
+    // A problem stays until the next key, so it can be read.
+    if (message && (message.kind === "done" || message.kind === "info")) this.#messageTimer = setTimeout(() => this.say(undefined), MESSAGE_MS);
     this.#changed();
   }
 
@@ -474,7 +534,7 @@ export class App {
     } catch (error) {
       if (error instanceof Cancelled) this.say({ kind: "info", text: error.message });
       else if (error instanceof QuillError) this.say({ kind: "error", text: error.message, hint: error.hint });
-      else this.say({ kind: "error", text: `Something went wrong: ${error instanceof Error ? error.message : String(error)}`, hint: "Check the note before you try again." });
+      else this.say({ kind: "error", text: `Something went wrong: ${reason(error)}`, hint: "Check the note before you try again." });
     } finally {
       this.#busy = false;
     }
@@ -593,4 +653,5 @@ export const copiedText = ({ from, why }: NonNullable<EditSession["copied"]>, id
   hint: `Your text is in a new note, ${id}.${why === "changed" ? ` ${from} has the other version.` : ""}`,
 });
 
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const named = (note: NoteSummary) => `${note.id}  ${truncate(note.title, MAX_TITLE)}`;

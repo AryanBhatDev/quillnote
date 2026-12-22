@@ -65,18 +65,23 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
     );
     renderer.on("render:error", ({ error }: { error: Error }) => fail(error));
     renderer.on("handler:error", ({ error }: { error: Error }) => fail(error));
-    root = createRoot(renderer);
-    root.render(
-      <Crash onError={fail}>
-        <AppView app={app} theme={theme(ctx.ui.color)} onReady={screen.ready} onError={fail} />
-      </Crash>,
-    );
     const opened = app;
+    const drawn = (root = createRoot(renderer));
+    const draw = () =>
+      drawn.render(
+        <Crash onError={fail}>
+          <AppView app={opened} theme={theme(ctx.ui.color, renderer.themeMode === "light")} onReady={screen.ready} onError={fail} />
+        </Crash>,
+      );
+    draw();
+    // The terminal tells its background a moment after the start, and again when it changes.
+    renderer.on("theme_mode", draw);
     void rescued(ctx.env).then((files) => opened.remindOf(files.map((file) => shown(ctx, file))));
     return await Promise.race([left, screen.ended]);
   } finally {
     // First, because the text area has the newest text.
-    const failure = await app?.finish().then((files) => void kept.push(...files), (error: unknown) => error);
+    const { files = [], failure } = (await app?.finish().catch((error: unknown) => ({ files: [], failure: error }))) ?? {};
+    kept.push(...files);
     app?.close();
     root?.unmount();
     await screen.close();

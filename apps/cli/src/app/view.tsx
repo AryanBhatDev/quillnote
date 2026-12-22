@@ -6,7 +6,7 @@ import { QuillError } from "../errors.js";
 import type { Hit } from "../fuzzy.js";
 import type { Notebook, OpenNote } from "../store/notes.js";
 import { displayWidth, formatDate, padEnd, SYMBOL, truncate } from "../ui/format.js";
-import { type App, copiedText, type Message } from "./app.js";
+import { type App, type Message } from "./app.js";
 import type { EditSession } from "./edit-session.js";
 import { hints, press } from "./commands.js";
 import { keyName } from "./keys.js";
@@ -41,6 +41,9 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
   // After useKeyboard's own effect, so keys have somewhere to go.
   useEffect(onReady, [onReady]);
   const { layout, focus } = app;
+  // Whole paths may need more lines, which the panes lend from their ends.
+  const files = app.message?.kind === "files" ? fileLines(app.message.files, layout.width - 2, layout.height + FOOTER - 2) : undefined;
+  const footer = files ? Math.max(FOOTER, files.length + 1) : FOOTER;
   return (
     <box flexDirection="column" paddingLeft={MARGIN} width="100%" height="100%" overflow="hidden">
       <box flexDirection="row" height={1} flexShrink={0}>
@@ -52,7 +55,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
         ))}
       </box>
       <Rule layout={layout} heavy={focus} theme={theme} joint="┼" />
-      <box flexDirection="row" height={layout.height} flexShrink={0} overflow="hidden">
+      <box flexDirection="row" height={layout.height + FOOTER - footer} flexShrink={0} overflow="hidden">
         {layout.panes.map(({ pane, width }, i) => (
           <Fragment key={pane}>
             {i > 0 ? <Line height={layout.height} theme={theme} /> : null}
@@ -66,7 +69,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
                   <Empty lines={noNotes(app)} width={width} theme={theme} />
                 )
               ) : app.editing ? (
-                <NoteEditor key={editorKey(app.editing)} app={app} session={app.editing} details={app.editing.details} width={width} height={layout.height} theme={theme} />
+                <NoteEditor key={editorKey(app.editing)} titleFocused={app.context === "title"} app={app} session={app.editing} details={app.editing.details} width={width} height={layout.height} theme={theme} />
               ) : app.opened ? (
                 <NoteText app={app} opened={app.opened} hit={app.hit} scroll={app.scroll} width={width} height={layout.height} theme={theme} />
               ) : (
@@ -77,7 +80,37 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
         ))}
       </box>
       <Rule layout={layout} theme={theme} joint="┴" />
-      <Footer app={app} theme={theme} />
+      {app.message && files ? <Files text={app.message.text} lines={files} width={layout.width} theme={theme} /> : <Footer app={app} theme={theme} />}
+    </box>
+  );
+}
+
+/** The lines the footer has. */
+const FOOTER = 2;
+
+/** Paths, each whole over as many lines as it takes. Ones there's no room for are counted. */
+function fileLines(files: readonly string[], width: number, max: number): string[] {
+  const lines: string[] = [];
+  for (const [i, file] of files.entries()) {
+    const own = [""];
+    for (const char of file) {
+      if (displayWidth(own.at(-1)! + char) > width) own.push("");
+      own[own.length - 1] += char;
+    }
+    const last = i === files.length - 1;
+    if (i > 0 && lines.length + own.length + (last ? 0 : 1) > max) return [...lines, `and ${files.length - i} more in folders named quill-unsaved-…`];
+    lines.push(...own);
+  }
+  return lines;
+}
+
+function Files({ text, lines, width, theme }: { text: string; lines: readonly string[]; width: number; theme: Theme }) {
+  return (
+    <box flexDirection="column" flexShrink={0}>
+      <text width={width} height={1} wrapMode="none" content={styled(chunk(`${SYMBOL.failure} `, theme.error), chunk(text, theme.plain))} />
+      {lines.map((line, i) => (
+        <text key={i} width={width} height={1} wrapMode="none" content={`  ${line}`} />
+      ))}
     </box>
   );
 }
@@ -90,9 +123,9 @@ const of = (at: number, count: number) => (count === 0 ? "0" : `${number.format(
 /** Whether the note's text is on disk. Nothing, for a note that's only being read. */
 function status({ session }: App): string {
   if (!session) return "";
-  if (session.state === "failed") return "not saved";
+  if (session.state === "failed") return `${SYMBOL.failure} not saved`;
   if (session.state === "pending") return "saving…";
-  return session.copied ? "saved as a new note" : "saved";
+  return session.copied ? "saved as new note" : "saved";
 }
 
 /** A new text area for each edit, but not when a conflict gives the text another id. */
@@ -236,48 +269,69 @@ function Details({ note: { id, updatedAt, tags }, width, theme }: { note: Omit<O
 }
 
 /** The note in the editor. The text area owns the text: nothing here reads it or draws again when it's typed in. */
-const NoteEditor = memo(function NoteEditor({ app, session, details, width, height, theme }: { app: App; session: EditSession; details: Omit<OpenNote, "body">; width: number; height: number; theme: Theme }) {
+const NoteEditor = memo(function NoteEditor({ app, titleFocused, session, details, width, height, theme }: { app: App; titleFocused: boolean; session: EditSession; details: Omit<OpenNote, "body">; width: number; height: number; theme: Theme }) {
   const area = useRef<NoteArea>(null);
   const title = useRef<NoteArea>(null);
   const [note] = useState(() => session.note);
+  // Bold like a heading, and underlined like a field while the keys go there, so it doesn't take colour to see it.
+  useLayoutEffect(() => {
+    if (title.current) title.current.attributes = titleFocused ? theme.strong.attributes | theme.match.attributes : theme.strong.attributes;
+  }, [titleFocused, theme]);
   const [wrap] = useState(() => wrapFor(note.body));
   useLayoutEffect(() => {
     const mounted = area.current;
     if (!mounted || !title.current) return;
     app.attach(mounted, title.current);
     mounted.onTop = () => app.editField("title");
+    mounted.onSelection = title.current.onSelection = () => app.selectionChanged();
     mounted.onCursorChange = ({ line }) => app.cursorAt(line + 1, mounted.lineCount);
     app.cursorAt(1, mounted.lineCount);
     return () => app.detach(mounted);
   }, [app]);
   return (
     <box flexDirection="column" width={width} height={height}>
-      <note-area ref={title} singleLine initialValue={note.title} placeholder={note.title} width={width} height={1} flexShrink={0} wrapMode="none" textColor={FOREGROUND} focusedTextColor={theme.focus.fg ?? FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" />
+      <note-area ref={title} singleLine initialValue={note.title} placeholder={note.title} width={width} height={1} flexShrink={0} wrapMode="none" textColor={FOREGROUND} focusedTextColor={theme.focus.fg ?? FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" {...theme.selection} />
       <Details note={details} width={width} theme={theme} />
-      <note-area ref={area} initialValue={note.body} width={width} height={Math.max(1, height - 2)} wrapMode={wrap} textColor={FOREGROUND} focusedTextColor={FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" />
+      <note-area ref={area} initialValue={note.body} width={width} height={Math.max(1, height - 2)} wrapMode={wrap} textColor={FOREGROUND} focusedTextColor={FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" {...theme.selection} />
     </box>
   );
 });
 /** The terminal's own text colour, so it can be read on a light background too. */
 const FOREGROUND = RGBA.defaultForeground();
 
+/** A problem that's over one line of keys for as long as it lasts, because the user goes on working. */
+function notice({ editing, unsaved }: App): string | undefined {
+  if (editing?.copied) return `Another program ${editing.copied.why} ${editing.copied.from}. Your text is in a new note, ${editing.id}.`;
+  const [first, ...more] = unsaved.filter((session) => session !== editing);
+  if (!first) return undefined;
+  return `${more.length ? `${more.length + 1} notes aren't` : `${truncate(first.details.title, 30)} isn't`} saved: ${first.problem?.message ?? ""}`;
+}
+
 /** Two lines: what just happened, or the search and the keys that work now, with the notes folder where there's room. */
 function Footer({ app, theme }: { app: App; theme: Theme }) {
   const { search, layout, location, editing } = app;
   // These stay while they're true.
-  const message: Message | undefined =
-    app.message ??
-    (editing?.problem ? { kind: "error", text: `Not saved: ${editing.problem.message}`, hint: editing.problem.hint } : editing?.copied ? { kind: "error", ...copiedText(editing.copied, editing.id) } : undefined);
+  const message: Message | undefined = app.message ?? (editing?.problem ? { kind: "error", text: `Not saved: ${editing.problem.message}`, hint: editing.problem.hint } : undefined);
+  const problem = notice(app);
   const { width } = layout;
   // They rarely change, and measuring them takes longer than reading the note.
   const keys = JSON.stringify(hints(app));
-  const lines = useMemo(() => wrapHints(JSON.parse(keys) as Hints, width, search ? 1 : 2), [keys, width, !search]);
+  const lines = useMemo(() => wrapHints(JSON.parse(keys) as Hints, width, search || problem ? 1 : 2), [keys, width, !search && !problem]);
   if (message) {
     const mark = message.kind === "done" ? chunk(`${SYMBOL.success} `, theme.done) : message.kind === "error" ? chunk(`${SYMBOL.failure} `, theme.error) : undefined;
     return (
       <box flexDirection="column" height={2} flexShrink={0}>
         <text width={width} height={1} wrapMode="none" content={styled(...(mark ? [mark] : []), chunk(truncate(message.text, width - 2), theme.plain))} />
         {message.kind === "error" ? <text width={width} height={1} wrapMode="none" content={styled(chunk(`  ${truncate(message.hint, width - 2)}`, theme.dim))} /> : null}
+      </box>
+    );
+  }
+  if (problem) {
+    return (
+      <box flexDirection="column" height={2} flexShrink={0}>
+        {search ? <SearchField app={app} query={search.query} typing={search.typing} done={search.done} width={width} theme={theme} /> : null}
+        <text width={width} height={1} wrapMode="none" content={styled(chunk(`${SYMBOL.failure} `, theme.error), chunk(truncate(problem, width - 2), theme.plain))} />
+        {search ? null : <HintLine hints={JSON.stringify(lines[0] ?? [])} end="" width={width} theme={theme} />}
       </box>
     );
   }

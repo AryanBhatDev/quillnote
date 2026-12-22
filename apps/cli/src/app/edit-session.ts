@@ -90,6 +90,11 @@ export class EditSession {
     return this.#edits === this.#saved;
   }
 
+  /** Waits for a save that's under way, without starting one. */
+  async idle(): Promise<void> {
+    await this.#saving;
+  }
+
   /** Stops saving: the note was deleted, or its text is kept elsewhere. */
   discard(): void {
     clearTimeout(this.#timer);

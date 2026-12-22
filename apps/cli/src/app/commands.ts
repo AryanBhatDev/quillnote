@@ -63,7 +63,7 @@ export const COMMANDS: readonly Command[] = [
   { id: "move.last", title: "Go to the bottom", keys: panes("G", "end"), run: (app) => app.move(Infinity) },
   { id: "note.editOutside", title: "Edit note in your own editor", keys: panes("E"), hint: "your editor", unavailable: needsNote, run: (app) => app.editOutside() },
   // In the editor, ctrl+c copies when text is selected.
-  { id: "quit", title: "Quit", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], ...writing("ctrl+c") }, hint: "quit", run: (app) => (app.editing && app.copySelection() ? undefined : app.quit()) },
+  { id: "quit", title: "Quit", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], ...writing("ctrl+c") }, hint: (app) => (app.selecting ? "copy" : "quit"), run: (app) => (app.editing && app.copySelection() ? undefined : app.quit()) },
 ];
 
 const scrolls = (app: App) => (app.focus !== "note" && app.maxScroll > 0 ? "scroll" : undefined);

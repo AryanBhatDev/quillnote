@@ -38,9 +38,28 @@ While the new view is being finished, `quill --classic` opens the older one.
 | `y` | Copy the selected note's text to the clipboard |
 | `/` | Search: type to filter by approximate match, `Enter` to keep the filter, `Esc` to clear it |
 | `n` | Write a short note: a title, then one line of body |
-| `e` | Open the selected note in your editor |
+| `e`, or `Enter` on a note | Edit the selected note, right there (see below) |
+| `E` | Open the selected note in your own editor |
 | `d` | Delete the selected note (asks first) |
 | `q` or `Ctrl+C` | Quit |
+
+### Editing a note
+
+There's no save key: quill saves a moment after you stop typing, and at least every second and a half while you go on. The top line says `saving…`, `saved` or `✗ not saved`.
+
+| Key | Does |
+| --- | --- |
+| `Esc` | Stop editing |
+| `Ctrl+T`, or `↑` on the first line | Edit the title. `Enter` or `↓` goes back to the text |
+| `Shift` with the arrows, `Home` or `End` | Select text. `Ctrl+A` selects all of it |
+| `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy, cut and paste. With nothing selected, `Ctrl+C` saves and quits |
+| `Ctrl+Z` `Ctrl+Y` | Undo and redo, a word at a time |
+| `Ctrl+←` `Ctrl+→` | Move by a word |
+| `Home` `End`, `Ctrl+Home` `Ctrl+End` | Go to the start or end of the line, or of the note |
+
+**If another program changes or deletes the note while you're editing it,** neither text is lost. Yours goes into a new note, and quill tells you its id.
+
+**If a note can't be saved,** for example because the disk is full, quill says why and keeps trying. You can go on typing or look at other notes meanwhile. If you quit before it works, your text goes into a file named after the note, in a new `quill-unsaved-…` folder next to quill's settings (or in the temporary folder or your home folder, if that can't be written either). quill prints the path, and shows it each time you open your notes until you move or delete the file.
 
 ## Commands
 

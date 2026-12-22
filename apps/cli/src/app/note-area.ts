@@ -1,4 +1,4 @@
-import { type KeyBinding, type KeyEvent, type PasteEvent, TextareaRenderable } from "@opentui/core";
+import { type KeyBinding, type KeyEvent, type OptimizedBuffer, type PasteEvent, RGBA, TextareaRenderable } from "@opentui/core";
 
 // ctrl+z and the rest of our own keys are in commands.ts.
 /** Keys for moving, selecting and deleting that differ from OpenTUI's, which come from Emacs. */
@@ -42,6 +42,9 @@ export class NoteArea extends TextareaRenderable {
   onEdit: (() => void) | undefined;
   /** Called for Up on the first row, where there's nowhere to go. */
   onTop: (() => void) | undefined;
+  /** Called when text becomes selected, or no longer is. */
+  onSelection: (() => void) | undefined;
+  #selecting = false;
   /** For a title: no new lines. */
   readonly #singleLine: boolean;
   /** How many of OpenTUI's undo points make up each of our steps. */
@@ -61,7 +64,25 @@ export class NoteArea extends TextareaRenderable {
     this.editBuffer.on("content-changed", () => void (this.#touched && this.onEdit?.()));
   }
 
+  /** A title that doesn't fit ends, or begins, in "…". */
+  protected override renderSelf(buffer: OptimizedBuffer): void {
+    super.renderSelf(buffer);
+    if (!this.#singleLine) return;
+    const { offsetX } = this.editorView.getViewport();
+    const more = (x: number) => buffer.setCell(this.x + x, this.y, "…", RGBA.defaultForeground(), RGBA.defaultBackground());
+    if (offsetX > 0) more(0);
+    if (this.editBuffer.getEOL().col - offsetX > this.width) more(this.width - 1);
+  }
+
   override handleKeyPress(key: KeyEvent): boolean {
+    const handled = this.#handle(key);
+    if (this.hasSelection() !== this.#selecting) {
+      this.#selecting = !this.#selecting;
+      this.onSelection?.();
+    }
+    return handled;
+  }
+  #handle(key: KeyEvent): boolean {
     const plain = !key.ctrl && !key.meta && !key.option && !key.super && !key.hyper;
     if (this.#singleLine && plain && ["return", "kpenter", "linefeed", "tab"].includes(key.name)) return false;
     if (this.onTop && plain && key.name === "up" && !key.shift && !this.hasSelection() && this.visualCursor.visualRow === 0) return this.onTop(), true;
