@@ -257,6 +257,29 @@ describe("the 0.2 list keys", () => {
     await quit(t);
   });
 
+  it("opens a match in the editor, and then finds what was typed there", async () => {
+    const { t } = await open([note(1, { title: "Alpha" }), note(2, { title: "Beta" })]);
+    // The letters are also keys of the list and the editor.
+    await t.press("/", ..."alpha");
+    await t.waitFor(/Notes +1\/1/);
+    await t.press(KEY.enter);
+    await t.waitFor("e edit");
+    await t.press("e");
+    await t.waitFor("esc");
+    await t.press(..."quendy ");
+    await t.waitFor("quendy ");
+    await t.press(KEY.escape);
+    await t.waitFor("e edit");
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await t.press("/", ..."quendy");
+    await t.waitFor(/Notes +1\/1/);
+    expect(await t.waitFor("Match: ")).toContain("› Alpha");
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await quit(t);
+  });
+
   it("searches only the chosen notebook, and says when there are more matches than it lists", async () => {
     const { t } = await open(many(250), { columns: 120, rows: 40, notebooks: { Work: ["n00240", "n00250"] } });
     await t.press("/", ..."title");
