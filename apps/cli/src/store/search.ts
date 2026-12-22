@@ -33,6 +33,8 @@ interface State {
   made_by: string;
 }
 const stateOf = (db: Db): State => db.get<State>("SELECT generation, made_by FROM search_state")!;
+/** Instead of the other version that made the index, once this one has saved without it. */
+const OUTDATED = "outdated";
 const inUse = (state: State) => state.made_by === SEARCH_MADE_BY;
 
 /** A note's title and text, as they are in the notes. */
@@ -51,7 +53,7 @@ export function reindex(db: Db, seq: number, before: Text | undefined, after: Te
   // An index that has to be made again would only fail, or get worse.
   if (!inUse(state)) {
     // Another version of quill made it, and could use it again without knowing what changed here.
-    if (state.made_by !== "") setAside(db);
+    if (state.made_by !== "" && state.made_by !== OUTDATED) db.run("UPDATE search_state SET made_by = ?", OUTDATED);
     return;
   }
   if (before && after && before.title === after.title && before.body === after.body) return;
@@ -70,10 +72,13 @@ export function reindex(db: Db, seq: number, before: Text | undefined, after: Te
 
 export const needsRebuild = (db: Db): boolean => !inUse(stateOf(db));
 
+/** Whether a program found it damaged, and it hasn't been made again yet. */
+export const knownDamaged = (db: Db): boolean => stateOf(db).made_by === "";
+
 /** Changes each time the index is made again. */
 export const generationOf = (db: Db): number => stateOf(db).generation;
 
-/** From now on saves leave the index alone, until it's made again. Call it in a transaction. */
+/** The index is damaged: from now on saves leave it alone, until it's made again. Call it in a transaction. */
 export const setAside = (db: Db) => db.run("UPDATE search_state SET made_by = ''");
 
 /** Makes the index again from the notes, reading one at a time. Call it in a transaction. */

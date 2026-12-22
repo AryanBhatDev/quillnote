@@ -300,6 +300,24 @@ describe("a damaged search index", () => {
   });
 });
 
+it("says why the index was made again, also when another program found the reason", async () => {
+  const { dir, store } = await withNotes(note("Alpha", "first words"));
+  const is = (by: string) => {
+    const db = openDatabase(dir, false)!;
+    db.run("UPDATE search_state SET made_by = ?", by);
+    db.close();
+  };
+  const OTHER = "The search index came from another version of quill, so it was made again. The notes are fine.";
+  // What a program that found damage leaves until it's made again.
+  is("");
+  expect([store.search("words").length, store.notice()]).toEqual([1, REBUILT]);
+  is("another");
+  store.create({ title: "Beta", body: "second words" });
+  store.create({ title: "Gamma", body: "third words" });
+  expect([store.search("words").length, store.notice()]).toEqual([3, OTHER]);
+  store.close();
+});
+
 it("finds a note that a version of quill with another index saved in between", async () => {
   const { dir, store } = await withNotes(note("Alpha", "first words"));
   store.close();

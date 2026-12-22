@@ -196,7 +196,8 @@ CREATE TABLE moved_notes (
 ) STRICT, WITHOUT ROWID;
 
 -- Which search tables are in use, and what made them. See searchTables and search.ts.
--- made_by is empty while the index is known to be damaged: saves then leave it alone.
+-- made_by is empty while the index is known to be damaged, and "outdated" once this version saved
+-- without another version's index. Saves then leave it alone.
 CREATE TABLE search_state (
   only INTEGER PRIMARY KEY CHECK (only = 1),
   generation INTEGER NOT NULL,

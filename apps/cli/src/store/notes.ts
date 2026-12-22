@@ -2,7 +2,7 @@ import { createNote, type NewNote, type Note, type NoteChanges, type NoteSummary
 import { QuillError } from "../errors.js";
 import { type Db, failureOf } from "./driver.js";
 import { checkpointIfLarge, checkVersion, explain, openDatabase, transaction } from "./open.js";
-import { dropOld, generationOf, type Hit, highlighter, lookUp, mayContain, needsRebuild, NoIndex, readTitles, rebuild, reindex, setAside, type Text, type Titles } from "./search.js";
+import { dropOld, generationOf, type Hit, highlighter, knownDamaged, lookUp, mayContain, needsRebuild, NoIndex, readTitles, rebuild, reindex, setAside, type Text, type Titles } from "./search.js";
 
 /** A notebook, in the order and at the depth it's shown. */
 export interface Notebook {
@@ -166,9 +166,10 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
     let why = "The search index was damaged, so quill made it again from your notes.";
     try {
       const wanted = transaction(open, () => {
-        if (needsRebuild(open)) why = "The search index came from another version of quill, so it was made again.";
-        else if (generationOf(open) !== used) return false;
-        setAside(open);
+        if (needsRebuild(open)) {
+          if (!knownDamaged(open)) why = "The search index came from another version of quill, so it was made again.";
+        } else if (generationOf(open) !== used) return false;
+        else setAside(open);
         return true;
       });
       // Every program that found the damage waits here, and only the first has anything to do.
