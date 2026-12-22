@@ -276,7 +276,7 @@ export class App {
     } catch (error) {
       if (error instanceof Cancelled) this.say({ kind: "info", text: error.message });
       else if (error instanceof QuillError) this.say({ kind: "error", text: error.message, hint: error.hint });
-      else this.say({ kind: "error", text: `Something went wrong: ${error instanceof Error ? error.message : String(error)}`, hint: "Nothing was changed. Try again." });
+      else this.say({ kind: "error", text: `Something went wrong: ${error instanceof Error ? error.message : String(error)}`, hint: "Check the note before you try again." });
     } finally {
       this.#busy = false;
     }

@@ -25,18 +25,22 @@ export const openScreen: OpenScreen = async () => {
   const early: Buffer[] = [];
   const keep = (data: Buffer | string) => void early.push(Buffer.from(data));
   process.stdin.on("data", keep);
-  const { createCliRenderer } = await import("@opentui/core");
   const { promise: ended, resolve, reject } = Promise.withResolvers<number>();
   ended.catch(() => {});
-  const renderer = await createCliRenderer({
-    exitOnCtrlC: false,
-    exitSignals: [],
-    consoleMode: "disabled",
-    openConsoleOnError: false,
-    // Until #42 the terminal's own selection keeps working.
-    useMouse: false,
-    maxFps: 120,
-  }).catch((error: unknown) => {
+  const start = async () => {
+    const { createCliRenderer } = await import("@opentui/core");
+    return createCliRenderer({
+      exitOnCtrlC: false,
+      exitSignals: [],
+      consoleMode: "disabled",
+      openConsoleOnError: false,
+      // Until #42 the terminal's own selection keeps working.
+      useMouse: false,
+      maxFps: 120,
+    });
+  };
+  // Loading OpenTUI can fail too, when its library doesn't fit the system.
+  const renderer = await start().catch((error: unknown) => {
     process.stdin.off("data", keep);
     process.stdin.pause();
     process.stdin.setRawMode?.(false);
