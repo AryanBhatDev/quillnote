@@ -1,5 +1,17 @@
 import type { App } from "./app.js";
-import type { Pane } from "./layout.js";
+
+/**
+ * What the keys go to: a pane, or something that takes them over, such as a
+ * text field. A new one starts with no keys, so it can't set off what's under it.
+ */
+export type Context = "notebooks" | "notes" | "preview" | "search" | "editor" | "title";
+type Keys = Partial<Record<Context, readonly string[]>>;
+
+/** The same keys in every pane. */
+const panes = (...keys: string[]): Keys => ({ notebooks: keys, notes: keys, preview: keys });
+
+/** The same keys in the note's text and its title. */
+const writing = (...keys: string[]): Keys => ({ editor: keys, title: keys });
 
 /**
  * Everything the user can do, once. Which key does what, and the hints in the
@@ -9,11 +21,8 @@ import type { Pane } from "./layout.js";
 export interface Command {
   id: string;
   title: string;
-  keys: readonly string[];
-  /** The keys that still do this while letters go to a text field. */
-  typing?: readonly string[];
-  /** The panes where it applies. Everywhere, if left out. */
-  panes?: readonly Pane[];
+  /** Its keys in each context. It has none in a context that's left out. */
+  keys: Keys;
   /** Its word in the footer. Commands with the same word share one hint, like ↑↓ move. */
   hint?: string | ((app: App) => string | undefined);
   /** Why it can't be done now. */
@@ -25,34 +34,42 @@ const needsNote = (app: App) => (app.selectedNote ? undefined : "No note is sele
 
 /** In the footer's order. */
 export const COMMANDS: readonly Command[] = [
-  { id: "note.new", title: "New note", keys: ["n"], hint: "new", run: (app) => app.newNote() },
-  { id: "note.edit", title: "Edit note in your editor", keys: ["e"], hint: "edit", unavailable: needsNote, run: (app) => app.editNote() },
-  { id: "note.delete", title: "Delete note", keys: ["d"], hint: "delete", unavailable: needsNote, run: (app) => app.deleteNote() },
-  { id: "note.copy", title: "Copy note text", keys: ["y"], hint: "copy", unavailable: needsNote, run: (app) => app.copyNote() },
-  { id: "search.start", title: "Search notes", keys: ["/"], hint: "search", run: (app) => app.startSearch() },
-  { id: "move.up", title: "Move up", keys: ["up", "k"], typing: ["up"], hint: "move", run: (app) => app.move(-1) },
-  { id: "move.down", title: "Move down", keys: ["down", "j"], typing: ["down"], hint: "move", run: (app) => app.move(1) },
-  { id: "note.scrollDown", title: "Scroll the note down", keys: ["J", "shift+down"], hint: (app) => scrolls(app), run: (app) => app.scrollNote(1) },
-  { id: "note.scrollUp", title: "Scroll the note up", keys: ["K", "shift+up"], hint: (app) => scrolls(app), run: (app) => app.scrollNote(-1) },
-  { id: "search.finish", title: "Keep the matches", keys: [], typing: ["return"], hint: "done", run: (app) => app.finishSearch() },
-  { id: "pane.open", title: "Open", keys: ["return"], panes: ["notebooks", "notes"], hint: "open", run: (app) => app.focusBy(1) },
-  { id: "pane.next", title: "Next pane", keys: ["tab"], hint: "next pane", run: (app) => app.focusBy(1, { around: true }) },
-  { id: "pane.previous", title: "Previous pane", keys: ["shift+tab"], run: (app) => app.focusBy(-1, { around: true }) },
-  { id: "pane.right", title: "Pane to the right", keys: ["right", "l"], run: (app) => app.focusBy(1) },
-  { id: "pane.left", title: "Pane to the left", keys: ["left", "h"], run: (app) => app.focusBy(-1) },
-  { id: "back", title: "Back", keys: ["escape"], typing: ["escape"], hint: (app) => (app.search ? "clear" : app.focus === "note" ? "back" : undefined), run: (app) => app.back() },
-  { id: "move.pageDown", title: "Page down", keys: ["pagedown"], typing: ["pagedown"], run: (app) => app.page(1) },
-  { id: "move.pageUp", title: "Page up", keys: ["pageup"], typing: ["pageup"], run: (app) => app.page(-1) },
-  { id: "move.first", title: "Go to the top", keys: ["g", "home"], run: (app) => app.move(-Infinity) },
-  { id: "move.last", title: "Go to the bottom", keys: ["G", "end"], run: (app) => app.move(Infinity) },
-  { id: "quit", title: "Quit", keys: ["q", "ctrl+c"], typing: ["ctrl+c"], hint: "quit", run: (app) => app.quit() },
+  { id: "note.new", title: "New note", keys: panes("n"), hint: "new", run: (app) => app.newNote() },
+  { id: "note.edit", title: "Edit note", keys: { ...panes("e"), notes: ["e", "return"], preview: ["e", "return"] }, hint: "edit", unavailable: needsNote, run: (app) => app.startEditing() },
+  { id: "note.delete", title: "Delete note", keys: panes("d"), hint: "delete", unavailable: needsNote, run: (app) => app.deleteNote() },
+  { id: "note.copy", title: "Copy note text", keys: panes("y"), hint: "copy", unavailable: needsNote, run: (app) => app.copyNote() },
+  { id: "search.start", title: "Search notes", keys: panes("/"), hint: "search", run: (app) => app.startSearch() },
+  { id: "move.up", title: "Move up", keys: { ...panes("up", "k"), search: ["up"] }, hint: "move", run: (app) => app.move(-1) },
+  { id: "move.down", title: "Move down", keys: { ...panes("down", "j"), search: ["down"] }, hint: "move", run: (app) => app.move(1) },
+  { id: "note.scrollDown", title: "Scroll the note down", keys: panes("J", "shift+down"), hint: (app) => scrolls(app), run: (app) => app.scrollNote(1) },
+  { id: "note.scrollUp", title: "Scroll the note up", keys: panes("K", "shift+up"), hint: (app) => scrolls(app), run: (app) => app.scrollNote(-1) },
+  { id: "search.finish", title: "Keep the matches", keys: { search: ["return"] }, hint: "done", run: (app) => app.finishSearch() },
+  { id: "pane.open", title: "Open", keys: { notebooks: ["return"] }, hint: "open", run: (app) => app.focusBy(1) },
+  { id: "editor.leave", title: "Stop editing", keys: writing("escape"), hint: "done", run: (app) => app.stopEditing() },
+  { id: "editor.title", title: "Edit the title", keys: { editor: ["ctrl+t"] }, hint: "title", run: (app) => app.editField("title") },
+  { id: "editor.text", title: "Edit the text", keys: { title: ["return", "down", "tab", "ctrl+t"] }, hint: "text", run: (app) => app.editField("text") },
+  { id: "editor.undo", title: "Undo", keys: writing("ctrl+z"), hint: "undo", run: (app) => app.undo() },
+  { id: "editor.redo", title: "Redo", keys: writing("ctrl+y"), hint: "redo", run: (app) => app.redo() },
+  { id: "editor.cut", title: "Cut", keys: writing("ctrl+x"), hint: "cut", run: (app) => app.cut() },
+  { id: "editor.paste", title: "Paste", keys: writing("ctrl+v"), hint: "paste", run: (app) => app.paste() },
+  { id: "pane.next", title: "Next pane", keys: panes("tab"), hint: "next pane", run: (app) => app.focusBy(1, { around: true }) },
+  { id: "pane.previous", title: "Previous pane", keys: panes("shift+tab"), run: (app) => app.focusBy(-1, { around: true }) },
+  { id: "pane.right", title: "Pane to the right", keys: panes("right", "l"), run: (app) => app.focusBy(1) },
+  { id: "pane.left", title: "Pane to the left", keys: panes("left", "h"), run: (app) => app.focusBy(-1) },
+  { id: "back", title: "Back", keys: { ...panes("escape"), search: ["escape"] }, hint: (app) => (app.search ? "clear" : app.focus === "note" ? "back" : undefined), run: (app) => app.back() },
+  { id: "move.pageDown", title: "Page down", keys: { ...panes("pagedown"), search: ["pagedown"] }, run: (app) => app.page(1) },
+  { id: "move.pageUp", title: "Page up", keys: { ...panes("pageup"), search: ["pageup"] }, run: (app) => app.page(-1) },
+  { id: "move.first", title: "Go to the top", keys: panes("g", "home"), run: (app) => app.move(-Infinity) },
+  { id: "move.last", title: "Go to the bottom", keys: panes("G", "end"), run: (app) => app.move(Infinity) },
+  { id: "note.editOutside", title: "Edit note in your own editor", keys: panes("E"), hint: "your editor", unavailable: needsNote, run: (app) => app.editOutside() },
+  // In the editor, ctrl+c copies when text is selected.
+  { id: "quit", title: "Quit", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], ...writing("ctrl+c") }, hint: (app) => (app.selecting ? "copy" : "quit"), run: (app) => (app.editing && app.copySelection() ? undefined : app.quit()) },
 ];
 
 const scrolls = (app: App) => (app.focus !== "note" && app.maxScroll > 0 ? "scroll" : undefined);
 
 /** The keys that do `command` right now. */
-const keysNow = (command: Command, app: App): readonly string[] =>
-  command.panes && !command.panes.includes(app.focus) ? [] : app.search?.typing ? (command.typing ?? []) : command.keys;
+const keysNow = (command: Command, app: App): readonly string[] => command.keys[app.context] ?? [];
 
 /** Does what `key` means right now. False when it means nothing, so a text field can have it. */
 export function press(app: App, key: string): boolean {

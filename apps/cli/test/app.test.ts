@@ -329,11 +329,11 @@ describe("the 0.2 list keys", () => {
     await quit(t);
   });
 
-  it("e opens the editor and saves what it wrote", async () => {
+  it("E opens the user's editor and saves what it wrote", async () => {
     const editor = join(await tempDir(), "editor");
     await writeFile(editor, `#!/bin/sh\nprintf -- '---\\ntitle: Edited\\n---\\n\\nnew text\\n' > "$1"\n`, { mode: 0o755 });
     const { t, dir } = await open(many(2), { env: { EDITOR: editor, PATH: process.env.PATH } });
-    await t.press("j", "e");
+    await t.press("j", "E");
     await t.waitFor("✓ Saved n00002  Edited");
     expect(t.screen()).toContain("› Edited");
     expect(t.screen()).toContain("new text");

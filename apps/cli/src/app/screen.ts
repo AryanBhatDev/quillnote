@@ -47,14 +47,16 @@ export const openScreen: OpenScreen = async () => {
     throw error;
   });
 
+  /** The signal that came while another program had the terminal. */
+  let whileLent: NodeJS.Signals | undefined;
   const handlers = Object.entries(SIGNALS).map(([name, code]) => {
     const signal = name as NodeJS.Signals;
     const handler = () => {
       if (renderer.controlState !== "explicit_suspended") return resolve(code);
-      // Ctrl+C in an editor reaches quill too, and is the editor's. Anything else ends quill as it would any program.
+      // Ctrl+C in an editor reaches quill too, and is the editor's. Anything else ends quill as it would any program, once there's no text left to save.
       if (signal === "SIGINT") return;
-      process.off(signal, handler);
-      process.kill(process.pid, signal);
+      whileLent = signal;
+      resolve(code);
     };
     process.on(signal, handler);
     return () => process.off(signal, handler);
@@ -62,6 +64,9 @@ export const openScreen: OpenScreen = async () => {
   // Without these, Bun would print the error on the app's screen and leave the terminal in raw mode.
   process.on("uncaughtException", reject);
   process.on("unhandledRejection", reject);
+  // bin.ts exits at once when nobody reads the output any more. Here there may be text to save first.
+  const outputs = [process.stdout, process.stderr].map((stream) => ({ stream, before: stream.listeners("error") as ((error: Error) => void)[] }));
+  for (const { stream } of outputs) stream.removeAllListeners("error").on("error", reject);
 
   return {
     renderer,
@@ -73,11 +78,21 @@ export const openScreen: OpenScreen = async () => {
     },
     async close() {
       process.stdin.off("data", keep);
+      if (whileLent) {
+        // The terminal isn't quill's to give back, and what has it would keep quill running.
+        for (const remove of handlers) remove();
+        process.kill(process.pid, whileLent);
+        await new Promise(() => {});
+      }
       renderer.destroy();
       await renderer.closed.catch(() => {});
       for (const remove of handlers) remove();
       process.off("uncaughtException", reject);
       process.off("unhandledRejection", reject);
+      for (const { stream, before } of outputs) {
+        stream.off("error", reject);
+        for (const listener of before) stream.on("error", listener);
+      }
     },
   };
 };
