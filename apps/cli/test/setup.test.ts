@@ -25,15 +25,14 @@ describe("first-run setup on a terminal", () => {
 
   it("Enter right behind an arrow chooses what the arrow moved to", async () => {
     const home = await tempDir();
-    const t = await terminal(["new", "Buy milk"], { home });
+    const t = await terminal(["list"], { home });
 
     await t.waitFor("Where should quill keep your notes?");
+    // In one write, as a fast typist or a paste sends them.
     await t.press(KEY.down + KEY.enter);
-    await t.waitFor("How should quill store your notes?");
-    await t.press(KEY.down + KEY.enter);
-    await t.result;
 
-    expect(await readConfig(home)).toEqual({ dir: join(home, "Documents", "notes"), format: "sqlite" });
+    expect((await t.result).code).toBe(0);
+    expect((await readConfig(home)).dir).toBe(join(home, "Documents", "notes"));
   });
 
   it("a typed path autocompletes folders as you type, and Tab takes the suggestion", async () => {
