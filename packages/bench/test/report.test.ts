@@ -32,4 +32,10 @@ describe("the limits on a noisy machine", () => {
     expect(result.known).toEqual(["search: the best time was 4000 ms, and the limit is 10 ms (#37)"]);
     expect(result.fixed).toEqual(["startup"]);
   });
+
+  it("still fails for a known failure without a ticket", () => {
+    const result = certainlyOver({ runs: [run({ search: [4000] })] }, { search: "slow for now" });
+    expect(result.failures).toHaveLength(1);
+    expect(result.known).toEqual([]);
+  });
 });

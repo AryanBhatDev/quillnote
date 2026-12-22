@@ -8,7 +8,9 @@ Take notes from your terminal. Browse and search them in a full-screen view, or 
 
 ## Install
 
-Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors. On Windows, install it inside [WSL](https://learn.microsoft.com/windows/wsl/install).
+Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors.
+
+**Windows:** set up [WSL](https://learn.microsoft.com/windows/wsl/install) and run one of these inside it. quill doesn't run on Windows itself: npm refuses to install it there, bun skips it, and pnpm installs it but it can't start.
 
 ```bash
 npm install -g quillnote
@@ -38,7 +40,7 @@ The [user guide](apps/cli/README.md) covers every command, key and setting.
 
 - **CLI:** TypeScript, compiled with [Bun](https://bun.sh) into one program per platform, with [Ink](https://github.com/vadimdemedes/ink) (React for the terminal) drawing the interactive screens.
 - **Storage:** one SQLite database, through Bun's built-in driver, with a full-text index.
-- **Search:** the notes view has its own fzf-style fuzzy matcher, in [`fuzzy.ts`](apps/cli/src/tui/fuzzy.ts).
+- **Search:** the notes view has its own fzf-style fuzzy matcher, in [`fuzzy.ts`](apps/cli/src/fuzzy.ts).
 - **Website:** Next.js and Tailwind CSS, with a Rive animation in the hero.
 - **Tests:** Vitest for the CLI and site, plus Playwright for the site in a real browser.
 

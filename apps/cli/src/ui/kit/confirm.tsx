@@ -1,4 +1,4 @@
-import { useInput } from "ink";
+import { useKeys } from "./keys.js";
 import { Prompt } from "./screen.js";
 import { Select } from "./select.js";
 
@@ -14,7 +14,7 @@ export interface ConfirmProps {
 
 /** A yes/no question whose choice is the verb. Cancel is focused first; y and n answer directly, Esc cancels. */
 export function Confirm({ question, detail, verb, onSubmit }: ConfirmProps) {
-  useInput((input, key) => {
+  useKeys((input, key) => {
     if (input === "y" || input === "Y") onSubmit(true);
     else if (input === "n" || input === "N" || key.escape) onSubmit(false);
   });

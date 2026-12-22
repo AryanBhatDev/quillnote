@@ -110,11 +110,11 @@ function unknownCommand(name: string): UsageError {
 function inkRenderer(options: RunOptions): Renderer {
   const stdin = options.stdin as Readable & Partial<Pick<ReadStream, "isTTY" | "setRawMode">>;
   return async (tree, { fullScreen = false } = {}) => {
-    const { render } = await import("ink");
     // Ink draws first and asks for raw mode a moment later. A key pressed in
     // between went to the terminal's line editor: Enter did nothing, and Ctrl+C
     // killed quill instead of cancelling. Ink turns raw mode off again itself.
     if (stdin.isTTY) stdin.setRawMode?.(true);
+    const { render } = await import("ink");
     return render(tree, {
       alternateScreen: fullScreen,
       stdin: options.stdin,

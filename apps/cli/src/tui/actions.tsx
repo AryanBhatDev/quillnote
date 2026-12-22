@@ -1,9 +1,9 @@
-import { Box, Text, useInput } from "ink";
+import { Box, Text } from "ink";
 import { useCallback, useEffect, useState } from "react";
 import { QuillError } from "../errors.js";
 import type { NoteSummary } from "../note.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
-import { Confirm, ErrorBox, KeyHints, Prompt, StatusLine, TextField, type Status } from "../ui/kit/index.js";
+import { Confirm, ErrorBox, KeyHints, Prompt, StatusLine, TextField, type Status, useKeys } from "../ui/kit/index.js";
 
 /**
  * The TUI's write actions. Each one is a task that takes over the notes
@@ -64,7 +64,7 @@ export const DELETE_KEYS = [
 
 /** `d`: the kit's confirmation, naming the note. Esc, n and Ctrl+C cancel. */
 export function DeleteQuestion({ note, onAnswer }: { note: NoteSummary; onAnswer(confirmed: boolean): void }) {
-  useInput((input, key) => {
+  useKeys((input, key) => {
     if (key.ctrl && input === "c") onAnswer(false);
   });
   return (
@@ -103,7 +103,7 @@ export interface NewNoteBoxProps {
  */
 export function NewNoteBox({ title, draft, onTitle, onSave, onCancel }: NewNoteBoxProps) {
   const [empty, setEmpty] = useState(false);
-  useInput((input, key) => {
+  useKeys((input, key) => {
     if (key.escape || (key.ctrl && input === "c")) onCancel();
   });
   return (
