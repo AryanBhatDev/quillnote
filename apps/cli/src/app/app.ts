@@ -4,6 +4,7 @@ import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
 import type { Notebook, Notes, OpenNote } from "../store/notes.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
+import type { Context } from "./commands.js";
 import { clamp, type Layout, layoutFor, type Pane, PANES, scrollTop } from "./layout.js";
 import { search } from "./search.js";
 
@@ -108,6 +109,11 @@ export class App {
   }
   get maxScroll(): number {
     return Math.max(0, this.noteLines - this.noteRows);
+  }
+  /** What the keys go to. */
+  get context(): Context {
+    if (this.search?.typing) return "search";
+    return this.focus === "note" ? "preview" : this.focus;
   }
   /** Whether another program has the terminal, or a question is open. */
   get busy(): boolean {
