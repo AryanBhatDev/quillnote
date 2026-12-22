@@ -1,7 +1,16 @@
+import { normaliseTags } from "./note.js";
+
 /** A tag with how many notes have it or a tag under it. */
 export interface TagCount {
   tag: string;
   notes: number;
+}
+
+/** Tags as typed in a field that had `before`. New ones lose a # and empty parts; ones 0.2 wrote differently stay as they are. */
+export function typedTags(text: string, before: readonly string[]): string[] {
+  const known = new Set(before);
+  const tidy = (tag: string) => tag.replace(/^#+/, "").split("/").map((part) => part.trim()).filter(Boolean).join("/");
+  return normaliseTags(normaliseTags([text]).map((tag) => (known.has(tag) ? tag : tidy(tag))));
 }
 
 /** `work/api/v2` is inside `work` and `work/api`. */

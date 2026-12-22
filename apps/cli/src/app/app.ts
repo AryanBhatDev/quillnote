@@ -92,9 +92,9 @@ export class App {
   search: Search | undefined;
   /** The note in the editor. */
   editing: EditSession | undefined;
-  /** The text area the keys go to: the text's, or the title's. On screen while editing, once it has been drawn. */
+  /** The text area the keys go to: the text's, the title's or the tags'. On screen while editing, once it has been drawn. */
   area: TextArea | undefined;
-  #fields: { text: TextArea; title: TextArea } | undefined;
+  #fields: { text: TextArea; title: TextArea; tags: TextArea } | undefined;
   /** The line the cursor is on, and how many there are. */
   cursor = { line: 1, lines: 1 };
   message: Message | undefined;
@@ -122,7 +122,7 @@ export class App {
   /** The user has been told that quitting leaves text that couldn't be saved. */
   #warned = false;
   /** The files written so far for text that couldn't be saved, and what's in them. */
-  readonly #kept = new Map<EditSession, { file: string; title: string; body: string }>();
+  readonly #kept = new Map<EditSession, { file: string; title: string; tags: string; body: string }>();
 
   constructor(
     private readonly store: Notes,
@@ -164,7 +164,7 @@ export class App {
   /** What the keys go to. */
   get context(): Context {
     if (this.prompt) return this.prompt.kind;
-    if (this.editing) return this.area && this.area === this.#fields?.title ? "title" : "editor";
+    if (this.editing) return this.area && this.area === this.#fields?.title ? "title" : this.area && this.area === this.#fields?.tags ? "tags" : "editor";
     if (this.search?.typing) return "search";
     return this.focus === "note" ? "preview" : this.focus;
   }
@@ -500,13 +500,14 @@ export class App {
     void session.flush().then(() => this.#settle(session));
   }
   /** The text areas are on screen and have the text and the title. */
-  attach(text: TextArea, title: TextArea): void {
+  attach(text: TextArea, title: TextArea, tags: TextArea): void {
     const session = this.editing;
     if (!session) return;
-    this.#fields = { text, title };
+    this.#fields = { text, title, tags };
     this.area = text;
     text.onEdit = () => session.edited();
     title.onEdit = () => session.retitle(title.plainText);
+    tags.onEdit = () => session.retag(tags.plainText);
     session.attach(() => text.plainText);
     text.focus();
   }
@@ -514,12 +515,12 @@ export class App {
   detach(area = this.#fields?.text): void {
     const fields = this.#fields;
     if (!fields || fields.text !== area) return;
-    fields.text.onEdit = fields.title.onEdit = undefined;
+    fields.text.onEdit = fields.title.onEdit = fields.tags.onEdit = undefined;
     this.#fields = this.area = undefined;
     this.editing?.detach();
   }
-  /** Moves the keys to the title or the text. */
-  editField(name: "text" | "title"): void {
+  /** Moves the keys to the title, the tags or the text. */
+  editField(name: "text" | "title" | "tags"): void {
     if (!this.#fields) return;
     this.area = this.#fields[name];
     this.area.focus();
@@ -620,8 +621,9 @@ export class App {
       const { note } = session;
       try {
         let kept = this.#kept.get(session);
-        if (kept?.title !== note.title || kept.body !== note.body) {
-          kept = { file: await this.host.rescue(note), title: note.title, body: note.body };
+        const tags = note.tags.join();
+        if (kept?.title !== note.title || kept.tags !== tags || kept.body !== note.body) {
+          kept = { file: await this.host.rescue(note), title: note.title, tags, body: note.body };
           this.#kept.set(session, kept);
         }
         files.push(kept.file);

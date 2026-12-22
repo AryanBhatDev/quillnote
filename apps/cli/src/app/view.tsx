@@ -72,7 +72,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
                   <Empty lines={noNotes(app)} width={width} theme={theme} />
                 )
               ) : app.editing ? (
-                <NoteEditor key={editorKey(app.editing)} titleFocused={app.context === "title"} app={app} session={app.editing} details={app.editing.details} width={width} height={layout.height} theme={theme} />
+                <NoteEditor key={editorKey(app.editing)} titleFocused={app.context === "title"} tagsFocused={app.context === "tags"} app={app} session={app.editing} details={app.editing.details} width={width} height={layout.height} theme={theme} />
               ) : app.opened ? (
                 <NoteText app={app} opened={app.opened} hit={app.hit} scroll={app.scroll} width={width} height={layout.height} theme={theme} />
               ) : (
@@ -288,21 +288,25 @@ function Details({ note: { id, updatedAt, tags, notebook, favorite, pinned, arch
 }
 
 /** The note in the editor. The text area owns the text: nothing here reads it or draws again when it's typed in. */
-const NoteEditor = memo(function NoteEditor({ app, titleFocused, session, details, width, height, theme }: { app: App; titleFocused: boolean; session: EditSession; details: Omit<OpenNote, "body">; width: number; height: number; theme: Theme }) {
+const NoteEditor = memo(function NoteEditor({ app, titleFocused, tagsFocused, session, details, width, height, theme }: { app: App; titleFocused: boolean; tagsFocused: boolean; session: EditSession; details: Omit<OpenNote, "body">; width: number; height: number; theme: Theme }) {
   const area = useRef<NoteArea>(null);
   const title = useRef<NoteArea>(null);
+  const tags = useRef<NoteArea>(null);
   const [note] = useState(() => session.note);
   // Bold like a heading, and underlined like a field while the keys go there, so it doesn't take colour to see it.
   useLayoutEffect(() => {
     if (title.current) title.current.attributes = titleFocused ? theme.strong.attributes | theme.match.attributes : theme.strong.attributes;
-  }, [titleFocused, theme]);
+    if (tags.current) tags.current.attributes = tagsFocused ? theme.match.attributes : theme.dim.attributes;
+  }, [titleFocused, tagsFocused, theme]);
+  // The id changes when a conflict puts the text into a new note.
+  const before = `${details.id} · tags: `;
   const [wrap] = useState(() => wrapFor(note.body));
   useLayoutEffect(() => {
     const mounted = area.current;
-    if (!mounted || !title.current) return;
-    app.attach(mounted, title.current);
+    if (!mounted || !title.current || !tags.current) return;
+    app.attach(mounted, title.current, tags.current);
     mounted.onTop = () => app.editField("title");
-    mounted.onSelection = title.current.onSelection = () => app.selectionChanged();
+    mounted.onSelection = title.current.onSelection = tags.current.onSelection = () => app.selectionChanged();
     mounted.onCursorChange = ({ line }) => app.cursorAt(line + 1, mounted.lineCount);
     app.cursorAt(1, mounted.lineCount);
     return () => app.detach(mounted);
@@ -310,7 +314,10 @@ const NoteEditor = memo(function NoteEditor({ app, titleFocused, session, detail
   return (
     <box flexDirection="column" width={width} height={height}>
       <note-area ref={title} singleLine initialValue={note.title} placeholder={note.title} width={width} height={1} flexShrink={0} wrapMode="none" textColor={FOREGROUND} focusedTextColor={theme.focus.fg ?? FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" {...theme.selection} />
-      <Details note={details} width={width} theme={theme} />
+      <box flexDirection="row" height={1} flexShrink={0}>
+        <text width={before.length} height={1} wrapMode="none" content={styled(chunk(before, theme.dim))} />
+        <note-area ref={tags} singleLine initialValue={note.tags.join(", ")} placeholder="none yet" width={Math.max(1, width - before.length)} height={1} flexShrink={0} wrapMode="none" textColor={FOREGROUND} focusedTextColor={theme.focus.fg ?? FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" {...theme.selection} />
+      </box>
       <note-area ref={area} initialValue={note.body} width={width} height={Math.max(1, height - 2)} wrapMode={wrap} textColor={FOREGROUND} focusedTextColor={FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" {...theme.selection} />
     </box>
   );

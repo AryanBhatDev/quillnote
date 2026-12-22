@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
 import { openNotes, type Notes } from "../src/store/notes.js";
@@ -26,7 +27,7 @@ async function open(notes: readonly Note[], { notebooks = {}, before, ...options
   if (before) disk(before);
   const t = await terminal([], { ...options, env: { NOTE_DIR: dir, ...options.env } });
   await t.waitFor("q quit");
-  return { t, disk };
+  return { t, disk, dir };
 }
 type App = Awaited<ReturnType<typeof open>>["t"];
 /** A pane's rows, without the selection's mark. */
@@ -173,4 +174,59 @@ describe("a note", () => {
     expect(pane(t, 1).join(" ")).toContain("Nothing is archived.");
     expect(disk((store) => store.get("n00003"))).toMatchObject({ pinned: true, archivedAt: null });
   });
+});
+
+describe("the tags field in the editor", () => {
+  const toTags = async (t: App) => {
+    await t.press("e", "\x14", "\x14");
+    await t.waitFor("tags:");
+  };
+  const tagsOf = (disk: Awaited<ReturnType<typeof open>>["disk"], id = "n00001") => disk((store) => store.get(id)?.tags);
+
+  it("saves tags as typed, without a # or empty parts, and leaves odd ones from 0.2 alone", async () => {
+    const { t, disk } = await open([note(1, ["#urgent", "a//b"])]);
+    await toTags(t);
+    await t.press(KEY.end, ", #Work//API/, home,, home");
+    await expect.poll(() => tagsOf(disk)).toEqual(["#urgent", "a//b", "work/api", "home"]);
+    await t.press(KEY.enter, "more ");
+    await expect.poll(() => disk((store) => store.get("n00001")?.body)).toBe("more Text of 1");
+    await t.press(KEY.escape);
+    await t.waitFor("▸ #work");
+    expect(tagsOf(disk)).toHaveLength(4);
+  });
+
+  it("keeps a tag that can't be saved, says why, and puts it in the file when quitting", async () => {
+    const { t, disk } = await open([note(1)]);
+    await toTags(t);
+    await t.press("x".repeat(33));
+    await t.waitFor(/Not saved: The tag .* is 33 characters long; the limit is 32/);
+    await t.press(KEY.ctrlC);
+    await t.waitFor("Press ctrl+c again");
+    await t.press(KEY.ctrlC);
+    const { stderr } = await t.result;
+    const file = /They're in (\S+\.md)/.exec(stderr)![1]!;
+    expect(await readFile(file, "utf8")).toContain("x".repeat(33));
+    expect(tagsOf(disk)).toEqual([]);
+  });
+
+  it("puts them in the new note when another program changed this one", async () => {
+    const { t, disk } = await open([note(1, ["old"])]);
+    await toTags(t);
+    disk((store) => store.update("n00001", 1, { title: "Theirs", body: "theirs", tags: ["theirs"] }));
+    await t.press(KEY.end, ", mine");
+    await t.waitFor("Your text is in a new note");
+    expect(tagsOf(disk)).toEqual(["theirs"]);
+    expect(disk((store) => store.list()).find(({ title }) => title === "Title 1")?.tags).toEqual(["old", "mine"]);
+  });
+});
+
+it("quill new -n asks for the note, then saves it in that notebook", async () => {
+  const { disk, dir } = await open([note(1)], { notebooks: { Job: [] } });
+  const t = await terminal(["new", "-n", "job"], { env: { NOTE_DIR: dir } });
+  await t.waitFor("Title");
+  await t.press("Asked", KEY.enter);
+  await t.waitFor("Body");
+  await t.press("text", KEY.enter);
+  expect((await t.result).code).toBe(0);
+  expect(disk((store) => store.list()[0])).toMatchObject({ title: "Asked", notebook: { path: "Job" } });
 });

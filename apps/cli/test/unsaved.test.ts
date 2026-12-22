@@ -56,7 +56,7 @@ async function start(count = 3) {
     app.startEditing();
     text = area(app.editing!.note.body);
     title = area(app.editing!.note.title);
-    app.attach(text, title);
+    app.attach(text, title, area(""));
   };
   const type = (to: string) => (Object.assign(text, { plainText: to }), text.onEdit!());
   const retitle = (to: string) => (Object.assign(title, { plainText: to }), title.onEdit!());

@@ -4,14 +4,14 @@ import type { App } from "./app.js";
  * What the keys go to: a pane, or something that takes them over, such as a
  * text field. A new one starts with no keys, so it can't set off what's under it.
  */
-export type Context = "notebooks" | "notes" | "preview" | "search" | "editor" | "title" | "name" | "choose" | "confirm";
+export type Context = "notebooks" | "notes" | "preview" | "search" | "editor" | "title" | "tags" | "name" | "choose" | "confirm";
 type Keys = Partial<Record<Context, readonly string[]>>;
 
 /** The same keys in every pane. */
 const panes = (...keys: string[]): Keys => ({ notebooks: keys, notes: keys, preview: keys });
 
-/** The same keys in the note's text and its title. */
-const writing = (...keys: string[]): Keys => ({ editor: keys, title: keys });
+/** The same keys in the note's text, its title and its tags. */
+const writing = (...keys: string[]): Keys => ({ editor: keys, title: keys, tags: keys });
 
 /**
  * Everything the user can do, once. Which key does what, and the hints in the
@@ -64,8 +64,9 @@ export const COMMANDS: readonly Command[] = [
   { id: "prompt.submit", title: "Answer the question", description: "Does what the question at the bottom asks.", keys: { name: ["return"], choose: ["return"], confirm: ["y"] }, hint: (app) => (app.prompt?.kind === "confirm" ? "yes, delete" : app.prompt?.kind === "choose" ? (app.options.length > 0 ? "choose" : undefined) : "done"), unavailable: (app) => (app.prompt ? undefined : "No question is open."), run: (app) => app.submitPrompt() },
   { id: "prompt.cancel", title: "Cancel the question", description: "Closes the question at the bottom and changes nothing.", keys: { name: ["escape"], choose: ["escape"], confirm: ["escape", "n"] }, hint: "cancel", unavailable: (app) => (app.prompt ? undefined : "No question is open."), run: (app) => app.cancelPrompt() },
   { id: "editor.leave", title: "Stop editing", keys: writing("escape"), hint: "done", run: (app) => app.stopEditing() },
-  { id: "editor.title", title: "Edit the title", keys: { editor: ["ctrl+t"] }, hint: "title", run: (app) => app.editField("title") },
-  { id: "editor.text", title: "Edit the text", keys: { title: ["return", "down", "tab", "ctrl+t"] }, hint: "text", run: (app) => app.editField("text") },
+  { id: "editor.title", title: "Edit the title", keys: { editor: ["ctrl+t"], tags: ["up"] }, hint: "title", run: (app) => app.editField("title") },
+  { id: "editor.tags", title: "Edit the tags", description: "Moves the cursor to the tags, which are separated by commas.", keys: { title: ["tab", "ctrl+t"] }, hint: "tags", run: (app) => app.editField("tags") },
+  { id: "editor.text", title: "Edit the text", keys: { title: ["return", "down"], tags: ["return", "down", "tab", "ctrl+t"] }, hint: "text", run: (app) => app.editField("text") },
   { id: "editor.undo", title: "Undo", keys: writing("ctrl+z"), hint: "undo", run: (app) => app.undo() },
   { id: "editor.redo", title: "Redo", keys: writing("ctrl+y"), hint: "redo", run: (app) => app.redo() },
   { id: "editor.cut", title: "Cut", keys: writing("ctrl+x"), hint: "cut", run: (app) => app.cut() },
