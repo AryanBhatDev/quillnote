@@ -72,7 +72,7 @@ export class Db {
 const pathToUri = (path: string) => `file:${encodeURI(path).replaceAll("?", "%3f").replaceAll("#", "%23")}`;
 
 /** What went wrong, without driver-specific codes. Undefined when the error isn't from SQLite. */
-export type Failure = "damaged" | "full" | "busy" | "not-writable" | "other";
+export type Failure = "damaged" | "full" | "busy" | "not-writable" | "io" | "other";
 
 export function failureOf(error: unknown): Failure | undefined {
   const code = (error as { code?: unknown } | null)?.code;
@@ -81,5 +81,6 @@ export function failureOf(error: unknown): Failure | undefined {
   if (code === "SQLITE_FULL") return "full";
   if (code.startsWith("SQLITE_BUSY")) return "busy";
   if (/^SQLITE_(READONLY|CANTOPEN|PERM)/.test(code)) return "not-writable";
+  if (code.startsWith("SQLITE_IOERR")) return "io";
   return "other";
 }

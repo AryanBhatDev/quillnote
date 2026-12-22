@@ -63,8 +63,9 @@ function connect(path: string, mode: "create" | "write"): Db {
       throw error;
     }
   } catch (error) {
-    if (mode === "create" || failureOf(error) !== "not-writable") throw error;
-    // In a read-only folder SQLite can't make the files WAL shares between programs.
+    const failure = failureOf(error);
+    if (mode === "create" || !(failure === "not-writable" || (failure === "io" && isFull(dirname(path))))) throw error;
+    // In a read-only folder, or on a full disk, SQLite can't make the files WAL shares between programs.
     // With no -wal beside it the database file is complete, and nothing can change it.
     const wal = statSync(`${path}-wal`, { throwIfNoEntry: false })?.size ?? 0;
     return new Db(path, wal > 0 ? "read" : "immutable");
@@ -212,8 +213,9 @@ function isFull(dir: string): boolean {
 export function explain(error: unknown, dir: string): unknown {
   const path = join(dir, DB_FILE);
   let failure = failureOf(error);
-  // With no room for the small file beside the database that programs share, SQLite says it can't open it.
-  if (failure === "not-writable" && isFull(dir)) failure = "full";
+  // With no room for the small file beside the database that programs share, macOS says it
+  // can't open the database, and Linux that reading or writing failed.
+  if ((failure === "not-writable" || failure === "io") && isFull(dir)) failure = "full";
   if (failure === "not-writable" || isPermissionError(error)) {
     return new QuillError(`Can't write to ${dir}.`, "Pick a folder you can write to with quill config --dir <folder>, or fix its permissions.");
   }
