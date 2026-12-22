@@ -3,7 +3,7 @@
 # visit downloads about a third of the bytes. The outlines, weights, kerning and
 # ligatures are the originals. src/app/fonts.ts serves the full files for any
 # other character. macOS draws 1x text differently if the glyph and font names
-# are dropped, so they stay. Run after updating the geist package; needs uv.
+# are dropped, so they stay. Their licence is OFL.txt beside them. Run after updating the geist package; needs uv.
 set -eu
 cd "$(dirname "$0")/.."
 # Keep in step with the full faces' unicode-range in src/app/fonts.ts.
