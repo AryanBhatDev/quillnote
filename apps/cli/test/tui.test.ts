@@ -17,7 +17,7 @@ async function notebook(notes: Note[]): Promise<Record<string, string>> {
 /** `quill` with no arguments on a terminal, over `notes`. */
 async function tui(notes: Note[], options: TerminalOptions = {}) {
   const env = await notebook(notes);
-  return terminal([], { ...options, env: { ...env, ...options.env } });
+  return terminal(["--classic"], { ...options, env: { ...env, ...options.env } });
 }
 
 const groceries = note({
@@ -213,7 +213,7 @@ describe("quill with no arguments and a broken notes file", () => {
   it("shows the two-line error instead of opening the browser", async () => {
     const dir = await tempDir();
     await writeFile(join(dir, "notes.json"), "{ not json");
-    const t = await terminal([], { env: { NOTE_DIR: dir } });
+    const t = await terminal(["--classic"], { env: { NOTE_DIR: dir } });
     const result = await t.result;
 
     expect(t.screen()).toBe("");

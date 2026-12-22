@@ -4,6 +4,9 @@ import { dirname, join, resolve } from "node:path";
 /** The file in each platform package with the licences of everything compiled into the program. */
 export const LICENSES = "THIRD_PARTY_LICENSES.md";
 
+/** Files with a licence, and what one refers to: who wrote it, patents granted, and where an LGPL library's source is. */
+const TEXTS = /^(licen[cs]e|copying|notice|authors|patents)|-source\.md$/i;
+
 /** Licences of packages that leave theirs out of the npm package, from their repositories. */
 const MISSING: Record<string, string> = {
   // https://github.com/facebook/yoga/blob/main/LICENSE
@@ -43,7 +46,7 @@ export async function licenses(inputs: readonly string[]): Promise<string> {
   const sections: string[] = [];
   for (const folder of folders) {
     const { name, version } = JSON.parse(await readFile(resolve(folder, "package.json"), "utf8")) as { name: string; version: string };
-    const files = (await readdir(folder)).filter((file) => /^(licen[cs]e|copying|notice)/i.test(file)).sort();
+    const files = (await readdir(folder)).filter((file) => TEXTS.test(file)).sort();
     const missing = MISSING[name];
     if (!files.length && !missing) throw new Error(`${name}@${version} is part of the program and has no licence file. Find its licence before releasing.`);
     const texts = files.length ? await Promise.all(files.map((file) => readFile(resolve(folder, file), "utf8"))) : [missing!];

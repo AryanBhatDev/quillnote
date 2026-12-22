@@ -7,7 +7,7 @@ import { QuillError } from "../errors.js";
 import { displayWidth, formatDate, MAX_TITLE, timeAgo, truncate, wrapLines } from "../ui/format.js";
 import { Accent, Dim, KeyHints, Pointer, TextField, useColorOn, useKeys } from "../ui/kit/index.js";
 import { DeleteQuestion, failure, type Draft, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
-import { type Hit, search as fuzzySearch } from "./fuzzy.js";
+import { type Hit, search as fuzzySearch } from "../fuzzy.js";
 import { commandFor, FOOTER_KEYS, SEARCH_KEYS, searchCommandFor } from "./keys.js";
 import { type Layout, layoutFor } from "./layout.js";
 import { initialState, reduce, type Search, scrollTop, shown } from "./state.js";

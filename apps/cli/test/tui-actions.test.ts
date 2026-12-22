@@ -11,7 +11,7 @@ import { KEY, terminal, type TerminalOptions } from "./terminal.js";
 async function tui(notes: Note[], options: TerminalOptions = {}) {
   const dir = await tempDir();
   seed(dir, notes);
-  const t = await terminal([], { ...options, env: { NOTE_DIR: dir, ...options.env } });
+  const t = await terminal(["--classic"], { ...options, env: { NOTE_DIR: dir, ...options.env } });
   const stored = async (): Promise<Note[]> => JSON.parse((await quill(["list", "--json"], { env: { NOTE_DIR: dir } })).stdout);
   return Object.assign(t, { dir, stored });
 }

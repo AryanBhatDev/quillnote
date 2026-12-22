@@ -25,13 +25,16 @@ To change it later, run `quill config --dir <folder>`.
 
 ## The notes view
 
-Run `quill` with no arguments in a terminal to open the full-screen notes view, with your notes in a list and the selected one in a preview.
+Run `quill` with no arguments in a terminal to open your notebooks, your notes and the selected note side by side. In a terminal narrower than 76 columns, you see one of them at a time. The heavy line marks where your keys go, and the bottom lines show the keys that work there.
+
+While the new view is being finished, `quill --classic` opens the older one.
 
 | Key | Does |
 | --- | --- |
-| `↑` `↓` or `j` `k` | Move through notes |
+| `Tab`, `←` `→` or `h` `l` | Go to another pane |
+| `↑` `↓` or `j` `k` | Move through notebooks or notes, or scroll the note |
 | `PgUp` `PgDn`, `g` `G` | Move a page, jump to the first or last note |
-| `J` `K` or `Shift+↓` `Shift+↑` | Scroll a long note in the preview |
+| `J` `K` or `Shift+↓` `Shift+↑` | Scroll a long note from any pane |
 | `y` | Copy the selected note's text to the clipboard |
 | `/` | Search: type to filter by approximate match, `Enter` to keep the filter, `Esc` to clear it |
 | `n` | Write a short note: a title, then one line of body |

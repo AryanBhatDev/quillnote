@@ -1,20 +1,18 @@
 import type { Readable, Writable } from "node:stream";
 import type { ReadStream } from "node:tty";
-import { render as inkRender } from "ink";
 import { commands } from "./commands/index.js";
 import { listCommand } from "./commands/list.js";
 import { resolveConfig } from "./config.js";
 import type { Context, Env } from "./context.js";
-import { ExitCode, QuillError, UsageError } from "./errors.js";
+import { Cancelled, ExitCode, QuillError, UsageError } from "./errors.js";
 import pkg from "../package.json" with { type: "json" };
 import { printCommandHelp, printHelp } from "./help.js";
 import { closest } from "./suggest.js";
-import { runSetup } from "./setup/setup.js";
+import type { OpenScreen } from "./app/screen.js";
 import type { Notes } from "./store/notes.js";
 import { openOrMove } from "./upgrade.js";
-import { browse } from "./tui/index.js";
 import { output, useColor } from "./ui/format.js";
-import { Cancelled, type Renderer, type Ui } from "./ui/kit/index.js";
+import type { Renderer, Ui } from "./ui/kit/index.js";
 
 export interface RunOptions {
   /** Arguments after the program name, e.g. `["new", "Buy milk"]`. */
@@ -28,6 +26,8 @@ export interface RunOptions {
   cwd: string;
   /** Draws interactive screens. Defaults to Ink on stdin/stdout; tests pass ink-testing-library's render. */
   render?: Renderer;
+  /** Opens the screen the notes app draws on. Defaults to the real terminal; tests pass one in memory. */
+  openScreen?: OpenScreen;
 }
 
 /**
@@ -43,7 +43,8 @@ export async function run(options: RunOptions): Promise<number> {
   // Questions need a keyboard and a screen: both stdin and stdout must be a terminal.
   const interactive = options.isTTY && (options.stdin as Readable & { isTTY?: boolean }).isTTY === true;
   const ui: Ui = { color, render: options.render ?? inkRenderer(options) };
-  const setup = interactive ? () => runSetup(ui, options.env, options.cwd, stdout) : undefined;
+  // The interfaces load only when they're shown: Ink, OpenTUI and React take longer to start than `quill list` takes to run.
+  const setup = interactive ? async () => (await import("./setup/setup.js")).runSetup(ui, options.env, options.cwd, stdout) : undefined;
 
   let notes: Notes | undefined;
   const ctx: Context = {
@@ -60,8 +61,10 @@ export async function run(options: RunOptions): Promise<number> {
 
   try {
     const [name, ...args] = argv;
-    // Bare `quill`: the notes browser on a terminal (setting up first if needed), else the plain list.
-    if (name === undefined) return interactive ? await browse(ctx) : await listCommand.run(ctx, []);
+    // Bare `quill`: the notes app on a terminal (setting up first if needed), else the plain list.
+    if (name === undefined) return interactive ? await (await import("./app/index.js")).openApp(ctx, options.openScreen) : await listCommand.run(ctx, []);
+    // The 0.2 interface, until everything in it has moved (#40).
+    if (name === "--classic" && args.length === 0 && interactive) return await (await import("./tui/index.js")).browse(ctx);
     if (isHelp(name)) {
       printHelp(stdout, commands);
       return ExitCode.ok;
@@ -109,12 +112,13 @@ function unknownCommand(name: string): UsageError {
 
 function inkRenderer(options: RunOptions): Renderer {
   const stdin = options.stdin as Readable & Partial<Pick<ReadStream, "isTTY" | "setRawMode">>;
-  return (tree, { fullScreen = false } = {}) => {
+  return async (tree, { fullScreen = false } = {}) => {
     // Ink draws first and asks for raw mode a moment later. A key pressed in
     // between went to the terminal's line editor: Enter did nothing, and Ctrl+C
     // killed quill instead of cancelling. Ink turns raw mode off again itself.
     if (stdin.isTTY) stdin.setRawMode?.(true);
-    return inkRender(tree, {
+    const { render } = await import("ink");
+    return render(tree, {
       alternateScreen: fullScreen,
       stdin: options.stdin,
       stdout: options.stdout,

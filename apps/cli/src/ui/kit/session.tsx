@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
+import { Cancelled } from "../../errors.js";
 import { KeysProvider, useKeys } from "./keys.js";
 import { KitProvider } from "./theme.js";
 
@@ -11,20 +12,17 @@ export interface RenderOptions {
 export type Renderer = (
   tree: ReactElement,
   options?: RenderOptions,
-) => { unmount(): void; waitUntilExit?(): Promise<unknown> };
+) => Rendered | Promise<Rendered>;
+
+interface Rendered {
+  unmount(): void;
+  waitUntilExit?(): Promise<unknown>;
+}
 
 /** What commands need to ask the user something. */
 export interface Ui {
   color: boolean;
   render: Renderer;
-}
-
-/** The user pressed Ctrl+C. `run()` prints the message and exits with 130 without saving anything. */
-export class Cancelled extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "Cancelled";
-  }
 }
 
 export interface Answer<T> {
@@ -58,14 +56,15 @@ function mount<T>(
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let finished = false;
-    let instance: ReturnType<Renderer> | undefined;
+    let instance: Rendered | Promise<Rendered> | undefined;
     const finish = (settle: () => void) => {
       if (finished) return;
       finished = true;
       // Let the final state draw before the screen goes away.
       setTimeout(async () => {
-        instance?.unmount();
-        await instance?.waitUntilExit?.().catch(() => {});
+        const shown = await instance;
+        shown?.unmount();
+        await shown?.waitUntilExit?.().catch(() => {});
         settle();
       }, 0);
     };
@@ -80,6 +79,7 @@ function mount<T>(
       </KitProvider>,
       options,
     );
+    void Promise.resolve(instance).catch(reject);
   });
 }
 
