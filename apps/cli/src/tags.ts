@@ -15,11 +15,18 @@ function* withParents(tag: string): Generator<string> {
 
 /** Every tag and every parent of one, each followed by those under it. `notes` is the tags of each note. */
 export function countTags(notes: Iterable<readonly string[]>): TagCount[] {
+  const counter = tagCounter();
+  for (const tags of notes) counter.add(tags);
+  return counter.counts();
+}
+
+/** The same, a note at a time, for the app, which can't stop for all of them at once. */
+export function tagCounter(): { add(tags: readonly string[]): void; counts(): TagCount[] } {
   const counts = new Map<string, { tag: string; notes: number; last: number }>();
   // What each written tag adds to, worked out once: thousands of notes share a tag.
   const adds = new Map<string, { notes: number; last: number }[]>();
   let note = 0;
-  for (const tags of notes) {
+  const add = (tags: readonly string[]) => {
     note++;
     for (const path of tags) {
       let entries = adds.get(path);
@@ -38,10 +45,11 @@ export function countTags(notes: Iterable<readonly string[]>): TagCount[] {
         entry.notes++;
       }
     }
-  }
+  };
   // "/" sorts before everything else here, so work/api comes before work-life.
-  return [...counts.values()]
+  const sorted = () => [...counts.values()]
     .map(({ tag, notes: count }) => ({ tag, count, key: tag.replaceAll("/", "\0") }))
     .sort((a, b) => (a.key < b.key ? -1 : 1))
     .map(({ tag, count }) => ({ tag, notes: count }));
+  return { add, counts: sorted };
 }

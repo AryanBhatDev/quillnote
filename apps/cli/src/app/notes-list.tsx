@@ -6,7 +6,7 @@ import { displayWidth, timeAgo, truncate } from "../ui/format.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
 
 export interface NotesListProps {
-  notes: readonly NoteSummary[];
+  notes: readonly (NoteSummary & { pinned?: boolean })[];
   hits: readonly Hit[] | undefined;
   /** The first note on screen. */
   top: number;
@@ -38,7 +38,7 @@ export const NotesList = memo(function NotesList({ notes, hits, top, selected, f
             key={slot}
             row={index - top}
             title={note.title}
-            age={timeAgo(note.updatedAt, now)}
+            age={`${note.pinned ? "↑ " : ""}${timeAgo(note.updatedAt, now)}`}
             positions={hits?.[index]?.title}
             state={index !== selected ? "rest" : focused ? "focused" : "selected"}
             width={width}

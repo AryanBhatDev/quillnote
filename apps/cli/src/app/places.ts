@@ -1,0 +1,109 @@
+import type { ListedNote } from "../note.js";
+import type { Notebook } from "../store/notes.js";
+import type { TagCount } from "../tags.js";
+
+/** Something in the left pane that notes can be in. */
+export type Place = { kind: "all" | "recent" | "favorites" | "archive" } | { kind: "notebook"; seq: number } | { kind: "tag"; tag: string };
+
+/** A row of the left pane. */
+export interface PlaceRow {
+  place: Place;
+  /** The same for the same place after the notes were read again. */
+  key: string;
+  name: string;
+  depth: number;
+  /** How many notes are in it and in what's inside it. */
+  count: number;
+  /** Whether what's inside it is hidden. Undefined when nothing is. */
+  folded: boolean | undefined;
+}
+
+/** How many notes Recent has. */
+const RECENT = 20;
+
+export const keyOf = (place: Place) => (place.kind === "notebook" ? `notebook ${place.seq}` : place.kind === "tag" ? `tag ${place.tag}` : place.kind);
+
+/**
+ * The left pane from top to bottom: the fixed places, the notebooks, the tags.
+ * Notebooks start open and tags closed, because there can be thousands;
+ * `flipped` has the keys of those the user has changed.
+ */
+export function placeRows(all: readonly ListedNote[], notebooks: readonly Notebook[], tags: readonly TagCount[], flipped: ReadonlySet<string>): PlaceRow[] {
+  let archived = 0;
+  let favorites = 0;
+  for (const note of all) {
+    if (note.archivedAt !== null) archived++;
+    else if (note.favorite) favorites++;
+  }
+  const kept = all.length - archived;
+  const fixed = (kind: "all" | "recent" | "favorites" | "archive", name: string, count: number): PlaceRow => ({ place: { kind }, key: kind, name, depth: 0, count, folded: undefined });
+  return [
+    fixed("all", "All notes", kept),
+    fixed("recent", "Recent", Math.min(RECENT, kept)),
+    fixed("favorites", "Favorites", favorites),
+    fixed("archive", "Archive", archived),
+    ...open(notebooks.map(({ seq, name, depth, notes }) => ({ place: { kind: "notebook", seq }, name, depth, count: notes })), false, flipped),
+    ...open(tagTree(tags), true, flipped),
+  ];
+}
+
+type Entry = Pick<PlaceRow, "place" | "name" | "depth" | "count">;
+
+/** The tags as a tree. Each comes after the ones it's inside. */
+function tagTree(tags: readonly TagCount[]): Entry[] {
+  const parents: string[] = [];
+  return tags.map(({ tag, notes }) => {
+    while (parents.length > 0 && !tag.startsWith(`${parents.at(-1)}/`)) parents.pop();
+    const depth = parents.length;
+    // 0.2 allowed tags such as "work/", which has no name of its own.
+    const name = (depth > 0 && tag.slice(parents.at(-1)!.length + 1)) || tag;
+    parents.push(tag);
+    return { place: { kind: "tag", tag }, name: `#${name}`, depth, count: notes };
+  });
+}
+
+/** A tree without what's inside the closed ones. */
+function open(tree: readonly Entry[], closedAtFirst: boolean, flipped: ReadonlySet<string>): PlaceRow[] {
+  const rows: PlaceRow[] = [];
+  for (let i = 0; i < tree.length; i++) {
+    const entry = tree[i]!;
+    const key = keyOf(entry.place);
+    const folded = (tree[i + 1]?.depth ?? 0) > entry.depth ? flipped.has(key) !== closedAtFirst : undefined;
+    rows.push({ ...entry, key, folded });
+    if (folded) while ((tree[i + 1]?.depth ?? 0) > entry.depth) i++;
+  }
+  return rows;
+}
+
+/** The notes in `place`, pinned ones first. Recent stays in order of time, and only Archive has archived notes. */
+export function notesIn(place: Place, all: readonly ListedNote[], notebooks: readonly Notebook[]): readonly ListedNote[] {
+  if (place.kind === "archive") return pinnedFirst(all.filter((note) => note.archivedAt !== null));
+  const kept = all.filter((note) => note.archivedAt === null);
+  switch (place.kind) {
+    case "all":
+      return pinnedFirst(kept);
+    case "recent":
+      return kept.slice(0, RECENT);
+    case "favorites":
+      return pinnedFirst(kept.filter((note) => note.favorite));
+    case "tag": {
+      const inside = `${place.tag}/`;
+      return pinnedFirst(kept.filter((note) => note.tags.some((tag) => tag === place.tag || tag.startsWith(inside))));
+    }
+    case "notebook": {
+      const seqs = insideOf(place.seq, notebooks);
+      return pinnedFirst(kept.filter((note) => note.notebook !== null && seqs.has(note.notebook.seq)));
+    }
+  }
+}
+
+/** The notebook and those inside it, which follow it, each at a greater depth. */
+export function insideOf(seq: number, notebooks: readonly Notebook[]): Set<number> {
+  const start = notebooks.findIndex((notebook) => notebook.seq === seq);
+  const inside = new Set([seq]);
+  for (let i = start + 1; start >= 0 && notebooks[i] && notebooks[i]!.depth > notebooks[start]!.depth; i++) inside.add(notebooks[i]!.seq);
+  return inside;
+}
+
+const pinnedFirst = (notes: readonly ListedNote[]): readonly ListedNote[] =>
+  notes.some((note) => note.pinned) ? [...notes.filter((note) => note.pinned), ...notes.filter((note) => !note.pinned)] : notes;

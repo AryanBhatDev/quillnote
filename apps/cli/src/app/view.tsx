@@ -4,15 +4,17 @@ import { extend, flushSync, useKeyboard, useRenderer, useTerminalDimensions } fr
 import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { QuillError } from "../errors.js";
 import type { Hit } from "../fuzzy.js";
-import type { Notebook, OpenNote } from "../store/notes.js";
+import type { OpenNote } from "../store/notes.js";
 import { displayWidth, formatDate, padEnd, SYMBOL, truncate } from "../ui/format.js";
 import { type App, type Message } from "./app.js";
 import type { EditSession } from "./edit-session.js";
 import { hints, press } from "./commands.js";
 import { keyName } from "./keys.js";
-import { GAP, type Layout, MARGIN, type Pane } from "./layout.js";
+import { GAP, type Layout, MARGIN, type Pane, scrollTop } from "./layout.js";
 import { NoteArea, wrapFor } from "./note-area.js";
 import { NotesList } from "./notes-list.js";
+import type { PlaceRow } from "./places.js";
+import type { Prompt } from "./prompt.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
 
 declare module "@opentui/react" {
@@ -42,8 +44,9 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
   useEffect(onReady, [onReady]);
   const { layout, focus } = app;
   // Whole paths may need more lines, which the panes lend from their ends.
-  const files = app.message?.kind === "files" ? fileLines(app.message.files, layout.width - 2, layout.height + FOOTER - 2) : undefined;
-  const footer = files ? Math.max(FOOTER, files.length + 1) : FOOTER;
+  const files = app.message?.kind === "files" && !app.prompt ? fileLines(app.message.files, layout.width - 2, layout.height + FOOTER - 2) : undefined;
+  const options = app.prompt?.kind === "choose" ? Math.min(OPTIONS, layout.height - 3, Math.max(1, app.options.length)) : app.prompt?.kind === "confirm" ? 1 : 0;
+  const footer = files ? Math.max(FOOTER, files.length + 1) : FOOTER + Math.max(0, options);
   return (
     <box flexDirection="column" paddingLeft={MARGIN} width="100%" height="100%" overflow="hidden">
       <box flexDirection="row" height={1} flexShrink={0}>
@@ -61,7 +64,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
             {i > 0 ? <Line height={layout.height} theme={theme} /> : null}
             <box width={width} height={layout.height} flexShrink={0} overflow="hidden">
               {pane === "notebooks" ? (
-                <Notebooks notebooks={app.notebooks} total={app.all.length} selected={app.notebook} top={app.notebooksTop} focused={focus === pane} width={width} height={layout.height} theme={theme} />
+                <Places places={app.places} selected={app.place} top={app.placesTop} focused={focus === pane} width={width} height={layout.height} theme={theme} />
               ) : pane === "notes" ? (
                 app.listed.length > 0 ? (
                   <NotesList notes={app.listed} hits={app.search?.hits} top={app.top} selected={app.selected} focused={focus === pane} width={width} height={layout.height} theme={theme} />
@@ -80,11 +83,13 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
         ))}
       </box>
       <Rule layout={layout} theme={theme} joint="┴" />
-      {app.message && files ? <Files text={app.message.text} lines={files} width={layout.width} theme={theme} /> : <Footer app={app} theme={theme} />}
+      {app.message && files && !app.prompt ? <Files text={app.message.text} lines={files} width={layout.width} theme={theme} /> : app.prompt ? <Question app={app} prompt={app.prompt} rows={options} theme={theme} /> : <Footer app={app} theme={theme} />}
     </box>
   );
 }
 
+/** The most notebooks to choose from on screen. */
+const OPTIONS = 8;
 /** The lines the footer has. */
 const FOOTER = 2;
 
@@ -135,7 +140,7 @@ const editorKey = (session: EditSession) => keys.get(session) ?? (keys.set(sessi
 
 /** Where the pane is: which of how many, or for a note, the last line on screen. */
 function position(app: App, pane: Pane): string {
-  if (pane === "notebooks") return of(app.notebook + 1, app.notebooks.length + 1);
+  if (pane === "notebooks") return of(app.place + 1, app.places.length);
   if (pane === "notes") return of(app.selected + 1, app.listed.length);
   if (app.editing) return of(app.cursor.line, app.cursor.lines);
   return app.opened && app.noteLines > 0 ? of(Math.min(app.noteLines, app.scroll + app.noteRows), app.noteLines) : "";
@@ -171,9 +176,8 @@ const Rule = memo(function Rule({ layout, heavy, theme, joint }: { layout: Layou
   );
 });
 
-interface NotebooksProps {
-  notebooks: readonly Notebook[];
-  total: number;
+interface PlacesProps {
+  places: readonly PlaceRow[];
   selected: number;
   top: number;
   focused: boolean;
@@ -182,24 +186,30 @@ interface NotebooksProps {
   theme: Theme;
 }
 
-const Notebooks = memo(function Notebooks({ notebooks, total, selected, top, focused, width, height, theme }: NotebooksProps) {
-  const rows = [{ name: "All notes", depth: 0, count: total }, ...notebooks.map(({ name, depth, notes }) => ({ name, depth, count: notes }))];
+const FOLD = { open: "▾ ", folded: "▸ ", none: "  " } as const;
+
+const Places = memo(function Places({ places, selected, top, focused, width, height, theme }: PlacesProps) {
+  // Room for the triangles, only when there's something to fold.
+  const trees = useMemo(() => places.some(({ folded }) => folded !== undefined), [places]);
   return (
     <box flexDirection="column" width={width}>
-      {rows.slice(top, top + height).map(({ name, depth, count }, row) => {
+      {places.slice(top, top + height).map(({ place, name, depth, count, folded }, row) => {
         const isSelected = top + row === selected;
         const look = !isSelected ? theme.plain : focused ? theme.focus : theme.strong;
         const right = ` ${number.format(count)}`;
         const room = Math.max(1, width - 2 - displayWidth(right));
-        // Deep notebooks keep enough room for a name.
-        const left = truncate(`${"  ".repeat(Math.min(depth, Math.floor(room / 4)))}${name}`, room);
+        const inTree = place.kind === "notebook" || place.kind === "tag";
+        const mark = trees && inTree ? FOLD[folded === undefined ? "none" : folded ? "folded" : "open"] : "";
+        // Deep ones keep enough room for a name.
+        const indent = "  ".repeat(Math.min(depth, Math.floor(room / 6)));
+        const left = truncate(`${indent}${mark}${name}`, room);
         return <text key={row} width={width} height={1} wrapMode="none" content={styled(chunk(isSelected ? "› " : "  ", look), chunk(padEnd(left, room), look), chunk(right, theme.dim))} />;
       })}
-      {notebooks.length === 0 ? (
+      {places.some(({ place }) => place.kind === "notebook" || place.kind === "tag") ? null : (
         <box paddingTop={1}>
-          <Empty lines={["No notebooks yet.", "Press tab to go to your notes."]} width={width} theme={theme} />
+          <Empty lines={["No notebooks yet.", "Press N to make one."]} width={width} theme={theme} />
         </box>
-      ) : null}
+      )}
     </box>
   );
 });
@@ -209,10 +219,19 @@ function Empty({ lines: [what, next], width, theme }: { lines: readonly [string,
   return <text width={width} wrapMode="word" content={styled(chunk(`${what}\n`, theme.plain), chunk(next, theme.dim))} />;
 }
 
-function noNotes({ search, all }: App): readonly [string, string] {
+function noNotes({ search, all, places, place }: App): readonly [string, string] {
   if (search?.query.trim()) return search.done ? [`No notes match "${truncate(search.query.trim(), 40)}".`, "Press esc to clear the search."] : ["Searching…", "Press esc to stop."];
   if (all.length === 0) return ["No notes yet.", "Press n to write one."];
-  return ["No notes in this notebook.", "Choose All notes to see the rest."];
+  switch (places[place]?.place.kind) {
+    case "favorites":
+      return ["No favorites yet.", "Press f on a note to add it."];
+    case "archive":
+      return ["Nothing is archived.", "Press a on a note to put it here."];
+    case "notebook":
+      return ["No notes in this notebook.", "Choose All notes to see the rest."];
+    default:
+      return ["Every note is archived.", "Choose Archive to see them."];
+  }
 }
 
 interface NoteTextProps {
@@ -260,9 +279,9 @@ const NoteText = memo(function NoteText({ app, opened, hit, scroll, width, heigh
 });
 
 /** The line over the text. When there isn't room for everything, the time goes first. */
-function Details({ note: { id, updatedAt, tags }, width, theme }: { note: Omit<OpenNote, "body">; width: number; theme: Theme }) {
+function Details({ note: { id, updatedAt, tags, notebook, favorite, pinned, archivedAt }, width, theme }: { note: Omit<OpenNote, "body">; width: number; theme: Theme }) {
   const date = formatDate(updatedAt);
-  const names = tags.map((tag) => `#${tag}`);
+  const names = [...(pinned ? ["pinned"] : []), ...(favorite ? ["favorite"] : []), ...(archivedAt ? ["archived"] : []), ...tags.map((tag) => `#${tag}`), ...(notebook ? [notebook.path] : [])];
   const whole = [id, date, ...names].join(" · ");
   const details = displayWidth(whole) <= width ? whole : truncate([id, date.slice(0, 10), ...names].join(" · "), width);
   return <text width={width} height={1} flexShrink={0} wrapMode="none" content={styled(chunk(details, theme.dim))} />;
@@ -305,6 +324,48 @@ function notice({ editing, unsaved }: App): string | undefined {
   const [first, ...more] = unsaved.filter((session) => session !== editing);
   if (!first) return undefined;
   return `${more.length ? `${more.length + 1} notes aren't` : `${truncate(first.details.title, 30)} isn't`} saved: ${first.problem?.message ?? ""}`;
+}
+
+/** A question, with the notebooks to choose from over it. The last line is the keys, or why the answer didn't work. */
+function Question({ app, prompt, rows, theme }: { app: App; prompt: Prompt; rows: number; theme: Theme }) {
+  const { width } = app.layout;
+  const { options } = app;
+  const selected = prompt.kind === "choose" ? prompt.selected : 0;
+  const top = scrollTop(0, selected, rows, options.length);
+  const title = truncate(prompt.title, Math.max(1, width - (prompt.kind === "confirm" ? 0 : 20)));
+  const room = Math.max(1, width - displayWidth(title) - 2);
+  return (
+    <box flexDirection="column" flexShrink={0} width={width}>
+      {prompt.kind === "choose" && rows > 0 && options.length === 0 ? <text width={width} height={1} content={styled(chunk("  No notebook has that in its name.", theme.dim))} /> : null}
+      {options.slice(top, top + rows).map(({ label }, i) => (
+        <text key={i} width={width} height={1} wrapMode="none" content={styled(chunk(`${top + i === selected ? "› " : "  "}${endOf(label, width - 2)}`, top + i === selected ? theme.focus : theme.plain))} />
+      ))}
+      {prompt.kind === "confirm" ? (
+        <>
+          <text width={width} height={1} wrapMode="none" content={styled(chunk(title, theme.strong))} />
+          <text width={width} height={1} wrapMode="none" content={truncate(prompt.detail, width)} />
+        </>
+      ) : (
+        <box flexDirection="row" height={1} flexShrink={0}>
+          <text width={displayWidth(title) + 2} height={1} wrapMode="none" content={styled(chunk(`${title}: `, theme.strong))} />
+          <input focused width={room} value={prompt.text} onInput={(text: string) => app.typeInPrompt(text)} />
+        </box>
+      )}
+      {prompt.problem ? (
+        <text width={width} height={1} wrapMode="none" content={styled(chunk(`${SYMBOL.failure} `, theme.error), chunk(truncate(prompt.problem, width - 2), theme.plain))} />
+      ) : (
+        <HintLine hints={JSON.stringify(wrapHints(hints(app), width, 1)[0] ?? [])} end="" width={width} theme={theme} />
+      )}
+    </box>
+  );
+}
+
+/** A path cut at its start, because its end tells notebooks apart. */
+function endOf(path: string, width: number): string {
+  if (displayWidth(path) <= width) return path;
+  const parts = path.split("/");
+  while (parts.length > 1 && displayWidth(`…/${parts.join("/")}`) > width) parts.shift();
+  return truncate(`…/${parts.join("/")}`, width);
 }
 
 /** Two lines: what just happened, or the search and the keys that work now, with the notes folder where there's room. */

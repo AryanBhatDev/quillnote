@@ -75,7 +75,7 @@ describe("the app at each size", () => {
     const screen = await t.waitFor(/Note +\d+\/\d+/);
     expect(screen).toContain("wrapped words");
     expectWhole(screen, columns, height);
-    expect(rows(screen)[0]).toMatch(/Notebooks +1\/3 │ Notes +1\/60 │ Note +\d+\/\d+/);
+    expect(rows(screen)[0]).toMatch(/Notebooks +1\/\d+ │ Notes +1\/60 │ Note +\d+\/\d+/);
     expect(rows(screen)[2]).toMatch(/› All notes +60 │ › A title much.*… .* │ n00001 · 2025-12-31.* · #/);
     for (const hint of ["n new", "e edit", "d delete", "y copy", "/ search", "↑↓ move", "tab next pane", "q quit"]) expect(screen).toContain(hint);
     await quit(t);
@@ -155,12 +155,12 @@ describe("focus, position and keys", () => {
 
   it("shows the notes of the chosen notebook, and its place", async () => {
     const { t } = await open(many(5), { notebooks: { Home: [], Work: ["n00002", "n00004"], "Work/Deep": ["n00005"] } });
-    await t.press("h", "j");
+    await t.press("h", "j", "j", "j", "j");
     expect(await t.waitFor("No notes in this notebook.")).toContain("Choose All notes to see the rest.");
     await t.press("j");
     const screen = await t.waitFor("Text of 2");
     // With the note of the notebook inside it.
-    expect(rows(screen)[0]).toMatch(/Notebooks +3\/4 │ Notes +1\/3/);
+    expect(rows(screen)[0]).toMatch(/Notebooks +6\/7 │ Notes +1\/3/);
     expect(screen).not.toContain("Title 1");
     await t.press("j");
     await t.waitFor("Text of 5");
@@ -319,7 +319,7 @@ describe("the 0.2 list keys", () => {
 describe("empty states", () => {
   it.each(SIZES)("%i×%i: with no notes, each pane says what to do next, and only keys that work are shown", async (columns, height) => {
     const { t } = await open([], { columns, rows: height });
-    expect(pane(t.screen(), 0)).toContain("No notebooks yet. Press tab to go to your notes.");
+    expect(pane(t.screen(), 0)).toContain("No notebooks yet. Press N to make one.");
     expect(pane(t.screen(), 1)).toContain("No notes yet. Press n to write one.");
     expect(pane(t.screen(), 2)).toContain("No note to show. The note you select in the list opens here.");
     expect(t.screen()).not.toContain("e edit");

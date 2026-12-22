@@ -2,12 +2,15 @@ import type { EditResult } from "../editor.js";
 import { Cancelled, QuillError } from "../errors.js";
 import type { Hit } from "../fuzzy.js";
 import type { ListedNote, NoteSummary } from "../note.js";
-import type { Notebook, Notes, OpenNote } from "../store/notes.js";
+import type { Marks, Notebook, Notes, OpenNote } from "../store/notes.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
 import type { Saver } from "../store/saver.js";
+import { tagCounter, type TagCount } from "../tags.js";
 import type { Context } from "./commands.js";
 import { EditSession } from "./edit-session.js";
 import { clamp, type Layout, layoutFor, type Pane, PANES, scrollTop } from "./layout.js";
+import { insideOf, keyOf, notesIn, type PlaceRow, placeRows } from "./places.js";
+import { matchingOptions, type Option, optionsFrom, OUTSIDE, type Prompt } from "./prompt.js";
 import { search } from "./search.js";
 
 export interface Draft {
@@ -57,6 +60,9 @@ export interface Search {
 
 /** How long a message about something that worked stays. */
 const MESSAGE_MS = 1200;
+/** Counting the tags of thousands of notes waits until the screen is drawn, and then holds up a key this long at most. */
+const COUNT_AFTER_MS = 30;
+const COUNT_STEP_MS = 3;
 
 /**
  * Everything the app shows, and the only place it changes. It owns the focus,
@@ -70,9 +76,10 @@ export class App {
   /** Every note, most recently edited first. */
   all: readonly ListedNote[] = [];
   notebooks: readonly Notebook[] = [];
-  /** 0 is "All notes"; the notebooks follow. */
-  notebook = 0;
-  notebooksTop = 0;
+  /** The left pane's rows, and the index of the chosen one. */
+  places: readonly PlaceRow[] = [];
+  place = 0;
+  placesTop = 0;
   /** Index into `listed`. */
   selected = 0;
   top = 0;
@@ -91,9 +98,15 @@ export class App {
   /** The line the cursor is on, and how many there are. */
   cursor = { line: 1, lines: 1 };
   message: Message | undefined;
+  prompt: Prompt | undefined;
 
-  /** The notes in the chosen notebook and those inside it. */
-  #inNotebook: readonly ListedNote[] = [];
+  /** Empty until they have been counted. */
+  #tags: readonly TagCount[] = [];
+  #counting: ReturnType<typeof setTimeout> | undefined;
+  /** The places the user has folded, or unfolded if they started folded. */
+  readonly #flipped = new Set<string>();
+  /** The notes in the chosen place. */
+  #inPlace: readonly ListedNote[] = [];
   #version = 0;
   readonly #listeners = new Set<() => void>();
   #stopSearch: (() => void) | undefined;
@@ -129,9 +142,9 @@ export class App {
   /** Changes whenever anything shown did. */
   readonly version = (): number => this.#version;
 
-  /** The notes in the list: the notebook's, or the ones that match the search. */
+  /** The notes in the list: the chosen place's, or the ones that match the search. */
   get listed(): readonly NoteSummary[] {
-    return this.#hitNotes ?? this.#inNotebook;
+    return this.#hitNotes ?? this.#inPlace;
   }
   #hitNotes: readonly NoteSummary[] | undefined;
 
@@ -150,6 +163,7 @@ export class App {
   }
   /** What the keys go to. */
   get context(): Context {
+    if (this.prompt) return this.prompt.kind;
     if (this.editing) return this.area && this.area === this.#fields?.title ? "title" : "editor";
     if (this.search?.typing) return "search";
     return this.focus === "note" ? "preview" : this.focus;
@@ -186,14 +200,28 @@ export class App {
 
   /** Moves in the focused pane by rows (±Infinity: to an end). */
   move(by: number): void {
+    if (this.prompt?.kind === "choose") {
+      const last = this.options.length - 1;
+      this.prompt = { ...this.prompt, selected: clamp(this.prompt.selected + by, 0, Math.max(0, last)) };
+      return this.#changed();
+    }
     if (this.focus === "note") return this.scrollNote(by);
     if (this.focus === "notebooks") {
-      const next = clamp(this.notebook + by, 0, this.notebooks.length);
-      if (next !== this.notebook) this.#chooseNotebook(next);
+      const next = clamp(this.place + by, 0, this.places.length - 1);
+      if (next !== this.place) this.#choosePlace(next);
     } else {
       const next = clamp(this.selected + by, 0, Math.max(0, this.listed.length - 1));
       if (next !== this.selected) this.#select(next);
     }
+    this.#changed();
+  }
+  /** Hides what's inside the chosen place, or shows it again. */
+  fold(): void {
+    const { key, folded } = this.places[this.place]!;
+    if (folded === undefined) return;
+    if (!this.#flipped.delete(key)) this.#flipped.add(key);
+    this.#placeRows();
+    this.#keepOnScreen();
     this.#changed();
   }
   page(direction: 1 | -1): void {
@@ -253,11 +281,185 @@ export class App {
         throw error;
       });
       // If this fails, the next new note starts from the draft.
-      const note = this.store.create({ ...this.#draft, tags: [] });
+      const { place } = this.places[this.place]!;
+      let note: OpenNote;
+      try {
+        note = this.store.create({ ...this.#draft, tags: [], notebook: place.kind === "notebook" ? place.seq : null });
+      } catch (error) {
+        // The notebook may be gone, and would be in the way of the next try too.
+        this.#load();
+        throw error;
+      }
       this.#draft = undefined;
       this.#show(note.id);
-      return { kind: "done", text: `Saved ${named(note)}` };
+      return { kind: "done", text: `Saved ${note.notebook ? `in ${truncate(note.notebook.path, MAX_TITLE)}: ` : ""}${named(note)}` };
     });
+  }
+
+  /** The chosen notebook, when a notebook is chosen. */
+  get notebook(): Notebook | undefined {
+    const place = this.places[this.place]?.place;
+    return place?.kind === "notebook" ? this.notebooks.find(({ seq }) => seq === place.seq) : undefined;
+  }
+  /** The notebook `notebook` is in. */
+  #parent(notebook: Notebook): Notebook | undefined {
+    return this.notebooks.slice(0, this.notebooks.indexOf(notebook)).findLast(({ depth }) => depth < notebook.depth);
+  }
+
+  /** Makes one in the chosen notebook, or outside every notebook when none is chosen. */
+  newNotebook(): void {
+    const parent = this.notebook;
+    this.#ask({
+      kind: "name",
+      title: parent ? `New notebook in ${short(parent.path)}` : "New notebook",
+      text: "",
+      submit: (name) => {
+        const seq = this.store.createNotebook(name, parent?.seq ?? null);
+        this.#load();
+        this.#reveal(seq);
+        return { kind: "done", text: `Created ${short(this.notebook?.path ?? name)}` };
+      },
+    });
+  }
+  renameNotebook(): void {
+    const { notebook } = this;
+    if (!notebook) return;
+    this.#ask({
+      kind: "name",
+      title: `Rename ${short(notebook.name)} to`,
+      text: notebook.name,
+      submit: (name) => {
+        this.store.renameNotebook(notebook.seq, name);
+        this.#load();
+        return { kind: "done", text: `Renamed ${short(notebook.name)} to ${short(this.notebook?.name ?? name)}` };
+      },
+    });
+  }
+  moveNotebook(): void {
+    const { notebook } = this;
+    if (!notebook) return;
+    const parent = this.#parent(notebook);
+    const inside = insideOf(notebook.seq, this.notebooks);
+    const options = optionsFrom(this.notebooks.filter(({ seq }) => !inside.has(seq) && seq !== parent?.seq));
+    if (parent) options.unshift({ seq: null, label: OUTSIDE });
+    if (options.length === 0) return this.say({ kind: "info", text: "There's no other notebook to move it into." });
+    this.#ask({
+      kind: "choose",
+      title: `Move ${short(notebook.name)} into`,
+      text: "",
+      options,
+      selected: 0,
+      submit: ({ seq, label }) => {
+        this.store.moveNotebook(notebook.seq, seq);
+        this.#load();
+        this.#reveal(notebook.seq);
+        return { kind: "done", text: `Moved ${short(notebook.name)} ${into(seq, label)}` };
+      },
+    });
+  }
+  /** Its notes and the notebooks in it move one level up, which the question says. */
+  deleteNotebook(): void {
+    const { notebook } = this;
+    if (!notebook) return;
+    const parent = this.#parent(notebook);
+    const { notes, notebooks } = this.store.notebookContents(notebook.seq);
+    const held = [...(notes ? [count(notes, "note")] : []), ...(notebooks ? [count(notebooks, "notebook")] : [])].join(" and ");
+    const target = parent ? `to ${truncate(parent.path, 24)}` : "out of it";
+    this.#ask({
+      kind: "confirm",
+      title: `Delete the notebook ${short(notebook.path)}?`,
+      detail: held ? `${held} will be kept, and move ${target}.` : "It's empty.",
+      submit: () => {
+        const { renamed } = this.store.removeNotebook(notebook.seq);
+        const place = parent ? { kind: "notebook" as const, seq: parent.seq } : { kind: "all" as const };
+        this.place = Math.max(0, this.places.findIndex(({ key }) => key === keyOf(place)));
+        this.#load();
+        this.#choosePlace(this.place);
+        const text = `Deleted ${short(notebook.name)}${held ? `. ${held} moved ${target}` : ""}`;
+        if (renamed.length === 0) return { kind: "done", text };
+        return { kind: "error", text: `${text}.`, hint: `That name was taken there: ${renamed.map(({ from, to }) => `${short(from)} is now ${short(to)}`).join(", ")}.` };
+      },
+    });
+  }
+  moveNote(): void {
+    const note = this.#listedNote;
+    if (!note) return;
+    const options = optionsFrom(this.notebooks.filter(({ seq }) => seq !== note.notebook?.seq));
+    if (note.notebook) options.push({ seq: null, label: OUTSIDE });
+    if (options.length === 0) return this.say({ kind: "info", text: "There's no other notebook to move it into." });
+    this.#ask({
+      kind: "choose",
+      title: `Move ${truncate(note.title, 24)} into`,
+      text: "",
+      options,
+      selected: 0,
+      submit: ({ seq, label }) => {
+        this.store.moveNotes([note.id], seq);
+        this.#reload(note.id);
+        return { kind: "done", text: `Moved ${named(note)} ${into(seq, label)}` };
+      },
+    });
+  }
+  /** Marks the selected note, or takes the mark away. */
+  async toggle(mark: keyof Marks): Promise<void> {
+    const note = this.#listedNote;
+    if (!note) return;
+    await this.#task(async () => {
+      const on = !(mark === "archived" ? note.archivedAt !== null : note[mark]);
+      this.store.mark([note.id], { [mark]: on });
+      this.#reload(note.id);
+      return { kind: "done", text: `${MARKED[mark][on ? 0 : 1]} ${named(note)}` };
+    });
+  }
+  /** The selected note with where it's kept. */
+  get #listedNote(): ListedNote | undefined {
+    const id = this.selectedNote?.id;
+    return this.all.find((note) => note.id === id);
+  }
+  /** Chooses a notebook, and unfolds the ones it's in. */
+  #reveal(seq: number): void {
+    for (const notebook of this.notebooks) if (notebook.seq !== seq && insideOf(notebook.seq, this.notebooks).has(seq)) this.#flipped.delete(keyOf({ kind: "notebook", seq: notebook.seq }));
+    this.#placeRows();
+    const index = this.places.findIndex(({ key }) => key === keyOf({ kind: "notebook", seq }));
+    if (index >= 0) this.#choosePlace(index);
+  }
+
+  /** The choices that match what's typed. */
+  get options(): readonly Option[] {
+    return this.prompt?.kind === "choose" ? matchingOptions(this.prompt.options, this.prompt.text) : [];
+  }
+  #ask(prompt: Prompt): void {
+    this.prompt = prompt;
+    this.#changed();
+  }
+  typeInPrompt(text: string): void {
+    if (!this.prompt || this.prompt.kind === "confirm" || text === this.prompt.text) return;
+    this.prompt = { ...this.prompt, text, problem: undefined, ...(this.prompt.kind === "choose" ? { selected: 0 } : {}) } as Prompt;
+    this.#changed();
+  }
+  cancelPrompt(): void {
+    this.prompt = undefined;
+    this.#changed();
+  }
+  submitPrompt(): void {
+    const { prompt } = this;
+    if (!prompt) return;
+    try {
+      let message: Message;
+      if (prompt.kind === "choose") {
+        const option = this.options[prompt.selected];
+        if (!option) return;
+        message = prompt.submit(option);
+      } else message = prompt.kind === "name" ? prompt.submit(prompt.text) : prompt.submit();
+      this.prompt = undefined;
+      // A problem that came up meanwhile, such as a conflict, hasn't been seen yet.
+      if (this.message?.kind === "error") this.#changed();
+      else this.say(message);
+    } catch (error) {
+      if (!(error instanceof QuillError)) throw error;
+      this.prompt = { ...prompt, problem: `${error.message} ${error.hint}` };
+      this.#changed();
+    }
   }
 
   /** The edit of the note on screen, in the editor or just left. */
@@ -384,7 +586,7 @@ export class App {
     if ((this.all.find((note) => note.id === id)?.title ?? title) === title) return;
     const renamed = <T extends NoteSummary>(notes: readonly T[]) => notes.map((note) => (note.id === id ? { ...note, title } : note));
     this.all = renamed(this.all);
-    this.#inNotebook = renamed(this.#inNotebook);
+    this.#inPlace = renamed(this.#inPlace);
     this.#hitNotes &&= renamed(this.#hitNotes);
     // The letters that matched were the old title's.
     if (this.search?.hits) this.search = { ...this.search, hits: this.search.hits.map((hit) => (hit.note.id === id ? { ...hit, note: { ...hit.note, title }, title: [] } : hit)) };
@@ -523,6 +725,7 @@ export class App {
 
   close(): void {
     clearTimeout(this.#messageTimer);
+    clearTimeout(this.#counting);
     this.#stopSearch?.();
     this.#listeners.clear();
   }
@@ -571,37 +774,69 @@ export class App {
   }
 
   #load(): void {
-    const chosen = this.notebooks[this.notebook - 1]?.seq;
     this.all = this.store.list();
     this.notebooks = this.store.notebooks();
-    this.notebook = this.notebooks.findIndex((notebook) => notebook.seq === chosen) + 1;
+    this.#placeRows();
     this.#filter();
     this.#select(this.selected);
+    this.#countTags();
+  }
+  /** Makes the left pane's rows again, with the same one chosen. One that's gone gives way to All notes. */
+  #placeRows(): void {
+    const chosen = this.places[this.place]?.key;
+    this.places = placeRows(this.all, this.notebooks, this.#tags, this.#flipped);
+    this.place = Math.max(0, this.places.findIndex(({ key }) => key === chosen));
+  }
+  /** Counts the tags a few milliseconds at a time. The old counts stay until the new ones are in. */
+  #countTags(): void {
+    clearTimeout(this.#counting);
+    const { all } = this;
+    const counter = tagCounter();
+    let next = 0;
+    const step = () => {
+      const end = performance.now() + COUNT_STEP_MS;
+      for (; next < all.length; next++) {
+        if (performance.now() >= end) return void (this.#counting = setTimeout(step, 0));
+        if (all[next]!.archivedAt === null) counter.add(all[next]!.tags);
+      }
+      const tags = counter.counts();
+      if (tags.length === this.#tags.length && tags.every(({ tag, notes }, i) => tag === this.#tags[i]!.tag && notes === this.#tags[i]!.notes)) return;
+      const chosen = this.places[this.place]?.key;
+      this.#tags = tags;
+      this.#placeRows();
+      if (this.places[this.place]?.key !== chosen) this.#choosePlace(this.place);
+      else this.#keepOnScreen();
+      this.#changed();
+    };
+    this.#counting = setTimeout(step, COUNT_AFTER_MS);
   }
   #filter(): void {
-    const index = this.notebook - 1;
-    const notebook = this.notebooks[index];
-    if (!notebook) return void (this.#inNotebook = this.all);
-    // The ones inside it follow it, each at a greater depth.
-    let end = index + 1;
-    while (this.notebooks[end] && this.notebooks[end]!.depth > notebook.depth) end++;
-    const inside = new Set(this.notebooks.slice(index, end).map(({ seq }) => seq));
-    this.#inNotebook = this.all.filter((note) => note.notebook !== null && inside.has(note.notebook.seq));
+    this.#inPlace = notesIn(this.places[this.place]!.place, this.all, this.notebooks);
   }
-  #chooseNotebook(index: number): void {
-    this.notebook = index;
+  #choosePlace(index: number): void {
+    this.place = index;
     this.#filter();
     this.#keepOnScreen();
     if (this.search) this.#searchAgain();
     else this.#select(0);
   }
 
+  /** Reads the list again after the note moved or was marked. If it's no longer in this place, the next one is selected. */
+  #reload(id: string): void {
+    const { search, selected } = this;
+    this.#load();
+    const here = this.#inPlace.some((note) => note.id === id);
+    if (search) this.#searchAgain(here ? id : undefined);
+    else this.#select((here ? this.#indexOf(id) : undefined) ?? selected);
+  }
+
   /** Reads the list again after a write, and selects the note `id`; without one the selection stays where it is, on the next note. */
   #show(id?: string): void {
     this.#stopSearch?.();
     this.#load();
-    if (id !== undefined && !this.#inNotebook.some((note) => note.id === id)) {
-      this.notebook = 0;
+    if (id !== undefined && !this.#inPlace.some((note) => note.id === id)) {
+      const archived = this.all.find((note) => note.id === id)?.archivedAt;
+      this.place = archived ? this.places.findIndex(({ key }) => key === "archive") : 0;
       this.#filter();
     }
     if (this.search) this.#searchAgain(id);
@@ -613,7 +848,7 @@ export class App {
     const query = this.search?.query ?? "";
     if (!query.trim()) return this.#select(this.#indexOf(id) ?? 0);
     // What's shown meanwhile may hold notes that are gone.
-    const ids = new Set(this.#inNotebook.map((note) => note.id));
+    const ids = new Set(this.#inPlace.map((note) => note.id));
     const hits = this.search?.hits?.filter((hit) => ids.has(hit.note.id)) ?? [];
     this.search = { ...this.search!, hits, done: false };
     this.#hitNotes = hits.map((hit) => hit.note);
@@ -623,7 +858,7 @@ export class App {
   #runSearch(query: string, want: () => string | undefined): void {
     this.#stopSearch?.();
     let first = true;
-    this.#stopSearch = search(query, this.#inNotebook, () => this.store.each(), (hits, done) => {
+    this.#stopSearch = search(query, this.#inPlace, () => this.store.each(), (hits, done) => {
       const id = want() ?? (first ? undefined : this.selected > 0 ? this.selectedNote?.id : undefined);
       first = false;
       this.search = { ...this.search!, hits, done };
@@ -654,7 +889,7 @@ export class App {
   #keepOnScreen(): void {
     const rows = this.layout.height;
     this.top = scrollTop(this.top, this.selected, rows, this.listed.length);
-    this.notebooksTop = scrollTop(this.notebooksTop, this.notebook, rows, this.notebooks.length + 1);
+    this.placesTop = scrollTop(this.placesTop, this.place, rows, this.places.length);
     this.scroll = Math.min(this.scroll, this.maxScroll);
   }
 }
@@ -666,4 +901,12 @@ export const copiedText = ({ from, why }: NonNullable<EditSession["copied"]>, id
 });
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const MARKED: Record<keyof Marks, readonly [string, string]> = {
+  favorite: ["Added to Favorites:", "Took out of Favorites:"],
+  pinned: ["Pinned", "Unpinned"],
+  archived: ["Archived", "Took out of the archive:"],
+};
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const short = (name: string) => truncate(name, 30);
+const into = (seq: number | null, label: string) => (seq === null ? "out of its notebook" : `into ${short(label)}`);
 const named = (note: NoteSummary) => `${note.id}  ${truncate(note.title, MAX_TITLE)}`;
