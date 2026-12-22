@@ -328,3 +328,39 @@ describe("e in the TUI", () => {
     expect((await t.result).code).toBe(0);
   });
 });
+
+it("keeps the keyboard while a question closes and its answer is carried out", async () => {
+  const t = await tui([groceries, standup]);
+  await t.waitFor("› Groceries");
+  await t.press("d");
+  await t.waitFor('Delete "Groceries"?');
+  await t.press("y");
+  await t.waitFor("✓ Deleted aaaaa1");
+  await t.press("j");
+  expect(t.released()).toBe(0);
+  await t.press("q");
+  await t.result;
+});
+
+describe("a new note that can't be saved", () => {
+  it("is still there on the next n, so it can be fixed and saved", async () => {
+    const t = await tui([groceries]);
+    await t.waitFor("› Groceries");
+    await t.press("n");
+    await t.waitFor("Title");
+    await t.press("x".repeat(201), KEY.enter);
+    await t.waitFor("Body (optional)");
+    await t.press("a thought worth keeping", KEY.enter);
+
+    await t.waitFor("the limit is 200");
+    await t.press("n");
+    await t.waitFor("xxxxx▏");
+    await t.press(KEY.backspace, KEY.enter);
+    await t.waitFor("a thought worth keeping");
+    await t.press(KEY.enter);
+    await t.waitFor("✓ Saved");
+    expect((await t.stored()).map((n) => n.body)).toContain("a thought worth keeping");
+    await t.press("q");
+    await t.result;
+  });
+});

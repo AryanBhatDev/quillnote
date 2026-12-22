@@ -6,7 +6,7 @@ import type { Notes, OpenNote } from "../store/notes.js";
 import { QuillError } from "../errors.js";
 import { displayWidth, formatDate, MAX_TITLE, timeAgo, truncate, wrapLines } from "../ui/format.js";
 import { Accent, Dim, KeyHints, Pointer, TextField, useColorOn } from "../ui/kit/index.js";
-import { DeleteQuestion, failure, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
+import { DeleteQuestion, failure, type Draft, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
 import { type Hit, search as fuzzySearch } from "./fuzzy.js";
 import { commandFor, FOOTER_KEYS, SEARCH_KEYS, searchCommandFor } from "./keys.js";
 import { type Layout, layoutFor } from "./layout.js";
@@ -54,6 +54,8 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
       : initial;
   });
   const [task, setTask] = useState<Task>();
+  // A new note that couldn't be saved. The next `n` starts from it, so what was typed isn't lost.
+  const [draft, setDraft] = useState<Draft>();
   const [feedback, setFeedback, dismiss] = useFeedback(resume?.feedback);
   const { notes: listed, hits } = shown(state);
   const selected = listed[state.selected];
@@ -88,11 +90,16 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
     }
   };
 
-  /** Does `action` on the selected note, or says why its text can't be read. */
+  /** Does `action` on the selected note as it is now, or says why its text can't be read. */
   const withText = (action: (note: OpenNote) => unknown) => {
-    if (opened && "error" in opened) setFeedback(failure(opened.error));
-    else if (opened) action(opened);
+    const current = open(store, selected);
+    if (current && "error" in current) setFeedback(failure(current.error));
+    else if (current) action(current);
   };
+
+  // Always listening, because Ink gives the keyboard back to the terminal while nothing is: a key
+  // typed as a question closes would be shown on the screen and lost.
+  useInput(() => {});
 
   useInput(
     (input, key) => {
@@ -139,11 +146,17 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
         {task?.kind === "new" ? (
           <NewNoteBox
             title={task.title}
+            draft={draft}
             onTitle={(title) => setTask({ kind: "new", title })}
-            onCancel={() => setTask(undefined)}
-            onSave={(draft) =>
+            onCancel={() => {
+              setTask(undefined);
+              setDraft(undefined);
+            }}
+            onSave={(typed) =>
               write("Saving…", async () => {
-                const note = store.create({ ...draft, tags: [] });
+                setDraft(typed);
+                const note = store.create({ ...typed, tags: [] });
+                setDraft(undefined);
                 return { done: `Saved ${note.id}  ${truncate(note.title, MAX_TITLE)}`, select: note.id };
               })
             }
