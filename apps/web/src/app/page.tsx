@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { HeroScene } from "@/components/hero-scene";
 import { InstallBox } from "@/components/install-box";
 import { Hairline } from "@/components/section";
@@ -19,6 +20,11 @@ export default function Home() {
       <SiteHeader>
         <div className="hero-enter hero-enter-1 mx-auto flex h-header w-full max-w-page items-center lg:border-x lg:border-line-1 lg:px-6">
           <span className="text-lg font-display text-text-1">quillnote</span>
+          <nav aria-label="Site" className="ml-auto">
+            <Link href="/docs" className="hit-area pressable rounded-sm text-md text-text-2 hover:text-text-1">
+              Docs
+            </Link>
+          </nav>
         </div>
       </SiteHeader>
 

@@ -592,6 +592,45 @@
       transition: none;
     }
   }
+  /* Docs: the page list and "On this page" stay in view and scroll on their own. */
+  .docs-rail {
+    position: sticky;
+    top: var(--spacing-header);
+    max-height: calc(100dvh - var(--spacing-header));
+    overflow-y: auto;
+  }
+  /* Docs disclosures (menu, version, "On this page"): own chevron, no native marker. */
+  .disclosure > summary {
+    list-style: none;
+  }
+  .disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+  .disclosure[open] > summary .faq-chevron {
+    rotate: 180deg;
+  }
+  /* Docs search: opens near the top, so results grow downward and the field never moves. */
+  .search-dialog {
+    margin: var(--space-4) auto auto;
+    width: calc(100% - 2 * var(--spacing-gutter));
+    max-height: calc(100dvh - 2 * var(--space-4));
+  }
+  @media (min-width: 48rem) {
+    .search-dialog {
+      margin-top: var(--space-24);
+      max-height: calc(100dvh - 2 * var(--space-24));
+    }
+  }
+  .search-dialog::backdrop {
+    background-color: var(--scrim);
+  }
+  html:has(.search-dialog[open]) {
+    overflow: hidden;
+  }
+  /* The dialog's frame already shows where focus is. */
+  .search-field:focus-visible {
+    outline: none;
+  }
   .scene-slot {
     container: scene-slot / size;
   }

@@ -91,12 +91,21 @@ export class Terminal {
     return { visible, settled: this.#lastOutput - sent };
   }
 
-  /** Sends a key that isn't timed, and waits for its effect, so a slow one can't leak into the next key's time. */
+  /**
+   * Sends a key that isn't timed and waits for its effect. When the screen already shows it, the key isn't sent: with
+   * nothing to wait for, it could still be unread when the next key arrives, and 0.2 ignores keys that arrive together.
+   */
   async send(what: string, keys: string, done: (screen: Screen) => boolean): Promise<void> {
-    const already = done(this.screen());
+    if (done(this.screen())) return;
     this.#child.terminal!.write(keys);
-    if (!already) await this.until(what, done);
-    await this.quiet(already ? 100 : 25);
+    await this.until(what, done);
+    await this.quiet();
+  }
+
+  /** Sends keys with no effect that could be recognised on every program's screen, and gives them time. */
+  async sendBlind(keys: string): Promise<void> {
+    this.#child.terminal!.write(keys);
+    await this.quiet(100);
   }
 
   /** Waits until the program has written nothing for `ms`, and shows everything it wrote. */

@@ -169,9 +169,8 @@ export async function measure(target: Target, options: Options): Promise<Result>
       for (const [name, go] of [["type", toFirst], ["type in a 100 KB note", toLast]] as const) {
         await go();
         await app.send("the editor", edit.open, shows(edit.shows));
-        // Its effect depends on the program, so there is nothing to wait for but silence.
-        if (typing.start) await app.send("room to type", typing.start, () => true);
-        await typeInto(name, () => app.send("a new line", typing.nextLine ?? "", () => true));
+        if (typing.start) await app.sendBlind(typing.start);
+        await typeInto(name, () => app.sendBlind(typing.nextLine ?? ""));
         await close();
       }
     } else if (typing.open !== undefined && typing.shows !== undefined && typing.close !== undefined) {
@@ -205,17 +204,19 @@ export async function measure(target: Target, options: Options): Promise<Result>
       });
     }
 
-    // Every key searches again, so each is timed, from one letter that matches nearly everything to one rare word.
+    // Every key searches again, so each is timed: from one letter that matches nearly everything to one rare word.
     const far = noteAt(Math.floor(count * 0.7), count).title;
     const queries = [
       { query: RARE_WORD, finds: noteAt(rareNotes(count)[0]!, count).title },
-      { query: far, finds: far },
-      { query: COMMON_WORD },
+      { query: far.slice(-5), finds: far },
       { query: `${COMMON_WORD} and` },
     ];
     const { open: openSearch, close: closeSearch, shows: searching, prompt } = keys.search;
     await run("search", async (press) => {
-      for (const { query, finds } of queries) {
+      // Repeated for a better worst time, unless one round already takes this long, as it does with 0.2.
+      const enough = Date.now() + 5_000;
+      for (let i = 0; i < queries.length * 5 && (i < queries.length || Date.now() < enough); i++) {
+        const { query, finds } = queries[i % queries.length]!;
         await app.send("the search box", openSearch, shows(searching));
         for (let end = 1; end <= query.length; end++) {
           const typed = prompt + query.slice(0, end);

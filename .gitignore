@@ -13,6 +13,8 @@ skills-lock.json
 .turbo/
 dist/
 .next/
+.next-server/
+.exports/
 out/
 coverage/
 *.tsbuildinfo

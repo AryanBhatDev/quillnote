@@ -3,6 +3,7 @@ import { cpus, release, totalmem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { SIZES } from "./collection.ts";
+import { load, maxLoad } from "./load.ts";
 import { floor, measure } from "./measure.ts";
 import { markdown, type Report } from "./report.ts";
 import { size } from "./size.ts";
@@ -16,7 +17,11 @@ const USAGE = `Measures a Quillnote program in a real terminal.
   --count <n>      notes in the collection; repeat for more (default ${SIZES.join(", ")})
   --out <folder>   where to write results.json and report.md (default results)
   --label <text>   a note for the report, e.g. "x64 under emulation: not evidence of speed"
-  --quick          few repeats: checks that everything runs, not how fast it is`;
+  --quick          few repeats: checks that everything runs, not how fast it is
+  --busy-ok        start even when the machine is busy; the report is then marked provisional
+  --max-load <n>   the highest 1-minute load to start under (default ${maxLoad()} on this machine)
+
+The largest collection gets the most repeats, because the limits apply to it. The others get a third.`;
 
 const { values } = parseArgs({
   options: {
@@ -24,6 +29,8 @@ const { values } = parseArgs({
     count: { type: "string", multiple: true },
     out: { type: "string", default: "results" },
     label: { type: "string" },
+    "busy-ok": { type: "boolean", default: false },
+    "max-load": { type: "string" },
     quick: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
@@ -37,12 +44,24 @@ if (!values.target?.length) {
   process.exit(2);
 }
 
+const limit = values["max-load"] === undefined ? maxLoad() : Number(values["max-load"]);
+const overridden = load() > limit;
+if (overridden && !values.quick && !values["busy-ok"]) {
+  console.error(`The machine is too busy to time anything: load ${load().toFixed(1)}, and it should be ${limit} or less.\nWait, or pass --busy-ok to get results marked provisional.`);
+  process.exit(3);
+}
+
 const counts = values.count?.map(Number) ?? [...SIZES];
-const repeats = values.quick ? { launches: 3, moves: 10, opens: 3, typed: 30 } : { launches: 30, moves: 200, opens: 30, typed: 300 };
+const QUICK = { launches: 3, moves: 10, opens: 3, typed: 30 };
+const FULL = { launches: 20, moves: 100, opens: 15, typed: 150 };
+const THIRD = { launches: 7, moves: 34, opens: 5, typed: 50 };
+const repeatsFor = (count: number) => (values.quick ? QUICK : count === Math.max(...counts) ? FULL : THIRD);
 const report: Report = {
   ...(values.label ? { label: values.label } : {}),
   date: new Date().toISOString(),
   machine: { cpu: cpus()[0]?.model ?? "unknown", cores: cpus().length, memory: totalmem(), system: `${process.platform} ${release()} ${process.arch}`, bun: Bun.version },
+  maxLoad: limit,
+  overridden,
   floor: await floor(values.quick ? 30 : 300),
   runs: [],
 };
@@ -53,7 +72,7 @@ for (const path of values.target) {
   const installed = await size(target.installed);
   for (const count of counts) {
     try {
-      const result = await measure(target, { ...repeats, count, work: values.out });
+      const result = await measure(target, { ...repeatsFor(count), count, work: values.out });
       report.runs.push({ ...result, size: installed });
       console.log(`${target.name}, ${count} notes: done (load ${result.load.before[0]!.toFixed(1)} to ${result.load.after[0]!.toFixed(1)})`);
     } catch (error) {
