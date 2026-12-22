@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, next]
 
 permissions: {}
 
@@ -26,3 +26,46 @@ jobs:
       - run: pnpm --filter @quillnote/web exec playwright install --with-deps chromium
       - run: pnpm typecheck
       - run: pnpm test
+
+  # The released packages, installed with npm, pnpm and bun, and checked in a real terminal.
+  install:
+    name: install (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS arm64, runner: macos-latest, args: "" }
+          - { name: macOS x64, runner: macos-15-intel, args: "" }
+          - { name: Linux arm64, runner: ubuntu-24.04-arm, args: "--docker linux-arm64 --docker linux-arm64-musl" }
+          - { name: Linux x64, runner: ubuntu-latest, args: "--docker linux-x64 --docker linux-x64-musl" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm version comes from package.json)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:pack ${{ matrix.args }}
+
+  # Shared runners are too uneven to judge a median, so this fails only when even the best time is over a limit.
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm version comes from package.json)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter quillnote test:speed --quick
+      - if: always()
+        run: cat apps/cli/dist/speed/launch.md apps/cli/dist/speed/report.md >> "$GITHUB_STEP_SUMMARY"

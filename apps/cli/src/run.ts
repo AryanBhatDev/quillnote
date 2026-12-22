@@ -1,4 +1,5 @@
 import type { Readable, Writable } from "node:stream";
+import type { ReadStream } from "node:tty";
 import { render as inkRender } from "ink";
 import { commands } from "./commands/index.js";
 import { listCommand } from "./commands/list.js";
@@ -99,8 +100,13 @@ function unknownCommand(name: string): UsageError {
 }
 
 function inkRenderer(options: RunOptions): Renderer {
-  return (tree, { fullScreen = false } = {}) =>
-    inkRender(tree, {
+  const stdin = options.stdin as Readable & Partial<Pick<ReadStream, "isTTY" | "setRawMode">>;
+  return (tree, { fullScreen = false } = {}) => {
+    // Ink draws first and asks for raw mode a moment later. A key pressed in
+    // between went to the terminal's line editor: Enter did nothing, and Ctrl+C
+    // killed quill instead of cancelling. Ink turns raw mode off again itself.
+    if (stdin.isTTY) stdin.setRawMode?.(true);
+    return inkRender(tree, {
       alternateScreen: fullScreen,
       stdin: options.stdin,
       stdout: options.stdout,
@@ -108,6 +114,7 @@ function inkRenderer(options: RunOptions): Renderer {
       exitOnCtrlC: false,
       patchConsole: false,
     });
+  };
 }
 
 const isHelp = (arg: string) => arg === "--help" || arg === "-h";

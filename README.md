@@ -8,7 +8,9 @@ Take notes from your terminal. Browse and search them in a full-screen view, or 
 
 ## Install
 
-Requires Node.js 22.13 or newer.
+Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors.
+
+**Windows:** set up [WSL](https://learn.microsoft.com/windows/wsl/install) and run one of these inside it. quill doesn't run on Windows itself: npm refuses to install it there, bun skips it, and pnpm installs it but it can't start.
 
 ```bash
 npm install -g quillnote
@@ -37,8 +39,8 @@ The [user guide](apps/cli/README.md) covers every command, key and setting.
 
 ## How it's built
 
-- **CLI:** TypeScript, with [Ink](https://github.com/vadimdemedes/ink) (React for the terminal) drawing the interactive screens.
-- **Storage:** JSON and SQLite sit behind one `Store` interface. SQLite uses Node's built-in `node:sqlite`, so there's no native module to compile.
+- **CLI:** TypeScript, compiled with [Bun](https://bun.sh) into one program per platform, with [Ink](https://github.com/vadimdemedes/ink) (React for the terminal) drawing the interactive screens.
+- **Storage:** JSON and SQLite sit behind one `Store` interface. SQLite is built into Bun, so there's no native module to compile.
 - **Search:** the notes view has its own fzf-style fuzzy matcher, in [`fuzzy.ts`](apps/cli/src/tui/fuzzy.ts).
 - **Website:** Next.js and Tailwind CSS, with a Rive animation in the hero.
 - **Tests:** Vitest for the CLI and site, plus Playwright for the site in a real browser.
@@ -59,12 +61,13 @@ pnpm build
 pnpm --filter @quillnote/web exec playwright install chromium   # once, for the site's tests
 pnpm test
 pnpm typecheck
+pnpm test:pack   # installs the packages with npm, pnpm and bun; add --docker all for Linux
 ```
 
 Run the CLI from source, with a scratch folder so your own notes stay untouched:
 
 ```bash
-NOTE_DIR=/tmp/scratch node apps/cli/dist/bin.mjs
+NOTE_DIR=/tmp/scratch pnpm --filter quillnote dev
 ```
 
 Run the website at `http://localhost:3000`:

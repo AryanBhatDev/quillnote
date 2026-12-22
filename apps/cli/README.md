@@ -4,7 +4,9 @@ Take notes from your terminal. Your notes live in a folder you choose, in a sing
 
 ## Install
 
-Requires Node.js 22.13 or newer.
+Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors. On Alpine Linux, install `libstdc++` first (`apk add libstdc++`).
+
+**Windows:** set up [WSL](https://learn.microsoft.com/windows/wsl/install) and run one of these inside it. quill doesn't run on Windows itself: npm refuses to install it there, bun skips it, and pnpm installs it but it can't start.
 
 ```bash
 npm install -g quillnote
@@ -66,7 +68,7 @@ quill migrate --to sqlite             # move your notes into notes.db
 
 Every note has a short id like `k3f9a2`. Any prefix that matches only one note works, such as `k3f`. If a prefix matches more than one note, quill lists the matches and changes nothing.
 
-`quill edit` opens `$VISUAL`, then `$EDITOR`, and falls back to `vi` (`notepad` on Windows). The note opens as Markdown with its title and tags at the top. quill saves it only if you change something.
+`quill edit` opens `$VISUAL`, then `$EDITOR`, and falls back to `vi`. The note opens as Markdown with its title and tags at the top. quill saves it only if you change something.
 
 Run `quill --help` or `quill <command> --help` to see every option.
 
@@ -75,7 +77,7 @@ Run `quill --help` or `quill <command> --help` to see every option.
 | Format | File | Notes |
 | --- | --- | --- |
 | JSON | `notes.json` | Plain text, easy to read, back up or keep in git |
-| SQLite | `notes.db` | One database file, using Node's built-in `node:sqlite` |
+| SQLite | `notes.db` | One database file |
 
 `quill migrate --to json|sqlite` converts your notes from one format to the other. The old file is renamed to `.bak` and kept.
 

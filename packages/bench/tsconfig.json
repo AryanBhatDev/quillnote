@@ -1,0 +1,5 @@
+{
+  "extends": "@quillnote/tsconfig/node.json",
+  "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler", "allowImportingTsExtensions": true, "types": ["bun"] },
+  "include": ["src", "test"]
+}
