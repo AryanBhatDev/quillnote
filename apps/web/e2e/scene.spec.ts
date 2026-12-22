@@ -208,6 +208,40 @@ test("the placeholder stays until the worker's drawing is on the page", async ({
   await expectMoving(scene(page).canvas);
 });
 
+test("if a worker's drawing never reaches the page, the page draws the scene itself", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.Worker = class extends EventTarget {
+      onmessage?: (event: MessageEvent) => void;
+      postMessage(_: unknown, transfer: Transferable[] = []) {
+        if (transfer.length > 0) setTimeout(() => this.onmessage?.(new MessageEvent("message", { data: "live" })));
+      }
+      terminate() {}
+    } as unknown as typeof Worker;
+  });
+  await page.goto("/");
+  await waitForLive(page);
+  expect(page.workers()).toHaveLength(0);
+  await expectMoving(scene(page).canvas);
+});
+
+test("leaving and coming back into view in one report doesn't leave the loop paused", async ({ page }) => {
+  // A busy page gets both changes in one callback, oldest first.
+  await page.addInitScript(() => {
+    const Observer = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Observer {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => {
+          const left = entries.map((entry) => ({ target: entry.target, isIntersecting: false }) as IntersectionObserverEntry);
+          callback([...left, ...entries], observer);
+        }, options);
+      }
+    };
+  });
+  await page.goto("/");
+  await waitForLive(page);
+  await expectMoving(scene(page).canvas);
+});
+
 for (const [reason, breakWorker] of [
   ["can't draw from a worker", () => Reflect.deleteProperty(window, "OffscreenCanvas")],
   [

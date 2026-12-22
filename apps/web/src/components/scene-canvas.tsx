@@ -18,7 +18,7 @@ function canDrawInWorker(): boolean {
   );
 }
 
-/** About three seconds: after that the page draws the scene itself. */
+/** After this many the page draws the scene itself. A hidden tab has no frames, so its wait doesn't count. */
 const FRAMES_TO_WAIT = 180;
 
 /**

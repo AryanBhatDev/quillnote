@@ -96,7 +96,10 @@ export function HeroScene() {
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
-    const observer = new IntersectionObserver(([entry]) => setOffscreen(!entry?.isIntersecting));
+    const observer = new IntersectionObserver((changes) => {
+      // A busy page can report several changes at once, oldest first.
+      setOffscreen(!changes.at(-1)?.isIntersecting);
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
