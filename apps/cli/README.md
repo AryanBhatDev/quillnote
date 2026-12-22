@@ -73,6 +73,31 @@ For a copy as JSON, run `quill list --json > my-notes.json`.
 
 Your settings are saved in `$XDG_CONFIG_HOME/note/config.json` (by default `~/.config/note/config.json`).
 
+## Upgrading from 0.2
+
+The first time you run quill in a terminal, it asks before it moves your 0.2 notes, from `notes.json` or the old `notes.db`, into the new database. Every id, title, text, tag and time is checked against the old file first. If you say no, nothing changes.
+
+Scripts are never asked. Until the notes are moved, commands without a terminal fail with exit code `1`. To move them without a question, run `quill migrate --to sqlite`.
+
+Your old file is kept as `notes.0.2-backup.json` or `notes.0.2-backup.db` in the same folder.
+
+To go back to 0.2, for example with notes in `~/Notes`:
+
+```bash
+npm install -g quillnote@0.2
+cd ~/Notes
+mv -n notes.db notes.new.db
+
+# If your 0.2 notes were in notes.json:
+cp -n notes.0.2-backup.json notes.json
+quill config --format json
+
+# If they were in notes.db:
+cp -n notes.0.2-backup.db notes.db
+```
+
+0.2 won't show notes you wrote in the new version. They're in `notes.new.db`. When you upgrade again, quill asks again and brings both together. If a note was changed on both sides, you get both versions.
+
 ## For scripts
 
 - **`--json`**: `list`, `find`, `show` and `config` print JSON. Notes have the keys `id`, `title`, `body`, `tags`, `createdAt` and `updatedAt`.

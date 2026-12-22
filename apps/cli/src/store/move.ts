@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  chmodSync, constants, copyFileSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
+  chmodSync, closeSync, constants, copyFileSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { QuillError } from "../errors.js";
 import { newId, type Note } from "../note.js";
 import { Db, failureOf } from "./driver.js";
@@ -26,6 +26,10 @@ import { STEPS } from "./schema.js";
  * notes are added in one transaction. No note is ever removed, and where both
  * sides changed one, both are kept.
  *
+ * notes.new.db is the name our instructions for going back to 0.2 give the new
+ * database. When it's there, the new database starts as a copy of it, so notes
+ * written before going back return too.
+ *
  * Stopped anywhere, the folder still has everything, and running it again works.
  */
 export interface Moved {
@@ -38,7 +42,12 @@ export interface Moved {
   renamed: Array<{ from: string; to: string }>;
   /** Names of fields in notes.json that notes don't have. */
   unknown: string[];
+  /** The set-aside database whose notes were included, under the name it has now. */
+  included?: string;
 }
+
+/** What the new database is called while someone is back on 0.2. */
+export const ASIDE_FILE = "notes.new.db";
 
 /** How often to start again when 0.2 saves a note meanwhile. */
 const TRIES = 3;
@@ -90,7 +99,7 @@ function oldFiles(dir: string): string[] {
 /** Both return false, having changed nothing, when 0.2 saved something meanwhile. */
 function moveDb(dir: string, file: string, moved: Moved): boolean {
   // If notes.db is a link, the real file is the one to replace.
-  const live = realpathSync(file);
+  const live = lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
   const old = connect(live, "write");
   let made: string | undefined;
   let temp: string | undefined;
@@ -101,7 +110,7 @@ function moveDb(dir: string, file: string, moved: Moved): boolean {
     const version = () => old.get<{ data_version: number }>("PRAGMA data_version")!.data_version;
     const before = version();
     const sum = sha256(live);
-    let backup = backupNames(live).find((name) => !existsSync(name) || sha256(name) === sum)!;
+    let backup = backupName(live, (name) => sha256(name) === sum);
     if (!existsSync(backup)) {
       copy(live, backup, sum);
       made = backup;
@@ -115,17 +124,19 @@ function moveDb(dir: string, file: string, moved: Moved): boolean {
         throw new QuillError(`${file} is damaged, so its notes weren't moved: ${found.split("\n").at(-1)}.`, "Nothing was changed. Restore it from a backup, or save what you can with 0.2 first.");
       }
     });
-    const built = build(live, source, { sha: sum, backup: basename(backup), finished: true });
+    const built = build(dir, live, source, { sha: sum, backup: basename(backup), finished: true });
     temp = built.temp;
 
     // No one can write to the old file from here until it has been replaced. Opening it
     // again in this program would drop the lock, so nothing below may read it.
     old.exec("BEGIN EXCLUSIVE");
     if (version() !== before) return false;
+    clearBeside(live);
     renameSync(temp, live);
     made = temp = undefined;
     syncToDisk(dirname(live));
     add(moved, built.result, { file, backup });
+    putAway(dir, built.aside, moved);
     return true;
   } finally {
     old.close();
@@ -140,7 +151,7 @@ function moveJson(dir: string, file: string, moved: Moved): boolean {
   const sum = createHash("sha256").update(bytes).digest("hex");
   const notes = parse(bytes, file);
   const source: Source = { file, unknown: new Set(), each: () => notes.map((note, i) => check(note, i, file, source.unknown)) };
-  const backup = backupNames(file).find((name) => !existsSync(name))!;
+  const backup = backupName(file);
   const from = { sha: sum, backup: basename(backup), finished: false };
   let result: Merged;
 
@@ -160,17 +171,17 @@ function moveJson(dir: string, file: string, moved: Moved): boolean {
       db.close();
     }
   } else {
-    const built = build(live, source, from);
+    const built = build(dir, live, source, from);
     try {
       if (sha256(file) !== sum) return false;
-      // Left by a notes.db that was taken away without them. SQLite would add their contents to the new one.
-      for (const end of ["-wal", "-journal", "-shm"]) if (existsSync(live + end)) renameSync(live + end, free(`${live}${end}.old`));
+      clearBeside(live);
       renameSync(built.temp, live);
       syncToDisk(dir);
     } finally {
       rmSync(built.temp, { force: true });
     }
     result = built.result;
+    putAway(dir, built.aside, moved);
   }
   add(moved, result, { file, backup });
   // False means 0.2 has saved more since: those notes are added on the next try, beside these.
@@ -207,32 +218,68 @@ interface Merged extends Pick<Moved, "total" | "updated" | "renamed"> {
 }
 
 /** Makes a complete, compared, flushed database with the notes, under a temporary name beside `live`. */
-function build(live: string, source: Source, from: From): { temp: string; result: Merged } {
+function build(dir: string, live: string, source: Source, from: From): { temp: string; result: Merged; aside?: string } {
   const temp = `${live}.${randomBytes(4).toString("hex")}.moving`;
+  const count = (db: Db) => db.get<{ n: number }>("SELECT count(*) AS n FROM notes")!.n;
   try {
+    // Notes someone made private stay private.
+    closeSync(openSync(temp, "wx", 0o600));
+    chmodSync(temp, (statSync(source.file).mode & 0o777) | 0o600);
+    const aside = copyAside(dir, temp);
     const db = new Db(temp, "create");
     let result: Merged;
+    let before: number;
     try {
       // Nothing to protect until it's finished, so don't wait for the disk on the way.
       db.exec("PRAGMA synchronous = OFF; PRAGMA foreign_keys = ON;");
-      // Notes someone made private stay private.
-      chmodSync(temp, (statSync(source.file).mode & 0o777) | 0o600);
       upgrade(db, temp, STEPS);
+      before = count(db);
       result = transaction(db, () => merge(db, source, from));
       db.exec("PRAGMA journal_mode = WAL");
     } finally {
       db.close();
     }
+    // macOS keeps these when a database closes. The comparison below only reads the
+    // file itself, so it would fail if anything were still in the -wal.
+    for (const end of ["-wal", "-shm"]) rmSync(temp + end, { force: true });
     withDb(new Db(temp, "immutable"), (written) => {
       compare(written, source, result);
-      if (written.get<{ n: number }>("SELECT count(*) AS n FROM notes")!.n !== result.total) throw different(source.file);
+      const added = result.ids.filter((id) => id !== undefined).length - result.updated;
+      if (count(written) !== before + added) throw different(source.file);
     });
     syncToDisk(temp);
-    return { temp, result };
+    return { temp, result, aside };
   } catch (error) {
     for (const end of ["", "-wal", "-shm", "-journal"]) rmSync(temp + end, { force: true });
     throw error;
   }
+}
+
+/** Fills the empty file `temp` with the set-aside database, if there is one. */
+function copyAside(dir: string, temp: string): string | undefined {
+  const aside = join(dir, ASIDE_FILE);
+  if (!statSync(aside, { throwIfNoEntry: false })?.size) return undefined;
+  try {
+    return withDb(connect(aside, "write"), (db) => {
+      const { ours, version } = kindOf(db);
+      if (!ours) return undefined;
+      if (version > STEPS.at(-1)!.version) throw new QuillError(`${aside} was written by a newer version of quill.`, "Update quill with npm install -g quillnote.");
+      db.run("VACUUM INTO ?", temp);
+      return aside;
+    });
+  } catch (error) {
+    if (failureOf(error) !== "damaged") throw error;
+    throw new QuillError(`${aside} has notes from before you went back to 0.2, but it's damaged.`, "Nothing was changed. Restore it from a backup, or move it to another folder to go on without it.");
+  }
+}
+
+/** Renames the set-aside database once its notes are in the new one, so the name is free for next time. */
+function putAway(dir: string, aside: string | undefined, moved: Moved): void {
+  if (!aside) return;
+  moved.included = free(`${aside}.old`);
+  renameSync(aside, moved.included);
+  for (const end of ["-wal", "-shm"]) if (existsSync(aside + end)) renameSync(aside + end, moved.included + end);
+  syncToDisk(dir);
 }
 
 /** Adds the source's notes to `db`. Call it in a transaction, then compare(). */
@@ -353,11 +400,26 @@ function check(value: unknown, index: number, file: string, unknown: Set<string>
   return { id, title, body, tags: note.tags.map((tag) => text(tag, "tags")), createdAt, updatedAt };
 }
 
-/** notes.0.2-backup.json, then notes.0.2-backup.2.json and so on. */
-function* backupNames(file: string): Generator<string> {
-  const [, base, extension] = /^(.*)(\.[^.]+)$/.exec(file) ?? ["", file, ""];
-  yield `${base}.0.2-backup${extension}`;
-  for (let n = 2; ; n++) yield `${base}.0.2-backup.${n}${extension}`;
+/** notes.0.2-backup.json, or notes.0.2-backup.2.json and so on while the name is taken by a file that isn't `same`. */
+function backupName(file: string, same: (name: string) => boolean = () => false): string {
+  const extension = extname(file);
+  const base = `${file.slice(0, file.length - extension.length)}.0.2-backup`;
+  let name = base + extension;
+  for (let n = 2; existsSync(name) && !same(name); n++) name = `${base}.${n}${extension}`;
+  return name;
+}
+
+/**
+ * Takes away files left by another notes.db that was here before. SQLite would
+ * add what's in them to the new one. Any that aren't empty are kept, renamed.
+ */
+function clearBeside(live: string): void {
+  rmSync(`${live}-shm`, { force: true });
+  for (const path of [`${live}-wal`, `${live}-journal`]) {
+    const size = statSync(path, { throwIfNoEntry: false })?.size;
+    if (size) renameSync(path, free(`${path}.old`));
+    else rmSync(path, { force: true });
+  }
 }
 
 function free(path: string): string {
@@ -391,12 +453,15 @@ const TEMP = /^notes\.(db|0\.2-backup.*)\.[0-9a-f]{8}\.moving(-wal|-shm|-journal
 function alone(dir: string, work: () => void): void {
   const path = join(dir, ".notes.moving");
   for (;;) {
+    closeSync(openSync(path, "a"));
+    const file = statSync(path, { throwIfNoEntry: false })?.ino;
     const lock = new Db(path, "create");
     try {
-      const file = statSync(path, { throwIfNoEntry: false })?.ino;
       try {
         lock.exec("PRAGMA busy_timeout = 30000; BEGIN EXCLUSIVE");
       } catch (error) {
+        // macOS says this when whoever had the lock before has deleted the file.
+        if (failureOf(error) === "io" && statSync(path, { throwIfNoEntry: false })?.ino !== file) continue;
         if (failureOf(error) !== "busy") throw error;
         throw new QuillError(`Another program is moving the notes in ${dir}.`, "Wait for it to finish, then try again.");
       }

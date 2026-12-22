@@ -4,7 +4,7 @@ import { readConfig, type Resolved, writeConfig } from "./config.js";
 import type { Context, Env } from "./context.js";
 import { QuillError } from "./errors.js";
 import { confirmMove } from "./prompts/index.js";
-import { type Moved, moveNotes, oldNotes } from "./store/move.js";
+import { ASIDE_FILE, type Moved, moveNotes, oldNotes } from "./store/move.js";
 import { type Notes, openNotes } from "./store/notes.js";
 import { DB_FILE, JSON_FILE_0_2, NotMoved } from "./store/open.js";
 
@@ -34,7 +34,8 @@ export async function openOrMove(ctx: Context, config: Resolved): Promise<Notes>
 export async function move(ctx: Context, dir: string): Promise<void> {
   const moved = moveNotes(dir);
   await settleFormat(ctx.env, dir);
-  report(ctx, dir, moved);
+  const saved = await readConfig(ctx.env).catch(() => undefined);
+  report(ctx, dir, moved, saved?.dir === dir);
 }
 
 /**
@@ -55,7 +56,7 @@ export async function settleFormat(env: Env, dir: string): Promise<void> {
 
 const count = (n: number) => `${n} ${n === 1 ? "note" : "notes"}`;
 
-function report({ stdout }: Context, dir: string, { total, files, updated, renamed, unknown }: Moved): void {
+function report({ stdout }: Context, dir: string, { total, files, updated, renamed, unknown, included }: Moved, inConfig: boolean): void {
   const live = join(dir, DB_FILE);
   const line = (text: string) => stdout.line(`  ${text}`);
   if (files.length === 0) {
@@ -69,19 +70,16 @@ function report({ stdout }: Context, dir: string, { total, files, updated, renam
     for (const { from, to } of renamed) line(`  ${from} → ${to}`);
   }
   if (unknown.length > 0) line(`Fields quill doesn't use (${unknown.join(", ")}) are only in the backup.`);
+  if (included) line(`The notes from before you went back to 0.2 are here too. Their file is now ${included}`);
   for (const { file, backup } of files) line(`Your old file is kept, unchanged, as ${backup}`);
   line("");
-  line("To go back to 0.2 (notes you write from now on won't be there):");
+  line("To go back to 0.2 (without notes written from now on, until you move again):");
   line("  npm install -g quillnote@0.2");
-  for (const { file, backup } of files) {
-    if (file.endsWith(JSON_FILE_0_2)) {
-      line(`  cp ${quote(backup)} ${quote(file)}`);
-      line("  quill config --format json");
-    } else {
-      line(`  mv ${quote(file)} ${quote(join(dir, "notes.new.db"))}`);
-      line(`  cp ${quote(backup)} ${quote(file)}`);
-    }
-  }
+  // -n, so that running these twice can't write over notes.
+  line(`  mv -n ${quote(live)} ${quote(join(dir, ASIDE_FILE))}`);
+  for (const { file, backup } of files) line(`  cp -n ${quote(backup)} ${quote(file)}`);
+  // 0.2 uses JSON when it has no config.
+  if (inConfig && files.every(({ file }) => file.endsWith(JSON_FILE_0_2))) line("  quill config --format json");
 }
 
 const quote = (path: string) => (/^[\w./~-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`);
