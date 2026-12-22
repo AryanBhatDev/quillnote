@@ -9,6 +9,15 @@ import { FaqSection } from "@/components/sections/faq-section";
 import { NotesSection } from "@/components/sections/notes-section";
 import { SetupSection } from "@/components/sections/setup-section";
 import { StorageSection } from "@/components/sections/storage-section";
+import { StructuredData } from "@/components/structured-data";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE } from "@/lib/site";
+import type { Metadata } from "next";
+
+// Set here, not in the layout, where every other page would inherit this address as its own.
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+  openGraph: { type: "website", url: "/", siteName: SITE_NAME, title: SITE_TITLE, description: SITE_DESCRIPTION },
+};
 
 /**
  * The site: the hero fills the first screen exactly (the Rive scene takes
@@ -17,6 +26,7 @@ import { StorageSection } from "@/components/sections/storage-section";
 export default function Home() {
   return (
     <div className="w-full">
+      <StructuredData />
       <SiteHeader>
         <div className="hero-enter hero-enter-1 mx-auto flex h-header w-full max-w-page items-center lg:border-x lg:border-line-1 lg:px-6">
           <span className="text-lg font-display text-text-1">quillnote</span>

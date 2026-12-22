@@ -29,6 +29,8 @@ export interface Scenario {
   name: string;
   /** Key sent to expected change on screen. */
   ms: Stats;
+  /** The slowest key, each at its best. Says more than the best time when the keys ask for different work. */
+  slowestKey: number;
   /** Key sent to the last output that followed. */
   settled: Stats;
   cpuPerKey: number;
@@ -114,19 +116,23 @@ export async function measure(target: Target, options: Options): Promise<Result>
     const scenarios: Scenario[] = [];
     const run = async (name: string, presses: (press: (...args: Parameters<Terminal["press"]>) => Promise<void>) => Promise<void>) => {
       const pressed: Pressed[] = [];
+      const best = new Map<string, number>();
       let cpu = 0;
       let instructions = 0;
       await presses(async (what, sent, done) => {
         await pause();
         const start = app.usage();
-        pressed.push(await app.press(`${name}: ${what}`, sent, done));
+        const press = await app.press(`${name}: ${what}`, sent, done);
         const end = app.usage();
+        pressed.push(press);
+        best.set(what, Math.min(press.visible, best.get(what) ?? Infinity));
         cpu += end.cpu - start.cpu;
         instructions += (end.instructions ?? 0) - (start.instructions ?? 0);
       });
       scenarios.push({
         name,
         ms: stats(pressed.map((p) => p.visible)),
+        slowestKey: Math.max(...best.values()),
         settled: stats(pressed.map((p) => p.settled)),
         cpuPerKey: cpu / pressed.length,
         ...(instructions ? { instructionsPerKey: instructions / pressed.length } : {}),

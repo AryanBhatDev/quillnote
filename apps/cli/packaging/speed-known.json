@@ -1,8 +1,8 @@
 {
-  "startup": "#38 replaces the Ink notes view, #35 the store",
+  "startup": "#38 replaces the Ink notes view",
   "first key": "#38 replaces the Ink notes view",
   "move": "#38 replaces the Ink notes view",
-  "memory": "#35 stops loading every note, #38 replaces the Ink notes view",
+  "memory": "#38 replaces the Ink notes view",
   "search": "#37 adds full-text search",
   "jump to a 100 KB note": "#38 replaces the Ink notes view",
   "type": "#45 replaces the Ink text field"

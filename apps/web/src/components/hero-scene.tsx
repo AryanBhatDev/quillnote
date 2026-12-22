@@ -7,7 +7,7 @@ import { PauseIcon, PlayIcon } from "./icons";
 import { ScenePoster } from "./scene-poster";
 
 // Client-only and split out: the runtime never blocks the install box.
-const RiveCanvas = dynamic(() => import("./rive-canvas"), { ssr: false });
+const SceneCanvas = dynamic(() => import("./scene-canvas"), { ssr: false });
 
 type SceneState = "poster" | "live" | "failed";
 
@@ -96,10 +96,20 @@ export function HeroScene() {
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
-    const observer = new IntersectionObserver(([entry]) => setOffscreen(!entry?.isIntersecting));
+    const observer = new IntersectionObserver((changes) => {
+      // A busy page can report several changes at once, oldest first.
+      setOffscreen(!changes.at(-1)?.isIntersecting);
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // Each artboard has its own canvas, so the poster covers the change to a new one.
+  const [drawnArtboard, setDrawnArtboard] = useState(artboard);
+  if (artboard !== drawnArtboard) {
+    setDrawnArtboard(artboard);
+    if (state === "live") setState("poster");
+  }
 
   const live = state === "live";
   const running = sceneShouldRun({ hidden, offscreen, paused, reduced });
@@ -125,13 +135,14 @@ export function HeroScene() {
           // Inset by the frame's 1px inset-shadow hairline, which the opaque artboard would otherwise paint over.
           <div className="scene-layer absolute inset-px overflow-hidden rounded-2xl" data-hidden={!live}>
             <SceneBoundary onError={fail}>
-              <RiveCanvas
+              <SceneCanvas
                 key={artboard}
                 artboard={artboard}
                 reduced={reduced}
                 dark={dark}
                 running={running}
                 onLive={() => setState("live")}
+                onRestart={() => setState("poster")}
                 onFail={fail}
               />
             </SceneBoundary>

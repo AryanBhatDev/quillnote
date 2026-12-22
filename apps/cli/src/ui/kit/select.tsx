@@ -1,6 +1,7 @@
-import { Box, Text, useInput } from "ink";
-import { useState } from "react";
+import { Box, Text } from "ink";
+import { useRef, useState } from "react";
 import { padEnd, displayWidth } from "../format.js";
+import { useKeys } from "./keys.js";
 import { Pointer } from "./screen.js";
 import { Dim } from "./theme.js";
 
@@ -23,12 +24,18 @@ export interface SelectProps<T> {
 /** A vertical list: ↑↓ or j/k move instantly, Enter chooses. Labels line up; details are dim. */
 export function Select<T>({ choices, initial = 0, active = true, onSubmit }: SelectProps<T>) {
   const [focus, setFocus] = useState(initial);
-  useInput(
+  // Where the last key left it. Enter can come right behind an arrow, before the list is drawn again.
+  const at = useRef(initial);
+  const move = (to: number) => {
+    at.current = Math.min(choices.length - 1, Math.max(0, to));
+    setFocus(at.current);
+  };
+  useKeys(
     (input, key) => {
-      if (key.upArrow || input === "k") setFocus((f) => Math.max(0, f - 1));
-      else if (key.downArrow || input === "j") setFocus((f) => Math.min(choices.length - 1, f + 1));
+      if (key.upArrow || input === "k") move(at.current - 1);
+      else if (key.downArrow || input === "j") move(at.current + 1);
       else if (key.return) {
-        const choice = choices[focus];
+        const choice = choices[at.current];
         if (choice) onSubmit(choice.value);
       }
     },

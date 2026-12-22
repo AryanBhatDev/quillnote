@@ -28,9 +28,12 @@ test("the page shows the headline in the system colour scheme", async ({ page },
     return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family);
   });
   expect(loadedFaces.join(" ")).toMatch(/Geist/i);
-  // Each face is followed straight away by its metric-matched fallback, so a slow font load doesn't shift text.
-  await expect(heading).toHaveCSS("font-family", /^"?Geist[^,]*"?, "?Geist[^,]*Fallback"?,/i);
-  await expect(page.locator("code").first()).toHaveCSS("font-family", /^"?Geist ?Mono"?, "?Geist Mono Fallback"?,/i);
+  // Each pair of faces is followed straight away by its metric-matched fallback, so a slow font load doesn't shift text.
+  await expect(heading).toHaveCSS("font-family", /^"?GeistSansLatin"?, "?GeistSans"?, "?GeistSans Fallback"?,/i);
+  await expect(page.locator("code").first()).toHaveCSS(
+    "font-family",
+    /^"?GeistMonoLatin"?, "?GeistMono"?, "?Geist Mono Fallback"?,/i,
+  );
 
   // The page scrolls down, never sideways.
   const horizontal = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -41,4 +44,20 @@ test("the page shows the headline in the system colour scheme", async ({ page },
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+});
+
+test("the page needs only the small Latin fonts; other characters still get Geist", async ({ page }) => {
+  await page.goto("/");
+  const loaded = () =>
+    page.evaluate(async () => {
+      await document.fonts.ready;
+      const families = [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replaceAll('"', ""));
+      // The fallbacks are fonts already on the computer.
+      return families.filter((name) => !name.endsWith("Fallback")).sort();
+    });
+  expect(await loaded()).toEqual(["GeistMonoLatin", "GeistSansLatin"]);
+
+  // Polish and Czech letters are in the full files only.
+  await page.locator("h1").evaluate((h1) => h1.append(" Łódź, Dvořák"));
+  await expect.poll(loaded).toContain("GeistSans");
 });
