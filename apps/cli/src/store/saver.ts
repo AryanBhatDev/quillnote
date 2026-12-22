@@ -31,7 +31,8 @@ export function openSaver(dir: string): Saver {
   const waiting = new Map<number, { resolve(saved: SavedAs): void; reject(error: Error): void }>();
 
   const start = () => {
-    const started = new Worker(new URL("./save-worker.ts", import.meta.url));
+    // In the compiled program, packaging/build.ts puts the worker's path here.
+    const started = new Worker(process.env.QUILL_SAVE_WORKER ?? new URL("./save-worker.ts", import.meta.url));
     started.onmessage = ({ data }: MessageEvent<Answer>) => {
       if ("closed" in data) return closed?.();
       const job = waiting.get(data.job);
