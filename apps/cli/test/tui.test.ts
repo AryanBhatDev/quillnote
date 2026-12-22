@@ -3,14 +3,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
 import { displayWidth } from "../src/ui/format.js";
-import { quill, tempDir } from "./helpers.js";
+import { quill, seed, tempDir } from "./helpers.js";
 import { note } from "./scenarios.js";
 import { KEY, terminal, type TerminalOptions, withInkStyles } from "./terminal.js";
 
-/** A notes folder holding `notes` (as notes.json), and the env pointing quill at it. */
+/** A notes folder holding `notes`, and the env pointing quill at it. */
 async function notebook(notes: Note[]): Promise<Record<string, string>> {
   const dir = await tempDir();
-  await writeFile(join(dir, "notes.json"), JSON.stringify({ version: 1, notes }));
+  seed(dir, notes);
   return { NOTE_DIR: dir };
 }
 

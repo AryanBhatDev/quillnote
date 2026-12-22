@@ -17,8 +17,7 @@ describe("quill config --dir", () => {
     expect(set.stdout).toBe(`  ✓ Notes folder set to ${notes}\n`);
     expect(saved.code).toBe(0);
     expect(listed.stdout).toContain("Buy milk");
-    const file = JSON.parse(await readFile(join(notes, "notes.json"), "utf8"));
-    expect(file.notes[0].title).toBe("Buy milk");
+    expect(existsSync(join(notes, "notes.db"))).toBe(true);
   });
 
   it("writes the config under $XDG_CONFIG_HOME/note", async () => {
@@ -28,7 +27,7 @@ describe("quill config --dir", () => {
     await quill(["config", "--dir", join(home, "Notes")], { home, env: { XDG_CONFIG_HOME: xdg } });
 
     const config = JSON.parse(await readFile(join(xdg, "note", "config.json"), "utf8"));
-    expect(config).toEqual({ dir: join(home, "Notes"), format: "json" });
+    expect(config).toEqual({ dir: join(home, "Notes"), format: "sqlite" });
   });
 
   it("falls back to ~/.config/note when XDG_CONFIG_HOME isn't set", async () => {
@@ -52,7 +51,7 @@ describe("NOTE_DIR", () => {
     await quill(["new", "Home note"], { home });
 
     const titles = async (dir: string) =>
-      JSON.parse(await readFile(join(dir, "notes.json"), "utf8")).notes.map((n: { title: string }) => n.title);
+      JSON.parse((await quill(["list", "--json"], { env: { NOTE_DIR: dir } })).stdout).map((n: { title: string }) => n.title);
     expect(await titles(project)).toEqual(["Project note"]);
     expect(await titles(configured)).toEqual(["Home note"]);
     const config = JSON.parse(await readFile(join(home, ".config", "note", "config.json"), "utf8"));
@@ -137,7 +136,7 @@ describe("a config file quill can't use", () => {
 
     expect(result.code).toBe(1);
     expect(result.stderr).toBe(
-      `  ✗ ${path} has an unknown format "xml".\n    Set "format" to "json" or "sqlite", or run quill config --format json.\n`,
+      `  ✗ ${path} has an unknown format "xml".\n    Set "format" to "sqlite" in that file.\n`,
     );
   });
 
@@ -155,7 +154,7 @@ describe("a config file quill can't use", () => {
     expect(result.code).toBe(0);
     const saved = await quill(["new", "Hello"], { home });
     expect(saved.code).toBe(0);
-    expect(JSON.parse(await readFile(join(home, "Notes", "notes.json"), "utf8")).notes).toHaveLength(1);
+    expect(existsSync(join(home, "Notes", "notes.db"))).toBe(true);
   });
 
   it("still reports a broken config when NOTE_DIR is set", async () => {
@@ -181,7 +180,7 @@ describe("quill config (show)", () => {
     expect(result.stdout).toBe(
       [
         `  Folder  ${join(home, "Notes")}`,
-        "  Format  json",
+        "  Format  sqlite",
         `  Config  ${join(home, ".config", "note", "config.json")}`,
         "",
       ].join("\n"),
@@ -206,7 +205,7 @@ describe("quill config (show)", () => {
     expect(result.stdout).toBe(
       [
         "  Folder  not set",
-        "  Format  json",
+        "  Format  sqlite",
         `  Config  ${join(home, ".config", "note", "config.json")} (not created yet)`,
         "",
         "  Pick a folder with quill config --dir ~/Notes.",
@@ -235,7 +234,7 @@ describe("quill config (show)", () => {
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
       dir: join(home, "Notes"),
-      format: "json",
+      format: "sqlite",
       source: "config",
       configPath: join(home, ".config", "note", "config.json"),
     });
@@ -246,7 +245,7 @@ describe("quill config (show)", () => {
 
     const result = await quill(["config", "--json"], { home });
 
-    expect(JSON.parse(result.stdout)).toMatchObject({ dir: null, format: "json", source: null });
+    expect(JSON.parse(result.stdout)).toMatchObject({ dir: null, format: "sqlite", source: null });
   });
 });
 
@@ -320,97 +319,53 @@ describe("quill config --format", () => {
   const readConfigFile = async (home: string) =>
     JSON.parse(await readFile(join(home, ".config", "note", "config.json"), "utf8"));
 
-  it("switches the format while the folder has no notes yet", async () => {
+  it("still takes sqlite, with or without a folder", async () => {
     const home = await tempDir();
-    await quill(["config", "--dir", "~/Notes"], { home });
 
-    const result = await quill(["config", "--format", "sqlite"], { home });
+    const both = await quill(["config", "--dir", "~/Notes", "--format", "sqlite"], { home });
+    await quill(["new", "Keep me"], { home });
+    const again = await quill(["config", "--format", "sqlite"], { home });
 
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe("  ✓ Format set to sqlite\n");
+    expect(both.stdout).toBe(`  ✓ Notes folder set to ${join(home, "Notes")}\n  ✓ Format set to sqlite\n`);
+    expect(again).toMatchObject({ code: 0, stdout: "  ✓ Format is already sqlite\n" });
     expect(await readConfigFile(home)).toEqual({ dir: join(home, "Notes"), format: "sqlite" });
   });
 
-  it("points at quill migrate once the folder has notes", async () => {
+  it("updates a config from 0.2 that named json, once there are no JSON notes to find", async () => {
     const home = await tempDir();
-    await quill(["config", "--dir", "~/Notes"], { home });
-    await quill(["new", "Keep me"], { home });
+    await mkdir(join(home, ".config", "note"), { recursive: true });
+    await writeFile(join(home, ".config", "note", "config.json"), JSON.stringify({ dir: join(home, "Notes"), format: "json" }));
 
     const result = await quill(["config", "--format", "sqlite"], { home });
+
+    expect(result).toMatchObject({ code: 0, stdout: "  ✓ Format set to sqlite\n" });
+    expect((await readConfigFile(home)).format).toBe("sqlite");
+  });
+
+  it("refuses json, says how to get a copy, and changes nothing", async () => {
+    const home = await tempDir();
+
+    const result = await quill(["config", "--dir", "~/Notes", "--format", "json"], { home });
 
     expect(result.code).toBe(1);
     expect(result.stderr).toBe(
-      `  ✗ ${join(home, "Notes")} already has notes in json.\n` +
-        "    Run quill migrate --to sqlite to convert them.\n",
+      "  ✗ Notes are always kept in SQLite now, not JSON.\n    To get a copy as JSON, run quill list --json > my-notes.json.\n",
     );
-    expect((await readConfigFile(home)).format).toBe("json");
-  });
-
-  it("does nothing when the format is already set", async () => {
-    const home = await tempDir();
-    await quill(["config", "--dir", "~/Notes"], { home });
-    await quill(["new", "Keep me"], { home });
-
-    const result = await quill(["config", "--format", "json"], { home });
-
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe("  ✓ Format is already json\n");
-  });
-
-  it("sets folder and format together", async () => {
-    const home = await tempDir();
-
-    const result = await quill(["config", "--dir", "~/Notes", "--format", "sqlite"], { home });
-
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe(`  ✓ Notes folder set to ${join(home, "Notes")}\n  ✓ Format set to sqlite\n`);
-    expect(await readConfigFile(home)).toEqual({ dir: join(home, "Notes"), format: "sqlite" });
-  });
-
-  it("checks the new folder, not the old one, when both change", async () => {
-    const home = await tempDir();
-    await quill(["config", "--dir", "~/Old"], { home });
-    await quill(["new", "Old note"], { home });
-
-    const result = await quill(["config", "--dir", "~/New", "--format", "sqlite"], { home });
-
-    expect(result.code).toBe(0);
-    expect(await readConfigFile(home)).toEqual({ dir: join(home, "New"), format: "sqlite" });
+    expect(existsSync(join(home, "Notes"))).toBe(false);
+    expect(existsSync(join(home, ".config", "note", "config.json"))).toBe(false);
   });
 
   it("needs a folder first", async () => {
-    const home = await tempDir();
-
-    const result = await quill(["config", "--format", "sqlite"], { home });
+    const result = await quill(["config", "--format", "sqlite"]);
 
     expect(result.code).toBe(1);
-    expect(result.stderr).toBe(
-      "  ✗ No notes folder is set up yet.\n" +
-        "    Run quill config --dir ~/Notes --format sqlite to set both.\n",
-    );
+    expect(result.stderr).toBe("  ✗ No notes folder is set up yet.\n    Run quill config --dir ~/Notes to pick one.\n");
   });
 
-  it("is a usage error for anything but json or sqlite", async () => {
-    const home = await tempDir();
-
-    const result = await quill(["config", "--format", "xml"], { home });
+  it("is a usage error for anything else", async () => {
+    const result = await quill(["config", "--format", "xml"]);
 
     expect(result.code).toBe(2);
-    expect(result.stderr).toBe('  ✗ Unknown format "xml".\n    Use --format json or --format sqlite.\n');
-  });
-});
-
-describe("a sqlite format", () => {
-  it("keeps notes in notes.db in the folder", async () => {
-    const home = await tempDir();
-    await quill(["config", "--dir", "~/Notes", "--format", "sqlite"], { home });
-
-    expect((await quill(["new", "Hello"], { home })).code).toBe(0);
-    const result = await quill(["list"], { home });
-
-    expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toContain("Hello");
-    expect(existsSync(join(home, "Notes", "notes.db"))).toBe(true);
-    expect(existsSync(join(home, "Notes", "notes.json"))).toBe(false);
+    expect(result.stderr).toBe('  ✗ Unknown format "xml".\n    Notes are always kept in SQLite, so you can leave --format out.\n');
   });
 });

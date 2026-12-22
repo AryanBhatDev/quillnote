@@ -1,13 +1,23 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isPermissionError } from "../config.js";
+import { type Format, isPermissionError } from "../config.js";
 import { QuillError } from "../errors.js";
 import { Db, failureOf } from "./driver.js";
 import { APPLICATION_ID, STEPS, type Step } from "./schema.js";
 
 export const DB_FILE = "notes.db";
 const JSON_FILE_0_2 = "notes.json";
+
+/**
+ * The format the config file should name for `dir`: "json" only while the folder
+ * has a notes.json from 0.2, so going back to 0.2 still finds those notes.
+ */
+export function formatIn(dir: string, saved?: Format): Format {
+  if (!existsSync(join(dir, JSON_FILE_0_2))) return "sqlite";
+  // With both files, 0.2 used the one its config named.
+  return existsSync(join(dir, DB_FILE)) ? (saved ?? "json") : "json";
+}
 
 /** How large the -wal file gets before its contents are moved into the database. SQLite's own default is about this. */
 const LARGE_WAL = 4_000_000;
@@ -65,12 +75,16 @@ const versionOf = (db: Db) => db.get<{ user_version: number }>("PRAGMA user_vers
 
 function prepare(db: Db, path: string, steps: readonly Step[]): void {
   const newest = steps.at(-1)!.version;
+  // Read together, because another program may be making the tables right now.
+  db.exec("BEGIN");
   const version = versionOf(db);
   const ours = db.get<{ application_id: number }>("PRAGMA application_id")!.application_id === APPLICATION_ID;
+  const tables = db.get<{ any: number; notes: number }>("SELECT count(*) AS any, count(*) FILTER (WHERE name = 'notes') AS notes FROM sqlite_schema")!;
+  db.exec("COMMIT");
   if (!ours) {
     // 0.2 set version 1, but also read a table without one.
-    if (db.get("SELECT 1 FROM sqlite_schema WHERE name = 'notes'") && version <= 1) throw notMoved(path);
-    if (version > 0 || db.get("SELECT 1 FROM sqlite_schema")) {
+    if (tables.notes > 0 && version <= 1) throw notMoved(path);
+    if (version > 0 || tables.any > 0) {
       throw new QuillError(`${path} wasn't made by quill.`, "Move it away, or pick another folder with quill config --dir <folder>.");
     }
   }

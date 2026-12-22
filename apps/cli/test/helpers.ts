@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach } from "vitest";
+import type { Note } from "../src/note.js";
 import { run } from "../src/run.js";
+import { openNotes } from "../src/store/notes.js";
 
 const tempDirs: string[] = [];
 
@@ -16,6 +18,13 @@ export async function tempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "quill-test-"));
   tempDirs.push(dir);
   return dir;
+}
+
+/** Puts `notes` in the folder as they are, ids and timestamps included. */
+export function seed(dir: string, notes: readonly Note[]): void {
+  const store = openNotes(dir);
+  store.import(notes);
+  store.close();
 }
 
 export interface Result {

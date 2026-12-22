@@ -1,19 +1,19 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { quill, tempDir } from "./helpers.js";
+import type { Note } from "../src/note.js";
+import { quill, seed, tempDir } from "./helpers.js";
 
 describe("quill new", () => {
-  it("saves a one-line note to notes.json and prints its id", async () => {
+  it("saves a one-line note and prints its id", async () => {
     const dir = await tempDir();
 
     const result = await quill(["new", "Buy milk"], { env: { NOTE_DIR: dir } });
 
     expect(result.code).toBe(0);
-    const file = JSON.parse(await readFile(join(dir, "notes.json"), "utf8"));
-    expect(file.version).toBe(1);
-    expect(file.notes).toHaveLength(1);
-    const note = file.notes[0];
+    const [note, ...others] = await listed(dir);
+    if (!note) throw new Error("nothing was saved");
+    expect(others).toEqual([]);
     expect(note.title).toBe("Buy milk");
     expect(note.body).toBe("");
     expect(note.tags).toEqual([]);
@@ -24,9 +24,7 @@ describe("quill new", () => {
   });
 });
 
-async function writeNotes(dir: string, notes: object[]) {
-  await writeFile(join(dir, "notes.json"), JSON.stringify({ version: 1, notes }));
-}
+const listed = async (dir: string): Promise<Note[]> => JSON.parse((await quill(["list", "--json"], { env: { NOTE_DIR: dir } })).stdout);
 
 const note = (id: string, title: string, updatedAt: string) => ({
   id,
@@ -38,15 +36,15 @@ const note = (id: string, title: string, updatedAt: string) => ({
 });
 
 describe("quill new writing to disk", () => {
-  it("creates the notes folder if needed and leaves only notes.json behind", async () => {
+  it("creates the notes folder if needed and leaves only the database behind", async () => {
     const dir = join(await tempDir(), "nested", "notes");
 
     await quill(["new", "One"], { env: { NOTE_DIR: dir } });
     await quill(["new", "Two"], { env: { NOTE_DIR: dir } });
 
-    expect(await readdir(dir)).toEqual(["notes.json"]);
-    const file = JSON.parse(await readFile(join(dir, "notes.json"), "utf8"));
-    expect(file.notes.map((n: { title: string }) => n.title)).toEqual(["One", "Two"]);
+    // Some macOS versions of SQLite keep empty -wal and -shm files after the last program closes.
+    expect((await readdir(dir)).filter((name) => !/^notes\.db-(wal|shm)$/.test(name))).toEqual(["notes.db"]);
+    expect((await listed(dir)).map((n) => n.title).sort()).toEqual(["One", "Two"]);
   });
 });
 
@@ -56,9 +54,9 @@ describe("quill new with more than one line", () => {
 
     await quill(["new", "Shopping\n\n- milk\n- eggs"], { env: { NOTE_DIR: dir } });
 
-    const [note] = JSON.parse(await readFile(join(dir, "notes.json"), "utf8")).notes;
-    expect(note.title).toBe("Shopping");
-    expect(note.body).toBe("- milk\n- eggs");
+    const [note] = await listed(dir);
+    expect(note?.title).toBe("Shopping");
+    expect(note?.body).toBe("- milk\n- eggs");
   });
 
   it("joins unquoted words into one title", async () => {
@@ -84,7 +82,7 @@ describe("quill list", () => {
 
   it("lists notes most recently edited first", async () => {
     const dir = await tempDir();
-    await writeNotes(dir, [
+    seed(dir, [
       note("aaaaaa", "Oldest", "2026-01-01T00:00:00.000Z"),
       note("cccccc", "Newest", "2026-03-01T00:00:00.000Z"),
       note("bbbbbb", "Middle", "2026-02-01T00:00:00.000Z"),
@@ -98,7 +96,7 @@ describe("quill list", () => {
 
   it("lines up the date column across titles of different lengths", async () => {
     const dir = await tempDir();
-    await writeNotes(dir, [
+    seed(dir, [
       note("aaaaaa", "Short", "2026-01-01T00:00:00.000Z"),
       note("bbbbbb", "A much longer title", "2026-02-01T00:00:00.000Z"),
     ]);
@@ -122,7 +120,7 @@ describe("quill list", () => {
 describe("quill list with worst-case titles", () => {
   it("cuts very long titles with an ellipsis", async () => {
     const dir = await tempDir();
-    await writeNotes(dir, [note("aaaaaa", "x".repeat(500), "2026-01-01T00:00:00.000Z")]);
+    seed(dir, [note("aaaaaa", "x".repeat(500), "2026-01-01T00:00:00.000Z")]);
 
     const result = await quill(["list"], { env: { NOTE_DIR: dir } });
 
@@ -131,7 +129,7 @@ describe("quill list with worst-case titles", () => {
 
   it("keeps the date column aligned when a title has emoji or wide characters", async () => {
     const dir = await tempDir();
-    await writeNotes(dir, [
+    seed(dir, [
       note("aaaaaa", "🎉🎉 party", "2026-01-01T00:00:00.000Z"),
       note("bbbbbb", "日本語のメモ", "2026-02-01T00:00:00.000Z"),
       note("cccccc", "abcdefghijkl", "2026-03-01T00:00:00.000Z"),

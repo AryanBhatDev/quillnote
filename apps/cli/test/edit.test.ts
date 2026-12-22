@@ -1,9 +1,8 @@
 import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { jsonStore } from "../src/store/json.js";
 import { fakeEditor } from "./edit-scenarios.js";
-import { quill, tempDir } from "./helpers.js";
+import { quill, seed, tempDir } from "./helpers.js";
 import { note } from "./scenarios.js";
 
 const groceries = note({ id: "k3f9a2", title: "Groceries", body: "- milk\n- eggs", tags: ["home", "errands"] });
@@ -13,7 +12,7 @@ async function setup() {
   const notes = await tempDir();
   const tmp = await tempDir();
   const seen = join(await tempDir(), "seen.md");
-  await jsonStore(notes).import([groceries]);
+  seed(notes, [groceries]);
   return { notes, tmp, seen, env: { NOTE_DIR: notes, TMPDIR: tmp, FAKE_EDITOR_SEEN: seen } };
 }
 

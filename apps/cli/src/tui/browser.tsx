@@ -1,20 +1,21 @@
 import { Box, Text, useInput, useWindowSize } from "ink";
-import { type ReactNode, useReducer, useState } from "react";
+import { type ReactNode, useMemo, useReducer, useState } from "react";
 import type { Copied } from "../clipboard.js";
-import type { Note } from "../note.js";
-import type { Store } from "../store/store.js";
+import type { NoteSummary } from "../note.js";
+import type { Notes, OpenNote } from "../store/notes.js";
+import { QuillError } from "../errors.js";
 import { displayWidth, formatDate, MAX_TITLE, timeAgo, truncate, wrapLines } from "../ui/format.js";
 import { Accent, Dim, KeyHints, Pointer, TextField, useColorOn } from "../ui/kit/index.js";
 import { DeleteQuestion, failure, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
-import type { Hit } from "./fuzzy.js";
+import { type Hit, search as fuzzySearch } from "./fuzzy.js";
 import { commandFor, FOOTER_KEYS, SEARCH_KEYS, searchCommandFor } from "./keys.js";
 import { type Layout, layoutFor } from "./layout.js";
 import { initialState, reduce, type Search, scrollTop, shown } from "./state.js";
 
 export interface BrowserProps {
-  notes: readonly Note[];
-  /** Where n and d write. */
-  store: Store;
+  notes: readonly NoteSummary[];
+  /** Where the text comes from, and where n and d write. */
+  store: Notes;
   /** The notes folder as the header shows it (`~/notes`), when known. */
   location?: string | undefined;
   /** `y`: puts text on the clipboard. */
@@ -23,7 +24,7 @@ export interface BrowserProps {
   resume?: Resume | undefined;
   onQuit(): void;
   /** `e`: the browser closes so the editor can have the terminal, then `browse()` opens it again. */
-  onEdit(note: Note, resume: Pick<Resume, "search">): void;
+  onEdit(note: OpenNote, resume: Pick<Resume, "search">): void;
 }
 
 export interface Resume {
@@ -43,22 +44,25 @@ export interface Resume {
 export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }: BrowserProps) {
   const { columns, rows } = useWindowSize();
   const layout = layoutFor(columns, rows);
-  const [state, dispatch] = useReducer(reduce, notes, (notes) =>
-    resume
+  const [state, dispatch] = useReducer(reduce, notes, (notes) => {
+    const initial = initialState(notes, (query) => fuzzySearch(store.each(), query));
+    return resume
       ? reduce(
-          { ...initialState(notes), ...(resume.search ? { search: { ...resume.search, typing: false } } : {}) },
+          { ...initial, ...(resume.search ? { search: { ...resume.search, typing: false } } : {}) },
           { type: "loaded", notes, select: resume.select, rows: layout.listRows },
         )
-      : initialState(notes),
-  );
+      : initial;
+  });
   const [task, setTask] = useState<Task>();
   const [feedback, setFeedback, dismiss] = useFeedback(resume?.feedback);
   const { notes: listed, hits } = shown(state);
   const selected = listed[state.selected];
+  // Only the selected note's text is in memory. It's read again after a write, which gives a new list.
+  const opened = useMemo(() => open(store, selected), [store, selected?.id, state.notes]);
   // Side by side the list fills its column; stacked, it's only as tall as its rows, and the preview gets the rest.
   const listShown = Math.min(layout.listRows, listed.length);
   const previewRows = layout.kind === "split" ? layout.previewRows : Math.max(1, layout.bodyRows - listShown - 1);
-  const body = selected ? previewBody(selected, layout.previewWidth, previewRows) : undefined;
+  const body = selected ? previewBody(textOf(opened), layout.previewWidth, previewRows) : undefined;
   const maxScroll = body?.maxScroll ?? 0;
 
   /** Runs a store write: pending (a spinner only after 150ms), then re-list, select, and ✓ or ✗. */
@@ -67,7 +71,7 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
     setFeedback({ state: "pending", text: pending });
     try {
       const { done, select } = await action();
-      dispatch({ type: "loaded", notes: await store.list(), rows: layout.listRows, ...(select ? { select } : {}) });
+      dispatch({ type: "loaded", notes: store.list(), rows: layout.listRows, ...(select ? { select } : {}) });
       setFeedback({ state: "success", text: done });
     } catch (error) {
       setFeedback(failure(error));
@@ -75,13 +79,19 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
   };
 
   /** `y`: the note's body (or its title, when it has none), whole, however much of it is on screen. */
-  const copyNote = async (note: Note) => {
+  const copyNote = async (note: OpenNote) => {
     try {
       await copy(note.body || note.title);
       setFeedback({ state: "success", text: `Copied ${note.id}  ${truncate(note.title, MAX_TITLE)}` });
     } catch (error) {
       setFeedback(failure(error));
     }
+  };
+
+  /** Does `action` on the selected note, or says why its text can't be read. */
+  const withText = (action: (note: OpenNote) => unknown) => {
+    if (opened && "error" in opened) setFeedback(failure(opened.error));
+    else if (opened) action(opened);
   };
 
   useInput(
@@ -97,7 +107,7 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
         case "scroll":
           return dispatch({ type: "scroll", by: command.by, max: maxScroll });
         case "copy":
-          return selected && copyNote(selected);
+          return withText(copyNote);
         case "page":
           return dispatch({ type: "move", by: command.direction * layout.listRows, rows: layout.listRows });
         case "search":
@@ -110,7 +120,7 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
         case "delete":
           return selected && setTask({ kind: "delete", note: selected });
         case "edit":
-          return selected && onEdit(selected, { search: state.search });
+          return withText((note) => onEdit(note, { search: state.search }));
       }
     },
     { isActive: !task && feedback.state !== "pending" },
@@ -133,7 +143,7 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
             onCancel={() => setTask(undefined)}
             onSave={(draft) =>
               write("Saving…", async () => {
-                const note = await store.create({ ...draft, tags: [] });
+                const note = store.create({ ...draft, tags: [] });
                 return { done: `Saved ${note.id}  ${truncate(note.title, MAX_TITLE)}`, select: note.id };
               })
             }
@@ -144,7 +154,7 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
             onAnswer={(yes) =>
               yes
                 ? write("Deleting…", async () => {
-                    await store.remove(task.note.id);
+                    store.remove(task.note.id);
                     return { done: `Deleted ${task.note.id}  ${truncate(task.note.title, MAX_TITLE)}` };
                   })
                 : setTask(undefined)
@@ -179,6 +189,26 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
       )}
     </Box>
   );
+}
+
+/** A note with its text, or why it can't be read: it's damaged, or another program just deleted it. */
+type Opened = OpenNote | { error: unknown };
+
+function open(store: Notes, selected: NoteSummary | undefined): Opened | undefined {
+  if (!selected) return undefined;
+  try {
+    const note = store.get(selected.id);
+    return note ?? { error: new QuillError(`The note ${selected.id} was deleted by another program.`, "Press q, then run quill again to refresh the list.") };
+  } catch (error) {
+    return { error };
+  }
+}
+
+/** What the preview shows as the note's text. */
+function textOf(opened: Opened | undefined): string {
+  if (!opened) return "";
+  if (!("error" in opened)) return opened.body;
+  return opened.error instanceof QuillError ? `${opened.error.message}\n${opened.error.hint}` : String(opened.error);
 }
 
 /** The footer's keys, without `y copy` when they'd wrap (a long note's scroll line names it too). */
@@ -236,7 +266,7 @@ function NoteList({
   top,
   layout,
 }: {
-  notes: readonly Note[];
+  notes: readonly NoteSummary[];
   hits: readonly Hit[] | undefined;
   selected: number;
   top: number;
@@ -285,8 +315,8 @@ interface PreviewBody {
   maxScroll: number;
 }
 
-function previewBody(note: Note, width: number, rows: number): PreviewBody {
-  const lines = note.body ? wrapLines(note.body, width) : [];
+function previewBody(text: string, width: number, rows: number): PreviewBody {
+  const lines = text ? wrapLines(text, width) : [];
   const room = Math.max(0, rows - 3);
   const overflows = lines.length > room;
   const fit = overflows ? Math.max(1, room - 1) : lines.length;
@@ -298,7 +328,7 @@ function previewBody(note: Note, width: number, rows: number): PreviewBody {
  * longer than the screen scrolls with J/K (the terminal's own scrollback is
  * gone in a full-screen app), and y copies all of it.
  */
-function Preview({ note, hit, width, body, scroll }: { note: Note; hit: Hit | undefined; width: number; body: PreviewBody; scroll: number }) {
+function Preview({ note, hit, width, body, scroll }: { note: NoteSummary; hit: Hit | undefined; width: number; body: PreviewBody; scroll: number }) {
   const meta = [note.id, formatDate(note.updatedAt), ...note.tags.map((tag) => `#${tag}`)].join(" · ");
   // Where each tag's letters sit in `meta`, so matched tag letters can be marked there.
   const tagStart = Array.from(`${note.id} · ${formatDate(note.updatedAt)} · #`).length;

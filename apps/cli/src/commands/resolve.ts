@@ -1,6 +1,6 @@
 import { QuillError, UsageError } from "../errors.js";
-import type { Note } from "../note.js";
-import type { Store } from "../store/store.js";
+import type { NoteSummary } from "../note.js";
+import type { Notes, OpenNote } from "../store/notes.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
 
 /** The id argument of `show`/`rm`, or a usage error when it's missing. */
@@ -16,22 +16,27 @@ export function idArgument(command: string, positionals: readonly (string | numb
 const SHOWN_MATCHES = 10;
 
 /** The note whose id is `prefix`, or the one note whose id starts with it. */
-export async function resolveNote(store: Store, prefix: string): Promise<Note> {
-  const notes = await store.list();
-  const exact = notes.find((n) => n.id === prefix);
-  if (exact) return exact;
-  const matches = notes.filter((n) => n.id.startsWith(prefix));
-  const [only] = matches;
-  if (matches.length === 1 && only) return only;
-  if (matches.length === 0) {
-    throw new QuillError(`No note has the id "${prefix}".`, "Run quill list to see note ids.");
-  }
+export function resolveNote(store: Notes, prefix: string): NoteSummary {
+  const { total, notes } = store.withPrefix(prefix, SHOWN_MATCHES);
+  const [only] = notes;
+  if (total === 1 && only) return only;
+  if (total === 0) throw noSuchNote(prefix);
   throw new QuillError(
-    `"${prefix}" matches ${matches.length} notes.`,
+    `"${prefix}" matches ${total} notes.`,
     "Type more of the id to pick one:",
     [
-      ...matches.slice(0, SHOWN_MATCHES).map((n) => `${n.id}  ${truncate(n.title, MAX_TITLE)}`),
-      ...(matches.length > SHOWN_MATCHES ? [`and ${matches.length - SHOWN_MATCHES} more`] : []),
+      ...notes.map((n) => `${n.id}  ${truncate(n.title, MAX_TITLE)}`),
+      ...(total > SHOWN_MATCHES ? [`and ${total - SHOWN_MATCHES} more`] : []),
     ],
   );
 }
+
+/** The same, with the note's text. */
+export function openNote(store: Notes, prefix: string): OpenNote {
+  const note = store.get(resolveNote(store, prefix).id);
+  // Another program can delete it between the two reads.
+  if (!note) throw noSuchNote(prefix);
+  return note;
+}
+
+const noSuchNote = (id: string) => new QuillError(`No note has the id "${id}".`, "Run quill list to see note ids.");

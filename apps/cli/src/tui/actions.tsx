@@ -1,7 +1,7 @@
 import { Box, Text, useInput } from "ink";
 import { useCallback, useEffect, useState } from "react";
 import { QuillError } from "../errors.js";
-import type { Note } from "../note.js";
+import type { NoteSummary } from "../note.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
 import { Confirm, ErrorBox, KeyHints, Prompt, StatusLine, TextField, type Status } from "../ui/kit/index.js";
 
@@ -13,7 +13,7 @@ import { Confirm, ErrorBox, KeyHints, Prompt, StatusLine, TextField, type Status
 export type Task =
   /** `n`: the title is asked first; once given, the body. */
   | { kind: "new"; title?: string }
-  | { kind: "delete"; note: Note };
+  | { kind: "delete"; note: NoteSummary };
 
 /** How long a ✓ stays in the footer before the key hints come back. */
 export const SUCCESS_HOLD = 1200;
@@ -57,7 +57,7 @@ export const DELETE_KEYS = [
 ] as const;
 
 /** `d`: the kit's confirmation, naming the note. Esc, n and Ctrl+C cancel. */
-export function DeleteQuestion({ note, onAnswer }: { note: Note; onAnswer(confirmed: boolean): void }) {
+export function DeleteQuestion({ note, onAnswer }: { note: NoteSummary; onAnswer(confirmed: boolean): void }) {
   useInput((input, key) => {
     if (key.ctrl && input === "c") onAnswer(false);
   });

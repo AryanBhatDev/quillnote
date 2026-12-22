@@ -1,5 +1,5 @@
-import type { Note } from "../note.js";
-import { type Hit, search } from "./fuzzy.js";
+import type { NoteSummary } from "../note.js";
+import type { Hit } from "./fuzzy.js";
 
 /**
  * Everything the browser shows that isn't derived from the window size. Kept
@@ -8,7 +8,9 @@ import { type Hit, search } from "./fuzzy.js";
  */
 export interface BrowserState {
   /** Most recently edited first, as the store lists them. */
-  notes: readonly Note[];
+  notes: readonly NoteSummary[];
+  /** Finds the notes matching a query, best first. */
+  find: Find;
   /** Index of the selected note in `notes` (0 when there are none). */
   selected: number;
   /** Index of the first list row on screen. Kept so the list doesn't jump when the selection moves inside it. */
@@ -22,6 +24,8 @@ export interface BrowserState {
    */
   search?: Search;
 }
+
+export type Find = (query: string) => readonly Hit[];
 
 export interface Search {
   query: string;
@@ -45,22 +49,22 @@ export type Action =
    * stays at the same position, which is the next note. A search stays on,
    * unless the note to select doesn't match it.
    */
-  | { type: "loaded"; notes: readonly Note[]; select?: string; rows: number };
+  | { type: "loaded"; notes: readonly NoteSummary[]; select?: string; rows: number };
 
-export const initialState = (notes: readonly Note[]): BrowserState => ({ notes, selected: 0, top: 0, scroll: 0 });
+export const initialState = (notes: readonly NoteSummary[], find: Find): BrowserState => ({ notes, find, selected: 0, top: 0, scroll: 0 });
 
 /** What the list shows: every note, or the matches for the query (best first) with their matched letters. */
-export function shown(state: BrowserState): { notes: readonly Note[]; hits?: readonly Hit[] } {
+export function shown(state: BrowserState): { notes: readonly NoteSummary[]; hits?: readonly Hit[] } {
   const query = state.search?.query.trim();
   if (!query) return { notes: state.notes };
-  const hits = matches(state.notes, query);
+  const hits = matches(state, query);
   return { notes: hits.map((hit) => hit.note), hits };
 }
 
 /** The last search, kept so redrawing (or moving through) the same matches doesn't score every note again. */
-let last: { notes: readonly Note[]; query: string; hits: Hit[] } | undefined;
-function matches(notes: readonly Note[], query: string): Hit[] {
-  if (last?.notes !== notes || last.query !== query) last = { notes, query, hits: search(notes, query) };
+let last: { notes: readonly NoteSummary[]; query: string; hits: readonly Hit[] } | undefined;
+function matches({ notes, find }: BrowserState, query: string): readonly Hit[] {
+  if (last?.notes !== notes || last.query !== query) last = { notes, query, hits: find(query) };
   return last.hits;
 }
 
@@ -90,7 +94,7 @@ export function reduce(state: BrowserState, action: Action): BrowserState {
     case "search-clear": {
       if (!state.search) return state;
       const current = shown(state).notes[state.selected];
-      const selected = Math.max(0, current ? state.notes.indexOf(current) : 0);
+      const selected = Math.max(0, current ? state.notes.findIndex((n) => n.id === current.id) : 0);
       const { search: _, ...rest } = state;
       return { ...rest, selected, top: scrollTop(state.top, selected, action.rows, state.notes.length), scroll: 0 };
     }

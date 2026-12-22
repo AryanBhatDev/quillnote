@@ -4,13 +4,13 @@ import { describe, expect, it } from "vitest";
 import { osc52 } from "../src/clipboard.js";
 import type { Note } from "../src/note.js";
 import { timeAgo, wrapLines } from "../src/ui/format.js";
-import { tempDir } from "./helpers.js";
+import { seed, tempDir } from "./helpers.js";
 import { note } from "./scenarios.js";
 import { KEY, terminal, type TerminalOptions } from "./terminal.js";
 
 async function tui(notes: Note[], options: TerminalOptions = {}) {
   const dir = await tempDir();
-  await writeFile(join(dir, "notes.json"), JSON.stringify({ version: 1, notes }));
+  seed(dir, notes);
   return { dir, t: await terminal([], { ...options, env: { NOTE_DIR: dir, ...options.env } }) };
 }
 

@@ -19,7 +19,7 @@ const groceries = note({
   updatedAt: "2026-01-03T10:30:00.000Z",
 });
 
-/** `quill edit` rows of the scenario table; they run once per storage format. */
+/** `quill edit` rows of the scenario table. */
 export const editScenarios: Scenario[] = [
   {
     name: "edit saves what the editor wrote: title and tags from the front-matter, the rest as the body",

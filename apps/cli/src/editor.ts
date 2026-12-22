@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Env } from "./context.js";
 import { QuillError } from "./errors.js";
 import { type Note, type NoteChanges, normaliseTags } from "./note.js";
-import type { Store } from "./store/store.js";
+import type { Notes, OpenNote } from "./store/notes.js";
 
 /**
  * The editor round-trip: the note goes into a temp Markdown file with a small
@@ -30,6 +30,8 @@ export interface EditResult {
   note: Note;
   /** False when the file came back unchanged: nothing was saved and `updatedAt` is untouched. */
   changed: boolean;
+  /** True when the note had changed meanwhile: it was left alone, and `note` is a new one with the edited text. */
+  conflict: boolean;
 }
 
 /**
@@ -37,14 +39,14 @@ export interface EditResult {
  * something changed. Throws a QuillError (note untouched) when the editor fails
  * or the front-matter can't be read. The temp file is removed in every case.
  */
-export async function editAndSave(store: Store, note: Note, options: EditorOptions): Promise<EditResult> {
+export async function editAndSave(store: Notes, note: OpenNote, options: EditorOptions): Promise<EditResult> {
   const changes = await editInEditor(note, options);
-  if (!changes) return { note, changed: false };
-  const saved = await store.update(note.id, changes);
+  if (!changes) return { note, changed: false, conflict: false };
+  const saved = store.update(note.id, note.revision, changes);
   if (!saved) {
     throw new QuillError(`The note ${note.id} was deleted while it was open.`, "Your edits weren't saved.");
   }
-  return { note: saved, changed: true };
+  return { ...saved, changed: true };
 }
 
 /** Opens `note` in the editor. Resolves to the new fields, or undefined when nothing changed. */

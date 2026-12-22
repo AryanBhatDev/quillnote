@@ -1,4 +1,4 @@
-import type { Note } from "../note.js";
+import type { Note, NoteSummary } from "../note.js";
 
 /**
  * Approximate (fzf-style) matching for the TUI's search. The letters of a
@@ -18,7 +18,7 @@ export interface FieldMatch {
 
 /** A note that matched, with the matched letters of each field. */
 export interface Hit {
-  note: Note;
+  note: NoteSummary;
   score: number;
   title: number[];
   body: number[];
@@ -140,7 +140,8 @@ export function matchField(term: string, text: string): FieldMatch | undefined {
 /** Space-separated terms must each match somewhere in the note (title, body or a tag). */
 export function matchNote(note: Note, query: string): Hit | undefined {
   const terms = query.trim().split(/\s+/u).filter(Boolean);
-  const hit: Hit = { note, score: 0, title: [], body: [], tags: note.tags.map(() => []) };
+  const { body: _, ...summary } = note;
+  const hit: Hit = { note: summary, score: 0, title: [], body: [], tags: note.tags.map(() => []) };
   for (const term of terms) {
     const title = matchField(term, note.title);
     const body = matchField(term, note.body);
@@ -163,8 +164,8 @@ export function matchNote(note: Note, query: string): Hit | undefined {
   return hit;
 }
 
-/** Notes matching `query`, best first; equal scores fall back to the most recently edited. */
-export function search(notes: readonly Note[], query: string): Hit[] {
+/** Notes matching `query`, best first, reading one note at a time; equal scores fall back to the most recently edited. */
+export function search(notes: Iterable<Note>, query: string): Hit[] {
   const hits: Hit[] = [];
   for (const note of notes) {
     const hit = matchNote(note, query);

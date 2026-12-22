@@ -28,10 +28,10 @@ export const newCommand: Command = {
 
     // No text and someone at the keyboard: ask for the note. The store opens first so setup comes before writing.
     if (!text.trim() && ctx.interactive) {
-      const store = ctx.store();
-      await store.list();
+      const store = await ctx.store();
+      store.check();
       const draft = await askForNote(ctx.ui);
-      const note = await store.create({ ...draft, tags });
+      const note = store.create({ ...draft, tags });
       ctx.stdout.success(`Saved ${note.id}  ${note.title}`);
       return 0;
     }
@@ -46,7 +46,7 @@ export const newCommand: Command = {
       throw new UsageError("A note needs some text.", 'Write it after the command, e.g. quill new "Buy milk"');
     }
 
-    const note = await ctx.store().create({ ...input, tags });
+    const note = (await ctx.store()).create({ ...input, tags });
     ctx.stdout.success(`Saved ${note.id}  ${note.title}`);
     return 0;
   },

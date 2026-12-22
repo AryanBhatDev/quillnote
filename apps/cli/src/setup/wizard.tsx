@@ -1,6 +1,5 @@
 import { Text } from "ink";
 import { useState } from "react";
-import type { Config, Format } from "../config.js";
 import { QuillError } from "../errors.js";
 import { Check, KeyHints, Prompt, Screen, Select, StatusLine, TextField, type Status } from "../ui/kit/index.js";
 
@@ -16,22 +15,19 @@ export interface WizardProps {
   /** Creates the folder and checks it's writable; throws a QuillError if not. */
   prepare(dir: string): Promise<void>;
   complete(typed: string): Promise<readonly string[]>;
-  onDone(config: Config): void;
+  onDone(dir: string): void;
 }
 
-type Step = "folder" | "path" | "format" | "done";
-
-const FORMAT_LABEL: Record<Format, string> = { json: "JSON", sqlite: "SQLite" };
+type Step = "folder" | "path" | "done";
 
 /**
  * First-run setup: where notes live (presets or a typed path with folder
- * completion), then JSON or SQLite. The folder is created and checked before
- * moving on; a folder quill can't use is an inline error on the same step.
+ * completion). The folder is created and checked before moving on; a folder
+ * quill can't use is an inline error on the same step.
  */
 export function Wizard({ display, expand, cwd, prepare, complete, onDone }: WizardProps) {
   const [step, setStep] = useState<Step>("folder");
   const [dir, setDir] = useState("");
-  const [format, setFormat] = useState<Format>("json");
   const [status, setStatus] = useState<Status>({ state: "idle" });
   const checking = status.state === "pending";
 
@@ -47,14 +43,14 @@ export function Wizard({ display, expand, cwd, prepare, complete, onDone }: Wiza
     }
     setStatus({ state: "idle" });
     setDir(path);
-    setStep("format");
+    setStep("done");
+    onDone(path);
   };
 
-  const folderDone = step === "format" || step === "done";
   return (
     <Screen>
-      <Text>Two questions to set up quill, then your command runs.</Text>
-      {folderDone ? (
+      <Text>One question to set up quill, then your command runs.</Text>
+      {step === "done" ? (
         <Text>
           <Check /> Notes folder  {display(dir)}
         </Text>
@@ -90,25 +86,6 @@ export function Wizard({ display, expand, cwd, prepare, complete, onDone }: Wiza
           />
         </Prompt>
       )}
-      {step === "format" ? (
-        <Prompt label="How should quill store your notes?">
-          <Select<Format>
-            choices={[
-              { value: "json", label: "JSON", detail: "One notes.json file you can open, back up or sync with any tool" },
-              { value: "sqlite", label: "SQLite", detail: "One notes.db file that stays fast as your notebook grows" },
-            ]}
-            onSubmit={(value) => {
-              setFormat(value);
-              setStep("done");
-              onDone({ dir, format: value });
-            }}
-          />
-        </Prompt>
-      ) : step === "done" ? (
-        <Text>
-          <Check /> Format  {FORMAT_LABEL[format]}
-        </Text>
-      ) : null}
       {status.state !== "idle" ? <StatusLine status={status} /> : null}
       {step === "done" ? null : (
         <KeyHints

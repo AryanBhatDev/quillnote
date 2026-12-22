@@ -1,12 +1,16 @@
 import { UsageError } from "../errors.js";
-import type { Note } from "../note.js";
+import type { Note, NoteSummary } from "../note.js";
 import type { Command } from "./command.js";
-import { jsonOption, printJson, printRows, withJson } from "./notes-output.js";
+import { jsonOption, printJsonArray, printRows, withJson } from "./notes-output.js";
 import { parseArgs } from "./parse.js";
 
 /** Exact, case-insensitive substring match across title, body and tags. */
 const contains = (note: Note, text: string) =>
   [note.title, note.body, ...note.tags].some((field) => field.toLowerCase().includes(text));
+
+function* matching(notes: Iterable<Note>, text: string): Generator<Note> {
+  for (const note of notes) if (contains(note, text)) yield note;
+}
 
 export const findCommand: Command = {
   name: "find",
@@ -23,12 +27,15 @@ export const findCommand: Command = {
     const text = parsed._.map(String).join(" ").trim();
     if (!text) throw new UsageError("What should quill look for?", "Give some text, e.g. quill find milk");
 
-    const needle = text.toLowerCase();
-    const notes = (await ctx.store().list()).filter((note) => contains(note, needle));
-
+    const matches = matching((await ctx.store()).each(), text.toLowerCase());
     if (parsed.json) {
-      printJson(ctx.stdout, notes);
-    } else if (notes.length === 0) {
+      await printJsonArray(ctx.stdout, matches);
+      return 0;
+    }
+
+    const notes: NoteSummary[] = [];
+    for (const { body: _, ...note } of matches) notes.push(note);
+    if (notes.length === 0) {
       ctx.stdout.line(`No notes contain "${text}".`);
       ctx.stdout.line("Search is exact: try fewer letters, or run quill list.");
     } else {

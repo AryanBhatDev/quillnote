@@ -23,6 +23,8 @@ export interface Saved {
  * Orders are most recently edited first.
  */
 export interface Notes {
+  /** Fails now if the notes can't be opened, instead of after someone has written one. */
+  check(): void;
   /** Every note, or those with exactly this tag. Never reads any text. */
   list(filter?: { tag?: string }): NoteSummary[];
   /** The notes whose id starts with `prefix`; an exact id is the only match for itself. At most `limit`, and how many there are. */
@@ -109,6 +111,8 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
   };
 
   return {
+    check: () => read(undefined, () => undefined),
+
     list: ({ tag } = {}) =>
       read([], (db) => (tag === undefined ? db.all<Row>(QUERIES.list) : db.all<Row>(QUERIES.listTagged, tag)).map(summary)),
 

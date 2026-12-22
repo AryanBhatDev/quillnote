@@ -25,8 +25,8 @@ export const rmCommand: Command = {
     if (!parsed.yes && !ctx.isTTY) {
       throw new UsageError("quill rm needs --yes when it can't ask first.", `Run quill rm ${id} --yes to delete it.`);
     }
-    const store = ctx.store();
-    const note = await resolveNote(store, id);
+    const store = await ctx.store();
+    const note = resolveNote(store, id);
 
     if (!parsed.yes && ctx.interactive) {
       if (!(await confirmDelete(ctx.ui, truncate(note.title, MAX_TITLE)))) {
@@ -43,7 +43,7 @@ export const rmCommand: Command = {
       }
     }
 
-    await store.remove(note.id);
+    store.remove(note.id);
     ctx.stdout.success(`Deleted ${note.id}  ${note.title}`);
     return 0;
   },

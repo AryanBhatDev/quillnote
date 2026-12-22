@@ -76,10 +76,11 @@ describe("the notes database", () => {
 
   it("loses nothing when two programs write at once, from an empty folder", async () => {
     const dir = await tempDir();
-    const writers = [writer(dir, "a", 40), writer(dir, "b", 40)];
+    // They start together, so they also race to make the database.
+    const writers = ["a", "b", "c", "d"].map((name) => writer(dir, name, 20));
     await Promise.all(writers.map((w) => w.ended));
 
-    expect(writers.map((w) => w.errors())).toEqual(["", ""]);
+    expect(writers.map((w) => w.errors())).toEqual(["", "", "", ""]);
     const notes = openNotes(dir);
     expect(notes.list().map((n) => n.id).sort()).toEqual(writers.flatMap((w) => w.saved()).sort());
     expect(notes.list()).toHaveLength(80);
