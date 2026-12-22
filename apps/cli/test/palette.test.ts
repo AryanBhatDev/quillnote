@@ -55,13 +55,13 @@ describe("the list of commands", () => {
     expect(new Set(COMMANDS.map(({ id }) => id)).size).toBe(COMMANDS.length);
     expect(new Set(COMMANDS.map(({ title }) => title)).size).toBe(COMMANDS.length);
     const seen = new Set<string>();
-    for (const { id, title, description, keys } of COMMANDS) {
+    for (const { id, title, description, keys, passes } of COMMANDS) {
       expect(title.trim(), id).toMatch(/^\p{Lu}/u);
       expect(description.trim(), id).toMatch(/^\p{Lu}.*\.$/u);
       for (const [context, names] of Object.entries(keys)) {
         for (const key of names) {
           expect(seen.has(`${context} ${key}`), `${id}: ${key} in ${context}`).toBe(false);
-          seen.add(`${context} ${key}`);
+          if (!passes) seen.add(`${context} ${key}`);
         }
       }
     }
@@ -171,6 +171,17 @@ describe("the command palette", () => {
     await t.press("\x14", CTRL_K, CTRL_K, "In title ");
     await quit(t);
     expect(saved(dir)[0]).toMatchObject({ body: "oneXZ two", title: expect.stringContaining("In title ") });
+  });
+
+  it("quits when Quit is chosen, where ctrl+c would copy what's selected", async () => {
+    const { t, dir } = await open();
+    await t.press("e", "New ", "\x01", CTRL_K, "copy");
+    expect(chosen(t)).toBe("Copy the selected text");
+    await t.press(KEY.enter);
+    await t.waitFor("Copied the selected text");
+    await t.press(CTRL_K, "quit", KEY.enter);
+    expect((await t.result).code).toBe(0);
+    expect(saved(dir).find(({ id }) => id === "n00001")?.body).toBe("New Text of 1");
   });
 
   it("Esc gives back a search that's being typed", async () => {

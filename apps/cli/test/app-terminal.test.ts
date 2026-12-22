@@ -49,6 +49,17 @@ async function start(program = src, { from02 = false } = {}) {
   };
 }
 
+it("ctrl+k and ? arrive in a real terminal, with what's typed right after them", async () => {
+  const { t, dir, ended } = await start();
+  await t.send("the text", "e\x0bstop\x0bKept ", (screen) => screen.some((row) => row.includes("Kept about")));
+  await t.send("help", "\x0bstop editing\r?undo", (screen) => screen.some((row) => /ctrl\+z +Undo/.test(row)));
+  await t.sendBlind("\x03");
+  expect((await ended()).code).toBe("0");
+  const store = openNotes(dir);
+  expect([...store.each()].map(({ body }) => body)).toContainEqual(expect.stringMatching(/^Kept about/));
+  store.close();
+});
+
 describe("the terminal is given back as it was", () => {
   it.each([["q", "q"], ["Ctrl+C", "\x03"]])("after quitting with %s", async (_, key) => {
     const { t, ended } = await start();

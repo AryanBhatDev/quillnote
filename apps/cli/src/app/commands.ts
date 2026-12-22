@@ -35,6 +35,8 @@ export interface Command {
   hint?: string | ((app: App) => string | undefined);
   /** It makes sense from the editor too, which is left first. Otherwise the user is told to leave it. */
   leavesEditor?: true;
+  /** While it's unavailable, its key does what the next command with the same key does. */
+  passes?: true;
   /** Why it can't be done now. */
   unavailable?(app: App): string | undefined;
   run(app: App): void | Promise<void>;
@@ -78,8 +80,8 @@ export const COMMANDS: readonly Command[] = [
   { id: "move.first", title: "Go to the top", description: "Goes to the first row or line.", also: "first start home", keys: panes("g", "home"), run: (app) => app.move(-Infinity) },
   { id: "move.last", title: "Go to the bottom", description: "Goes to the last row or line.", also: "last end", keys: panes("G", "end"), run: (app) => app.move(Infinity) },
   { id: "note.editOutside", title: "Edit note in your own editor", description: "Opens the note in the program that EDITOR names.", also: "external vim", keys: panes("E"), hint: "your editor", unavailable: needsNote, leavesEditor: true, run: (app) => app.editOutside() },
-  // In the editor, ctrl+c copies when text is selected.
-  { id: "quit", title: "Quit", description: "Saves everything and closes quill. With text selected in the editor, ctrl+c copies it.", also: "exit close leave", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], ...writing("ctrl+c"), ...overlays("ctrl+c") }, hint: (app) => (!app.overlay && app.selecting ? "copy" : "quit"), run: (app) => (!app.overlay && app.editing && app.copySelection() ? undefined : app.quit()) },
+  { id: "editor.copy", title: "Copy the selected text", description: "Copies what's selected to the clipboard.", keys: writing("ctrl+c"), hint: "copy", passes: true, unavailable: (app) => (app.selecting ? undefined : "No text is selected."), run: (app) => void app.copySelection() },
+  { id: "quit", title: "Quit", description: "Saves everything and closes quill.", also: "exit close leave", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], ...writing("ctrl+c"), ...overlays("ctrl+c") }, hint: (app) => (!app.overlay && app.selecting ? undefined : "quit"), run: (app) => app.quit() },
 ];
 
 const scrolls = (app: App) => (app.focus !== "note" && app.maxScroll > 0 ? "scroll" : undefined);
@@ -127,7 +129,7 @@ function runChosen(app: App): void | Promise<void> {
 
 /** Does what `key` means right now. False when it means nothing, so a text field can have it. */
 export function press(app: App, key: string): boolean {
-  const command = COMMANDS.find((command) => keysNow(command, app).includes(key));
+  const command = COMMANDS.find((command) => keysNow(command, app).includes(key) && !(command.passes && command.unavailable?.(app)));
   // While something else has the terminal, a key that still arrives here isn't for the app.
   if (app.busy) return true;
   if (!command) return false;
