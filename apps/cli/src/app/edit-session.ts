@@ -1,6 +1,7 @@
 import { QuillError } from "../errors.js";
 import type { OpenNote } from "../store/notes.js";
 import type { Saver } from "../store/saver.js";
+import { lineEndings } from "./line-endings.js";
 
 /** Saved: every key is on disk. Failed: the last try didn't work, and there's text that isn't on disk. */
 export type SaveState = "saved" | "pending" | "failed";
@@ -64,7 +65,8 @@ export class EditSession {
 
   /** The text is now in a text area, which `read` reads. */
   attach(read: () => string): void {
-    this.#read = read;
+    const restore = lineEndings(this.#note.body);
+    this.#read = () => restore(read());
   }
   /** Takes the text back, because the text area is going away. */
   detach(): void {
