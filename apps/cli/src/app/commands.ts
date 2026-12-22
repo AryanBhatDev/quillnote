@@ -71,7 +71,7 @@ export const COMMANDS: readonly Command[] = [
   { id: "editor.text", title: "Edit the text", description: "Moves the cursor from the title to the text.", keys: { title: ["return", "down", "tab", "ctrl+t"] }, hint: "text", run: (app) => app.editField("text") },
   { id: "editor.undo", title: "Undo", description: "Takes back the last change to the text.", keys: writing("ctrl+z"), hint: "undo", run: (app) => app.undo() },
   { id: "editor.redo", title: "Redo", description: "Makes the change again that was undone.", keys: writing("ctrl+y"), hint: "redo", run: (app) => app.redo() },
-  { id: "note.undoDelete", title: "Undo delete", description: "Brings back the note you deleted last.", also: "restore undelete", keys: panes("ctrl+z"), unavailable: (app) => (app.canUndoDelete ? undefined : "No note has been deleted since quill opened."), leavesEditor: true, run: (app) => app.undoDelete() },
+  { id: "note.undoDelete", title: "Bring back deleted note", description: "Takes the note you deleted last out of Trash again.", also: "undo restore undelete", keys: panes("ctrl+z"), unavailable: (app) => (app.canUndoDelete ? undefined : "No note has been deleted since quill opened."), leavesEditor: true, run: (app) => app.undoDelete() },
   { id: "editor.cut", title: "Cut", description: "Moves the selected text to the clipboard.", keys: writing("ctrl+x"), hint: "cut", run: (app) => app.cut() },
   { id: "editor.paste", title: "Paste", description: "Puts the clipboard's text at the cursor.", also: "insert", keys: writing("ctrl+v"), hint: "paste", run: (app) => app.paste() },
   { id: "editor.selectAll", title: "Select all", description: "Selects the whole text, or the whole title.", keys: writing("ctrl+a"), run: (app) => app.selectAll() },

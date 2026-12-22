@@ -47,6 +47,7 @@ describe("help", () => {
         "    quill show k3f9a2           Print the note with id k3f9a2",
         "    quill edit k3f9a2           Open the note in your editor",
         "    quill rm k3f9a2             Delete a note after confirming",
+        "    quill trash                 List the notes in Trash, the last deleted first",
         "    quill move k3f9a2 Work/API  Move a note to the notebook API in Work",
         "    quill tag                   List every tag and how many notes have it",
         "    quill favorite k3f9a2       Add a note to your favorites",

@@ -207,7 +207,7 @@ export const commandScenarios: Scenario[] = [
     notes: [groceries, ideas],
     argv: ["rm", "p7", "-y"],
     code: 0,
-    stdout: "  ✓ Deleted p7q2m1  Ideas\n",
+    stdout: "  ✓ Deleted p7q2m1  Ideas\n  It's in Trash for 30 days. Run quill trash restore p7q2m1 to bring it back.\n",
     then: async (_, run) => expect(ids(await stored(run))).toEqual(["k3f9a2"]),
   },
   {
