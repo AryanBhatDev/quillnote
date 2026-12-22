@@ -77,7 +77,9 @@ const RECENT = "ORDER BY notes.updated_at DESC, notes.seq";
 
 /** The queries, exported so the benchmark can print their plans. */
 export const QUERIES = {
-  list: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL ${RECENT}`,
+  // Every note's tags are read in one go: a query per note takes half the time of the whole list.
+  list: `SELECT notes.seq, notes.id, notes.title, notes.created_at, notes.updated_at FROM notes WHERE trashed_at IS NULL ${RECENT}`,
+  tags: "SELECT note_seq, path FROM note_tags JOIN tags ON tags.seq = tag_seq ORDER BY note_seq, note_tags.position",
   listTagged: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL ${TAGGED} ${RECENT}`,
   each: `SELECT ${WHOLE} WHERE trashed_at IS NULL ${RECENT}`,
   eachTagged: `SELECT ${WHOLE} WHERE trashed_at IS NULL ${TAGGED} ${RECENT}`,
@@ -96,6 +98,16 @@ const summary = (row: Row): NoteSummary => ({
   updatedAt: row.updated_at,
 });
 const whole = (row: Row): Note => ({ ...summary(row), body: row.body });
+
+/** Runs several reads that all see the notes as they were at the first one. Unlike `transaction`, it never waits for a program that's writing. */
+function snapshot<T>(db: Db, work: () => T): T {
+  db.exec("BEGIN");
+  try {
+    return work();
+  } finally {
+    db.exec("COMMIT");
+  }
+}
 
 export function openNotes(dir: string, now: () => Date = () => new Date()): Notes {
   let db: Db | undefined;
@@ -131,7 +143,20 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
     check: () => read(undefined, () => undefined),
 
     list: ({ tag } = {}) =>
-      read([], (db) => (tag === undefined ? db.all<Row>(QUERIES.list) : db.all<Row>(QUERIES.listTagged, tag)).map(summary)),
+      read([], (db) => {
+        if (tag !== undefined) return db.all<Row>(QUERIES.listTagged, tag).map(summary);
+        return snapshot(db, () => {
+          const tags = new Map<number, string[]>();
+          for (const { note_seq, path } of db.all<{ note_seq: number; path: string }>(QUERIES.tags)) {
+            const paths = tags.get(note_seq);
+            if (paths) paths.push(path);
+            else tags.set(note_seq, [path]);
+          }
+          return db
+            .all<Omit<Row, "tags" | "body" | "revision">>(QUERIES.list)
+            .map((row) => ({ id: row.id, title: row.title, tags: tags.get(row.seq) ?? [], createdAt: row.created_at, updatedAt: row.updated_at }));
+        });
+      }),
 
     notebooks: () =>
       read([], (db) => {
