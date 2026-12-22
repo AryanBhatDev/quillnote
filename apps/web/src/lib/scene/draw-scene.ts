@@ -12,7 +12,7 @@ export type SceneInputs = {
 };
 
 export type SceneEvents = {
-  /** The first correct frame is on the canvas. */
+  /** The first correct frame is drawn. */
   onLive: () => void;
   /** The runtime, the file or its view model couldn't load; nothing will be drawn. */
   onFail: () => void;

@@ -18,14 +18,49 @@ function canDrawInWorker(): boolean {
   );
 }
 
-const startInWorker: StartScene = (canvas, artboard, inputs, { onLive, onFail }) => {
+/** About three seconds: after that the page draws the scene itself. */
+const FRAMES_TO_WAIT = 180;
+
+/**
+ * Calls back once a worker's drawing is on the page's own canvas. A worker can't
+ * tell: Safari shows its frames some time after the worker has drawn them.
+ */
+function whenShown(canvas: HTMLCanvasElement, onShown: () => void, onNever: () => void): () => void {
+  const probe = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+  let waited = 0;
+  let frame = 0;
+  const look = () => {
+    // The scene is opaque, so its middle pixel is enough. A hidden scene has no size and nothing to wait for.
+    const { width, height } = canvas;
+    if (width && height) probe?.drawImage(canvas, width >> 1, height >> 1, 1, 1, 0, 0, 1, 1);
+    if (!canvas.clientWidth || probe?.getImageData(0, 0, 1, 1).data[3]) return onShown();
+    waited += 1;
+    if (waited > FRAMES_TO_WAIT) return onNever();
+    frame = requestAnimationFrame(look);
+  };
+  look();
+  return () => cancelAnimationFrame(frame);
+}
+
+const startInWorker: StartScene = (target, artboard, inputs, { onLive, onFail }) => {
+  const canvas = target as HTMLCanvasElement;
   const worker = new Worker(new URL("../lib/scene/scene.worker.ts", import.meta.url), { type: "module" });
   const post = (message: ToSceneWorker, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
-  worker.onmessage = ({ data }: MessageEvent<FromSceneWorker>) => (data === "live" ? onLive() : onFail());
+  let stopWaiting = () => {};
+  worker.onmessage = ({ data }: MessageEvent<FromSceneWorker>) => {
+    if (data === "live") stopWaiting = whenShown(canvas, onLive, onFail);
+    else onFail();
+  };
   worker.onerror = onFail;
-  const offscreen = (canvas as HTMLCanvasElement).transferControlToOffscreen();
+  const offscreen = canvas.transferControlToOffscreen();
   post({ canvas: offscreen, artboard, inputs }, [offscreen]);
-  return { update: (inputs) => post({ inputs }), stop: () => worker.terminate() };
+  return {
+    update: (inputs) => post({ inputs }),
+    stop() {
+      stopWaiting();
+      worker.terminate();
+    },
+  };
 };
 
 /** For browsers that can't draw from a worker; the runtime downloads only then. */

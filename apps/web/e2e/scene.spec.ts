@@ -17,7 +17,8 @@ function scene(page: Page) {
 
 async function waitForLive(page: Page) {
   const { canvas, poster } = scene(page);
-  await expect(canvas).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".scene-frame")).toHaveAttribute("data-scene-state", "live", { timeout: 15_000 });
+  await expect(canvas).toBeVisible();
   // Once Rive has drawn, the poster is gone (it would show through the letterbox).
   await expect(poster).toHaveCount(0);
 }
@@ -179,6 +180,32 @@ test("resizing the window keeps one canvas pixel per screen pixel", async ({ pag
   await page.setViewportSize(viewport);
   await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width)).toBe(before);
   await expectMoving(canvas);
+});
+
+test("the placeholder stays until the worker's drawing is on the page", async ({ page }) => {
+  // As in Safari: the worker says it has drawn before the page's canvas shows it.
+  await page.addInitScript(() => {
+    window.Worker = class extends Worker {
+      override postMessage(message: unknown, options?: Transferable[] | StructuredSerializeOptions) {
+        const transfer = Array.isArray(options) ? options : [];
+        if (transfer.length === 0) return super.postMessage(message);
+        setTimeout(() => super.postMessage(message, transfer), 1000);
+        setTimeout(() => this.dispatchEvent(new MessageEvent("message", { data: "live" })));
+      }
+    };
+    const seen = window as unknown as { drawnWhenLive?: boolean };
+    new MutationObserver(() => {
+      if (seen.drawnWhenLive !== undefined || !document.querySelector("[data-scene-state=live]")) return;
+      const canvas = document.querySelector<HTMLCanvasElement>(".scene-frame canvas");
+      const copy = new OffscreenCanvas(8, 8).getContext("2d");
+      if (canvas) copy?.drawImage(canvas, 0, 0, 8, 8);
+      seen.drawnWhenLive = (copy?.getImageData(4, 4, 1, 1).data[3] ?? 0) > 0;
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-scene-state"] });
+  });
+  await page.goto("/");
+  await waitForLive(page);
+  expect(await page.evaluate(() => (window as unknown as { drawnWhenLive?: boolean }).drawnWhenLive)).toBe(true);
+  await expectMoving(scene(page).canvas);
 });
 
 for (const [reason, breakWorker] of [
