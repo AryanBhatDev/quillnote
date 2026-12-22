@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeEditor } from "./edit-scenarios.js";
 import { quill, seed, tempDir } from "./helpers.js";
+import type { Note } from "../src/note.js";
 import { note } from "./scenarios.js";
+import { terminal } from "./terminal.js";
 
 const groceries = note({ id: "k3f9a2", title: "Groceries", body: "- milk\n- eggs", tags: ["home", "errands"] });
 
@@ -65,5 +67,41 @@ describe("quill edit's editor", () => {
       "  ✗ Couldn't start $EDITOR (no-such-editor-xyz).\n" +
         "    Nothing was saved; the note is as it was. Set EDITOR to an editor on your PATH, e.g. export EDITOR=nano.\n",
     );
+  });
+});
+
+describe("a note that another program changes while it's open in the editor", () => {
+  /** An editor that saves, after another program has changed the note. */
+  const racing = (dir: string) =>
+    `"${process.execPath}" "${join(import.meta.dirname, "fixtures", "change-note.ts")}" "${dir}" k3f9a2 && ${fakeEditor("write")}`;
+  const mine = "---\ntitle: Groceries\ntags: home\n---\n\nmine\n";
+  const bodies = async (dir: string) => {
+    const notes: Note[] = JSON.parse((await quill(["list", "--json"], { env: { NOTE_DIR: dir } })).stdout);
+    return Object.fromEntries(notes.map((n) => [n.id === "k3f9a2" ? "k3f9a2" : "new", n.body]));
+  };
+
+  it("keeps both texts, and quill edit says where yours is", async () => {
+    const { env, notes } = await setup();
+
+    const result = await quill(["edit", "k3f"], { env: { ...env, EDITOR: racing(notes), FAKE_EDITOR_TEXT: mine } });
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(
+      /^  ✓ Saved (\w{6})  Groceries\n  k3f9a2 changed while you were editing\. It was left as it is, and your text is in \1\.\n$/,
+    );
+    expect(await bodies(notes)).toEqual({ k3f9a2: "theirs", new: "mine" });
+  });
+
+  it("keeps both texts from the notes view too", async () => {
+    const { env, notes } = await setup();
+    const t = await terminal([], { env: { ...env, EDITOR: racing(notes), FAKE_EDITOR_TEXT: mine } });
+    await t.waitFor("› Groceries");
+    await t.press("e");
+
+    await t.waitFor("k3f9a2 changed while you were editing");
+    expect(t.screen()).toContain("mine");
+    await t.press("q");
+    await t.result;
+    expect(await bodies(notes)).toEqual({ k3f9a2: "theirs", new: "mine" });
   });
 });

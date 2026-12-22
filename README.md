@@ -1,6 +1,6 @@
 # quillnote
 
-Take notes from your terminal. Browse and search them in a full-screen view, or use plain commands in scripts. Everything is saved in one file on your own disk, as JSON or SQLite.
+Take notes from your terminal. Browse and search them in a full-screen view, or use plain commands in scripts. Everything is saved in one file on your own disk.
 
 [Website](https://quillnote.littlelift.tech) · [npm](https://www.npmjs.com/package/quillnote) · [User guide](apps/cli/README.md)
 
@@ -15,7 +15,7 @@ npm install -g quillnote
 quill
 ```
 
-The first run asks where to keep your notes and whether to store them as JSON or SQLite, then opens the notes view.
+The first run asks where to keep your notes, then opens the notes view.
 
 ## Use
 
@@ -30,7 +30,6 @@ quill list --tag home
 quill find milk
 quill edit k3f                      # any unambiguous start of an id works
 quill list --json | jq '.[].title'
-quill migrate --to sqlite           # the old file is kept as a .bak
 ```
 
 The [user guide](apps/cli/README.md) covers every command, key and setting.
@@ -38,7 +37,7 @@ The [user guide](apps/cli/README.md) covers every command, key and setting.
 ## How it's built
 
 - **CLI:** TypeScript, with [Ink](https://github.com/vadimdemedes/ink) (React for the terminal) drawing the interactive screens.
-- **Storage:** JSON and SQLite sit behind one `Store` interface. SQLite uses Node's built-in `node:sqlite`, so there's no native module to compile.
+- **Storage:** one SQLite database, through Bun's built-in driver, with a full-text index.
 - **Search:** the notes view has its own fzf-style fuzzy matcher, in [`fuzzy.ts`](apps/cli/src/tui/fuzzy.ts).
 - **Website:** Next.js and Tailwind CSS, with a Rive animation in the hero.
 - **Tests:** Vitest for the CLI and site, plus Playwright for the site in a real browser.

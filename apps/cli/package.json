@@ -1,7 +1,7 @@
 {
   "name": "quillnote",
   "version": "0.3.0-next.0",
-  "description": "Take notes from your terminal. Stored as JSON or SQLite, on your machine.",
+  "description": "Take notes from your terminal. Stored in one file, on your machine.",
   "keywords": [
     "notes",
     "note-taking",

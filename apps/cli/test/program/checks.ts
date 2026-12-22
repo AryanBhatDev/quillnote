@@ -90,8 +90,8 @@ class Quill {
     return path;
   }
 
-  setUp(format = "json"): Promise<Ran> {
-    return this.run(["config", "--dir", join(this.home, "Notes"), "--format", format]);
+  setUp(): Promise<Ran> {
+    return this.run(["config", "--dir", join(this.home, "Notes")]);
   }
 
   async close(): Promise<void> {
@@ -112,44 +112,76 @@ export const checks: Check[] = [
       assert.match((await quill.run(["new", "--help"])).stdout, /quill new/);
     },
   },
-  ...["json", "sqlite"].map(
-    (format): Check => ({
-      name: `saves, lists, finds, shows and deletes notes (${format})`,
-      async run(quill) {
-        await quill.setUp(format);
-        const quiet = async (...run: Parameters<Quill["run"]>) => {
-          const result = await quill.run(...run);
-          assert.equal(result.stderr, "");
-          return result;
-        };
-        await quiet(["new", "Buy milk", "-t", "home,Errands"]);
-        await quiet(["new", "Build log"], { stdin: "line one\nzwei – 二 🎉\n" });
-        await quiet(["new"], { stdin: "First line\nthen the rest\n" });
-
-        const notes = await quill.json(["list"]);
-        assert.deepEqual(notes.map((n: { title: string }) => n.title).sort(), ["Build log", "Buy milk", "First line"]);
-        assert.deepEqual(Object.keys(notes[0]).sort(), ["body", "createdAt", "id", "tags", "title", "updatedAt"]);
-        assert.deepEqual((await quill.json(["list", "--tag", "home"]))[0].tags, ["home", "errands"]);
-        const [log] = await quill.json(["find", "二"]);
-        assert.equal(log.body, "line one\nzwei – 二 🎉");
-        assert.match((await quiet(["show", log.id.slice(0, 5)])).stdout, /zwei – 二 🎉/);
-        await quiet(["rm", log.id, "--yes"]);
-        assert.equal((await quill.json(["list"])).length, 2);
-      },
-    }),
-  ),
   {
-    name: "moves notes from JSON to SQLite and back, keeping the old files",
+    name: "saves, lists, finds, shows and deletes notes",
     async run(quill) {
       await quill.setUp();
-      await quill.run(["new", "Kept", "-t", "a"], { stdin: "body" });
-      const before = await quill.json(["list"]);
-      await quill.run(["migrate", "--to", "sqlite"]);
-      assert.deepEqual(await quill.json(["list"]), before);
-      await quill.run(["migrate", "--to", "json"]);
-      assert.deepEqual(await quill.json(["list"]), before);
-      const files = await readdir(join(quill.home, "Notes"));
-      assert.ok(files.includes("notes.json") && files.filter((f) => f.includes(".bak")).length === 2, files.join(" "));
+      const quiet = async (...run: Parameters<Quill["run"]>) => {
+        const result = await quill.run(...run);
+        assert.equal(result.stderr, "");
+        return result;
+      };
+      await quiet(["new", "Buy milk", "-t", "home,Errands"]);
+      await quiet(["new", "Build log"], { stdin: "line one\nzwei – 二 🎉\n" });
+      await quiet(["new"], { stdin: "First line\nthen the rest\n" });
+
+      const notes = await quill.json(["list"]);
+      assert.deepEqual(notes.map((n: { title: string }) => n.title).sort(), ["Build log", "Buy milk", "First line"]);
+      assert.deepEqual(Object.keys(notes[0]).sort(), ["body", "createdAt", "id", "tags", "title", "updatedAt"]);
+      assert.deepEqual((await quill.json(["list", "--tag", "home"]))[0].tags, ["home", "errands"]);
+      const [log] = await quill.json(["find", "二"]);
+      assert.equal(log.body, "line one\nzwei – 二 🎉");
+      assert.match((await quiet(["show", log.id.slice(0, 5)])).stdout, /zwei – 二 🎉/);
+      await quiet(["rm", log.id, "--yes"]);
+      assert.equal((await quill.json(["list"])).length, 2);
+    },
+  },
+  {
+    name: "keeps every note when four programs save at once, starting with no database",
+    async run(quill) {
+      await quill.setUp();
+      const titles = Array.from({ length: 4 }, (_, i) => `Writer ${i}`);
+      await Promise.all(titles.map(async (title) => {
+        for (let n = 0; n < 5; n++) await quill.run(["new", `${title} note ${n}`], { stdin: "text ".repeat(5_000) });
+      }));
+      const notes = await quill.json(["list"]);
+      assert.equal(new Set(notes.map((n: { title: string }) => n.title)).size, 20);
+      assert.ok(notes.every((n: { body: string }) => n.body.length === 24_999));
+    },
+  },
+  {
+    name: "leaves a database that opens, with every saved note, when it's killed while saving",
+    async run(quill) {
+      await quill.setUp();
+      const saved: string[] = [];
+      for (let round = 0; round < 12; round++) {
+        const child = spawn(quill.program, ["new", `Round ${round}`], { env: quill.env, stdio: ["pipe", "pipe", "ignore"] });
+        let out = "";
+        child.stdout.on("data", (chunk) => (out += chunk));
+        child.stdin.on("error", () => {});
+        child.stdin.end("text ".repeat(200_000));
+        const ended = new Promise((resolve) => child.on("close", resolve));
+        // From before it has opened the database to after it has saved.
+        await new Promise((resolve) => setTimeout(resolve, round * 25));
+        child.kill("SIGKILL");
+        await ended;
+        const id = /Saved (\w{6})/.exec(out)?.[1];
+        if (id) saved.push(id);
+      }
+      const notes = await quill.json(["list"]);
+      const ids = notes.map((n: { id: string }) => n.id);
+      for (const id of saved) assert.ok(ids.includes(id), `${id} was saved, then lost`);
+      assert.ok(notes.every((n: { body: string }) => n.body.length === 999_999));
+      await quill.run(["new", "Still works"]);
+    },
+  },
+  {
+    name: "says there's no JSON format any more, and what to do instead",
+    async run(quill) {
+      await quill.setUp();
+      for (const args of [["migrate", "--to", "json"], ["config", "--format", "json"]]) {
+        assert.match((await quill.run(args, { code: 1 })).stderr, /^ {2}✗ Notes are always kept in SQLite now, not JSON\.\n {4}\S.*\n$/);
+      }
     },
   },
   {
@@ -163,7 +195,7 @@ export const checks: Check[] = [
       const [note] = await quill.json(["list"]);
       await quill.run(["rm", note.id], { code: 2 });
       await quill.run(["new", "In another folder"], { env: { NOTE_DIR: "elsewhere" } });
-      assert.ok((await readdir(join(quill.home, "elsewhere"))).includes("notes.json"));
+      assert.ok((await readdir(join(quill.home, "elsewhere"))).includes("notes.db"));
     },
   },
   {
@@ -195,9 +227,6 @@ export const checks: Check[] = [
     async run(quill) {
       const t = quill.open(["new", "Buy milk"]);
       await see(t, "the folder question", has("Where should quill keep your notes?"));
-      await t.sendBlind(KEY.enter);
-      await see(t, "the format question", has("How should quill store your notes?"));
-      await t.sendBlind(KEY.down);
       await t.sendBlind(KEY.enter);
       await see(t, "the saved note", has("✓ Saved"));
       assert.equal(await t.exit(), 0);

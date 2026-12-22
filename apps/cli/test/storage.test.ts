@@ -137,7 +137,10 @@ describe("upgrading the database", () => {
     const { id } = notes.create({ title: "Kept", body: "text" });
     notes.close();
 
+    // What an upgrade killed while copying leaves behind.
+    await writeFile(join(dir, "notes.db.v2.bak.0a1b2c3d.tmp"), "half a copy");
     const db = openDatabase(dir, false, [...STEPS, next])!;
+    expect((await readdir(dir)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     expect(db.get("SELECT colour, title FROM notes")).toEqual({ colour: null, title: "Kept" });
     db.close();
     expect(() => openNotes(dir).list()).toThrow("was written by a newer version of quill");

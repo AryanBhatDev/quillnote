@@ -1,6 +1,6 @@
 # quillnote
 
-Take notes from your terminal. Your notes live in a folder you choose, in a single file: `notes.json` or `notes.db` (SQLite). Nothing leaves your machine.
+Take notes from your terminal. Your notes live in a folder you choose, in a single file, `notes.db`. Nothing leaves your machine.
 
 ## Install
 
@@ -18,12 +18,8 @@ This installs two commands, `quill` and `note`. They're the same program.
 
 ## First run
 
-Run `quill`. The first time, it asks two questions and then remembers your answers:
-
-1. **Where to keep notes.** Pick `~/Notes`, `~/Documents/notes` or the current folder, or type a path (folders autocomplete as you type). quill creates the folder if it doesn't exist.
-2. **How to store them.** JSON (the default) is one readable file. SQLite is one `notes.db` file, which suits a large notebook.
-
-To change either one later, run `quill config`.
+Run `quill`. The first time, it asks where to keep your notes and remembers the answer. Pick `~/Notes`, `~/Documents/notes` or the current folder, or type a path (folders autocomplete as you type). quill creates the folder if it doesn't exist.
+To change it later, run `quill config --dir <folder>`.
 
 ## The notes view
 
@@ -59,9 +55,8 @@ quill edit k3f                        # open it in your editor
 quill rm k3f9a2                       # delete, after asking
 quill rm k3f9a2 --yes                 # delete without asking
 
-quill config                          # where notes live, and in what format
+quill config                          # where notes live
 quill config --dir ~/Notes            # keep notes somewhere else
-quill migrate --to sqlite             # move your notes into notes.db
 ```
 
 Every note has a short id like `k3f9a2`. Any prefix that matches only one note works, such as `k3f`. If a prefix matches more than one note, quill lists the matches and changes nothing.
@@ -72,12 +67,9 @@ Run `quill --help` or `quill <command> --help` to see every option.
 
 ## Storage
 
-| Format | File | Notes |
-| --- | --- | --- |
-| JSON | `notes.json` | Plain text, easy to read, back up or keep in git |
-| SQLite | `notes.db` | One database file, using Node's built-in `node:sqlite` |
+Your notes are in one SQLite database, `notes.db`, in your notes folder. While quill runs, and sometimes after, there are `notes.db-wal` and `notes.db-shm` files beside it. They belong to the database, so keep the three together.
 
-`quill migrate --to json|sqlite` converts your notes from one format to the other. The old file is renamed to `.bak` and kept.
+For a copy as JSON, run `quill list --json > my-notes.json`.
 
 Your settings are saved in `$XDG_CONFIG_HOME/note/config.json` (by default `~/.config/note/config.json`).
 

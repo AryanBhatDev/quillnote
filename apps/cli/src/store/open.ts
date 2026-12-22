@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Format, isPermissionError } from "../config.js";
 import { QuillError } from "../errors.js";
@@ -129,6 +129,11 @@ function upgrade(db: Db, path: string, steps: readonly Step[]): void {
  * lock meanwhile, so the copy is exactly what gets upgraded.
  */
 function copyBefore(path: string, version: number): void {
+  // Unfinished copies from an upgrade that was killed. No one else can be making one now.
+  const unfinished = /\.v\d+\.bak(\.\d+)?\.[0-9a-f]{8}\.tmp(-journal)?$/;
+  for (const name of readdirSync(dirname(path))) {
+    if (name.startsWith(DB_FILE) && unfinished.test(name)) rmSync(join(dirname(path), name), { force: true });
+  }
   let copy = `${path}.v${version}.bak`;
   for (let n = 2; existsSync(copy); n++) copy = `${path}.v${version}.bak.${n}`;
   const temp = `${copy}.${randomBytes(4).toString("hex")}.tmp`;
