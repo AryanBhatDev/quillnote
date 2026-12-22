@@ -122,6 +122,13 @@ export class Terminal {
     this.#child.kill(signal);
   }
 
+  /** Closes the terminal under the program, as when its window is closed, and waits for the program to end. */
+  async hangUp(): Promise<void> {
+    this.#child.terminal!.close();
+    const ended = await Promise.race([this.#child.exited.then(() => true), Bun.sleep(this.#timeout).then(() => false)]);
+    if (!ended) throw new Error(`The program is still running ${this.#timeout} ms after its terminal closed.`);
+  }
+
   /** Waits for the program to end by itself. Resolves to its exit code, or null when a signal ended it. */
   async exit(): Promise<number | null> {
     const ended = await Promise.race([this.#child.exited.then(() => true), Bun.sleep(this.#timeout).then(() => false)]);

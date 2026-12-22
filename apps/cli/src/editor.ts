@@ -6,6 +6,7 @@ import type { Env } from "./context.js";
 import { QuillError } from "./errors.js";
 import { type Note, type NoteChanges, normaliseTags } from "./note.js";
 import type { Notes, OpenNote } from "./store/notes.js";
+import { saveOrCopy } from "./store/save.js";
 
 /**
  * The editor round-trip: the note goes into a temp Markdown file with a small
@@ -43,9 +44,7 @@ export interface EditResult {
 export async function editAndSave(store: Notes, note: OpenNote, options: EditorOptions): Promise<EditResult> {
   return editInEditor(note, options, (changes) => {
     if (!changes) return { note, changed: false };
-    const saved = store.update(note.id, note.revision, changes);
-    if (!saved) return { note: store.create(changes), changed: true, conflict: "deleted" };
-    return { note: saved.note, changed: true, ...(saved.conflict ? { conflict: "changed" } : {}) };
+    return { ...saveOrCopy(store, note, changes), changed: true };
   });
 }
 

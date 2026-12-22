@@ -314,7 +314,7 @@ export const checks: Check[] = [
   },
   ...["edit", "view"].map(
     (from): Check => ({
-      name: `an editor gets every key, and its changes are saved (${from === "edit" ? "quill edit" : "e in the notes view"})`,
+      name: `an editor gets every key, and its changes are saved (${from === "edit" ? "quill edit" : "E in the notes view"})`,
       async run(quill) {
         await quill.setUp();
         await quill.run(["new", "Draft"], { stdin: "old text" });
@@ -327,7 +327,7 @@ export const checks: Check[] = [
         const t = quill.open(from === "edit" ? ["edit", note.id] : [], { env: { EDITOR: `${editor} --wait` } });
         if (from === "view") {
           await see(t, "the note", has("old text"));
-          await t.sendBlind("e");
+          await t.sendBlind("E");
         }
         await see(t, "the editor", has("READY"));
         const typed = "jqdn/e abcdefghij123";
@@ -343,6 +343,64 @@ export const checks: Check[] = [
       },
     }),
   ),
+  {
+    name: "what's typed in the editor is on disk after quitting",
+    async run(quill) {
+      await quill.setUp();
+      await quill.run(["new", "Draft"], { stdin: "old text" });
+      const t = quill.open();
+      await see(t, "the note", has("old text"));
+      await t.send("the editor", "e", has("esc done"));
+      for (const key of "jq 日本 ") await t.sendBlind(key, 5);
+      await see(t, "the save", has("Note · saved"));
+      // Not saved yet when Ctrl+C comes.
+      await t.sendBlind("last ", 0);
+      await t.sendBlind(KEY.ctrlC);
+      assert.equal(await t.exit(), 0);
+      assert.equal((await quill.json(["list"]))[0].body, "jq 日本 last old text");
+    },
+  },
+  {
+    name: "closing the terminal while typing loses nothing",
+    async run(quill) {
+      await quill.setUp();
+      await quill.run(["new", "Draft"], { stdin: "old text" });
+      const t = quill.open();
+      await see(t, "the note", has("old text"));
+      await t.send("the editor", "e", has("esc done"));
+      // On screen, so quill has read the keys, but too soon for a save.
+      await t.send("the text", "typed ", has("typed old text"));
+      await t.hangUp();
+      assert.equal((await quill.json(["list"]))[0].body, "typed old text");
+    },
+  },
+  {
+    name: "killing it while typing loses at most the last moment",
+    async run(quill) {
+      await quill.setUp();
+      await quill.run(["new", "Draft"]);
+      const t = quill.open();
+      await see(t, "the note", has("Draft"));
+      await t.send("the editor", "e", has("esc done"));
+      const typed: { text: string; at: number }[] = [];
+      let text = "";
+      // Never a pause long enough to save in.
+      for (const start = Date.now(); Date.now() - start < 6_000; ) {
+        text += "abcdefghij"[text.length % 10];
+        await t.sendBlind(text.at(-1)!, 20);
+        typed.push({ text, at: Date.now() });
+      }
+      const killed = Date.now();
+      t.kill("SIGKILL");
+      await t.exit();
+      const { body } = (await quill.json(["list"]))[0];
+      assert.ok(text.startsWith(body), `not a beginning of what was typed: ${body}`);
+      const lost = killed - (typed.find((key) => key.text.length > body.length)?.at ?? killed);
+      if (process.env.QUILL_SHOW) console.log(`lost ${lost} ms, ${text.length - body.length} of ${text.length} keys`);
+      // 1.5 s, plus the save itself and a busy machine.
+      assert.ok(lost < 3_500, `lost the last ${lost} ms`);
+    },
+  },
   {
     name: "signals reach the program itself",
     async run(quill) {

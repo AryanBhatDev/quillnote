@@ -96,7 +96,7 @@ describe("a note that another program changes while it's open in the editor", ()
     const { env, notes } = await setup();
     const t = await terminal([], { env: { ...env, EDITOR: racing(notes), FAKE_EDITOR_TEXT: mine } });
     await t.waitFor("› Groceries");
-    await t.press("e");
+    await t.press("E");
 
     await t.waitFor("k3f9a2 changed while you were editing");
     expect(t.screen()).toContain("mine");
@@ -128,7 +128,7 @@ describe("a note that another program changes while it's open in the editor", ()
     other.update("k3f9a2", revision, { title, tags, body: "theirs" });
     other.close();
 
-    await t.press("e");
+    await t.press("E");
     await t.waitFor("✓ Saved k3f9a2");
     expect(await readFile(seen, "utf8")).toContain("theirs");
     await t.press("q");

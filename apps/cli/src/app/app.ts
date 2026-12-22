@@ -4,6 +4,9 @@ import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
 import type { Notebook, Notes, OpenNote } from "../store/notes.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
+import type { Saver } from "../store/saver.js";
+import type { Context } from "./commands.js";
+import { EditSession } from "./edit-session.js";
 import { clamp, type Layout, layoutFor, type Pane, PANES, scrollTop } from "./layout.js";
 import { search } from "./search.js";
 
@@ -18,11 +21,29 @@ export interface Host {
   confirmDelete(note: NoteSummary): Promise<boolean>;
   edit(note: OpenNote): Promise<EditResult>;
   copy(text: string): Promise<unknown>;
-  quit(): void;
+  /** The system clipboard's text, when it can be read. */
+  readClipboard(): string | undefined;
+  /** Writes text that couldn't be saved to a file, and returns its path. */
+  rescue(note: OpenNote): Promise<string>;
+  /** `files` have the text that couldn't be saved. */
+  quit(files: readonly string[]): void;
 }
 
-/** What the footer shows instead of the keys: an outcome, or a problem with what to do about it. */
-export type Message = { kind: "done" | "info"; text: string } | { kind: "error"; text: string; hint: string };
+/** What the app asks of the text area, which owns the text while a note is edited. */
+export interface TextArea {
+  onEdit: (() => void) | undefined;
+  readonly plainText: string;
+  hasSelection(): boolean;
+  getSelectedText(): string;
+  undo(): boolean;
+  redo(): boolean;
+  cut(): string;
+  paste(text: string): void;
+  focus(): void;
+}
+
+/** What the footer shows instead of the keys: an outcome, a problem with what to do about it, or files, whose paths are shown whole. */
+export type Message = { kind: "done" | "info"; text: string } | { kind: "error"; text: string; hint: string } | { kind: "files"; text: string; files: readonly string[] };
 
 export interface Search {
   query: string;
@@ -62,6 +83,13 @@ export class App {
   /** How many lines the note's text takes on screen, as last drawn. */
   noteLines = 0;
   search: Search | undefined;
+  /** The note in the editor. */
+  editing: EditSession | undefined;
+  /** The text area the keys go to: the text's, or the title's. On screen while editing, once it has been drawn. */
+  area: TextArea | undefined;
+  #fields: { text: TextArea; title: TextArea } | undefined;
+  /** The line the cursor is on, and how many there are. */
+  cursor = { line: 1, lines: 1 };
   message: Message | undefined;
 
   /** The notes in the chosen notebook. */
@@ -72,9 +100,20 @@ export class App {
   #messageTimer: ReturnType<typeof setTimeout> | undefined;
   #draft: Draft | undefined;
   #busy = false;
+  /** Notes whose text may not be on disk yet, by id: the one being edited, and ones just left. */
+  readonly #sessions = new Map<string, EditSession>();
+  /** The last text copied or cut here, for when the system clipboard can't be read. */
+  #clipboard = "";
+  /** How many copies the clipboard tool hasn't finished, so what it would read is older. */
+  #copying = 0;
+  /** The user has been told that quitting leaves text that couldn't be saved. */
+  #warned = false;
+  /** The files written so far for text that couldn't be saved, and what's in them. */
+  readonly #kept = new Map<EditSession, { file: string; title: string; body: string }>();
 
   constructor(
     private readonly store: Notes,
+    private readonly saver: Saver,
     private readonly host: Host,
     readonly location: string | undefined,
     size: { columns: number; rows: number },
@@ -108,6 +147,12 @@ export class App {
   }
   get maxScroll(): number {
     return Math.max(0, this.noteLines - this.noteRows);
+  }
+  /** What the keys go to. */
+  get context(): Context {
+    if (this.editing) return this.area && this.area === this.#fields?.title ? "title" : "editor";
+    if (this.search?.typing) return "search";
+    return this.focus === "note" ? "preview" : this.focus;
   }
   /** Whether another program has the terminal, or a question is open. */
   get busy(): boolean {
@@ -215,7 +260,188 @@ export class App {
     });
   }
 
-  async editNote(): Promise<void> {
+  /** The edit of the note on screen, in the editor or just left. */
+  get session(): EditSession | undefined {
+    return this.editing ?? (this.selectedNote && this.#sessions.get(this.selectedNote.id));
+  }
+
+  /** Notes whose last save failed, also when another note is on screen. */
+  get unsaved(): readonly EditSession[] {
+    return [...this.#sessions.values()].filter(({ state }) => state === "failed");
+  }
+  /** Whether text is selected in the editor. */
+  get selecting(): boolean {
+    return this.area?.hasSelection() ?? false;
+  }
+
+  /** Opens the selected note in the editor. */
+  startEditing(): void {
+    const id = this.selectedNote?.id;
+    if (id === undefined) return;
+    const note = this.#read(id);
+    this.opened = note;
+    if (note instanceof QuillError) return this.say({ kind: "error", text: note.message, hint: note.hint });
+    let session = this.#sessions.get(id);
+    if (!session) this.#sessions.set(id, (session = new EditSession(note, this.saver, (session) => this.#edited(session))));
+    this.editing = session;
+    this.cursor = { line: 1, lines: 1 };
+    this.focusOn("note");
+  }
+  /** Shows the note again, with the text as it was left. Saving goes on behind it. */
+  stopEditing(): void {
+    const session = this.editing;
+    if (!session) return;
+    this.detach();
+    this.editing = undefined;
+    this.opened = session.note;
+    this.#changed();
+    void session.flush().then(() => this.#settle(session));
+  }
+  /** The text areas are on screen and have the text and the title. */
+  attach(text: TextArea, title: TextArea): void {
+    const session = this.editing;
+    if (!session) return;
+    this.#fields = { text, title };
+    this.area = text;
+    text.onEdit = () => session.edited();
+    title.onEdit = () => session.retitle(title.plainText);
+    session.attach(() => text.plainText);
+    text.focus();
+  }
+  /** The text areas are about to go, so the text has to be read now. */
+  detach(area = this.#fields?.text): void {
+    const fields = this.#fields;
+    if (!fields || fields.text !== area) return;
+    fields.text.onEdit = fields.title.onEdit = undefined;
+    this.#fields = this.area = undefined;
+    this.editing?.detach();
+  }
+  /** Moves the keys to the title or the text. */
+  editField(name: "text" | "title"): void {
+    if (!this.#fields) return;
+    this.area = this.#fields[name];
+    this.area.focus();
+    this.#changed();
+  }
+  cursorAt(line: number, lines: number): void {
+    if (line === this.cursor.line && lines === this.cursor.lines) return;
+    this.cursor = { line, lines };
+    this.#changed();
+  }
+
+  /** Text was selected, or no longer is: ctrl+c means something else now. */
+  selectionChanged(): void {
+    this.#changed();
+  }
+
+  undo(): void {
+    if (this.area?.undo() === false) this.say({ kind: "info", text: "Nothing to undo." });
+  }
+  redo(): void {
+    if (this.area?.redo() === false) this.say({ kind: "info", text: "Nothing to redo." });
+  }
+  /** False when nothing is selected. */
+  copySelection(): boolean {
+    const text = this.area?.getSelectedText();
+    if (!text) return false;
+    this.#toClipboard(text, "Copied the selected text");
+    return true;
+  }
+  cut(): void {
+    const text = this.area?.cut();
+    if (text) this.#toClipboard(text, "Cut the selected text");
+    else this.say({ kind: "info", text: "Select text with shift and the arrows to cut it." });
+  }
+  paste(): void {
+    const text = (this.#copying > 0 ? undefined : this.host.readClipboard()) ?? this.#clipboard;
+    if (text) this.area?.paste(text);
+    else this.say({ kind: "info", text: "There's no text to paste." });
+  }
+  /** Not a task: keys typed meanwhile are text. */
+  #toClipboard(text: string, done: string): void {
+    this.#clipboard = text;
+    this.#copying++;
+    this.host.copy(text).finally(() => this.#copying--).then(
+      () => this.say({ kind: "done", text: done }),
+      (error: unknown) => this.say({ kind: "error", text: `Couldn't copy: ${String(error)}`, hint: "ctrl+v still pastes it here." }),
+    );
+  }
+
+  /** A session's save state changed. */
+  #edited(session: EditSession): void {
+    if (session.state === "saved") this.#warned = false;
+    const before = session.copied?.from;
+    if (before !== undefined && this.#sessions.get(before) === session) {
+      this.#sessions.delete(before);
+      this.#sessions.set(session.id, session);
+    }
+    if (session.state === "saved" && !session.copied) this.#retitle(session.details);
+    if (session !== this.editing && session.state === "saved") this.#settle(session);
+    this.#changed();
+  }
+  /** Shows a saved title in the list. The note moves to its new place when it's left, so the list stays still while typing. */
+  #retitle({ id, title }: { id: string; title: string }): void {
+    if ((this.all.find((note) => note.id === id)?.title ?? title) === title) return;
+    const renamed = (notes: readonly NoteSummary[]) => notes.map((note) => (note.id === id ? { ...note, title } : note));
+    this.all = renamed(this.all);
+    this.#inNotebook = renamed(this.#inNotebook);
+    this.#hitNotes &&= renamed(this.#hitNotes);
+    // The letters that matched were the old title's.
+    if (this.search?.hits) this.search = { ...this.search, hits: this.search.hits.map((hit) => (hit.note.id === id ? { ...hit, note: { ...hit.note, title }, title: [] } : hit)) };
+  }
+  /** After an edited note is left and saved: reads the list again, and says if the text went into another note. */
+  #settle(session: EditSession): void {
+    if (session === this.editing || session.state !== "saved" || !this.#sessions.delete(session.id)) return;
+    const { copied, id } = session;
+    const selected = this.selectedNote?.id;
+    const { scroll } = this;
+    this.#show(copied && selected === copied.from ? id : selected);
+    // It may have taken a few tries, with the user reading something else by now.
+    if (this.selectedNote?.id === selected) this.scroll = Math.min(scroll, this.maxScroll);
+    if (copied) this.say({ kind: "error", ...copiedText(copied, id) });
+    else this.#changed();
+  }
+
+  /** Saves everything. Gives the notes that couldn't be. */
+  async #flush(): Promise<EditSession[]> {
+    const sessions = [...this.#sessions.values()];
+    // Text can still arrive while a save is under way, so again until only what failed is left.
+    do await Promise.all(sessions.map((session) => session.flush()));
+    while (sessions.some((session) => session.unsaved && session.state !== "failed"));
+    return sessions.filter((session) => session.unsaved);
+  }
+  /** Puts what couldn't be saved into files. When one can't be written the others still are, and every note stays open for another try. */
+  async #rescue(sessions: readonly EditSession[]): Promise<{ files: string[]; failure?: unknown }> {
+    const files: string[] = [];
+    let failure: unknown;
+    for (const session of sessions) {
+      const { note } = session;
+      try {
+        let kept = this.#kept.get(session);
+        if (kept?.title !== note.title || kept.body !== note.body) {
+          kept = { file: await this.host.rescue(note), title: note.title, body: note.body };
+          this.#kept.set(session, kept);
+        }
+        files.push(kept.file);
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    if (failure !== undefined) return { files, failure };
+    for (const session of sessions) {
+      session.discard();
+      this.#sessions.delete(session.id);
+    }
+    return { files };
+  }
+  /** Before the app closes, however it does: saves what's left, or puts it into files. `failure` is why some of it couldn't be. */
+  async finish(): Promise<{ files: string[]; failure?: unknown }> {
+    const result = await this.#rescue(await this.#flush());
+    for (const session of this.#sessions.values()) session.discard();
+    return result;
+  }
+
+  async editOutside(): Promise<void> {
     await this.#withNote(async (note) => {
       const { note: saved, conflict, changed } = await this.host.edit(note);
       this.#show(saved.id);
@@ -231,7 +457,12 @@ export class App {
     if (!note) return;
     await this.#task(async () => {
       if (!(await this.host.confirmDelete(note))) return undefined;
+      // A save that finds the note gone would put the text into a new one.
+      const session = this.#sessions.get(note.id);
+      if (session && !(await session.idle())) throw session.problem;
       this.store.remove(note.id);
+      this.#sessions.get(note.id)?.discard();
+      this.#sessions.delete(note.id);
       this.#show();
       return { kind: "done", text: `Deleted ${named(note)}` };
     });
@@ -239,21 +470,54 @@ export class App {
 
   /** Copies the whole text, however much is on screen, or the title when there's no text. */
   async copyNote(): Promise<void> {
-    await this.#withNote(async (note) => {
+    const id = this.selectedNote?.id;
+    if (id === undefined) return;
+    await this.#task(async () => {
+      // As it is here, on disk or not: copying is a way to keep text that can't be saved.
+      const note = this.#read(id);
+      if (note instanceof QuillError) throw note;
       await this.host.copy(note.body || note.title);
       return { kind: "done", text: `Copied ${named(note)}` };
     });
   }
 
-  quit(): void {
-    this.host.quit();
+  /** Quits once everything is saved. If something can't be, says so first, and next time puts it into a file. */
+  async quit(): Promise<void> {
+    if (this.#sessions.size === 0) return this.host.quit([]);
+    let files: string[] | undefined;
+    await this.#task(async () => {
+      const failed = await this.#flush();
+      if (failed.length > 0 && !this.#warned) {
+        this.#warned = true;
+        const several = failed.length > 1;
+        return {
+          kind: "error",
+          text: `${several ? `${failed.length} notes aren't saved` : "Not saved"}: ${failed[0]!.problem?.message ?? ""}`,
+          hint: `Press ctrl+c again to quit and keep your text in ${several ? "files" : "a file"}.`,
+        };
+      }
+      const rescued = await this.#rescue(failed);
+      if (rescued.failure !== undefined) {
+        return { kind: "error", text: `Writing your text to a file failed: ${reason(rescued.failure)}`, hint: "quill stays open. Copy the text somewhere safe, or free some disk space." };
+      }
+      files = rescued.files;
+      return undefined;
+    });
+    if (files) this.host.quit(files);
+  }
+
+  /** Says where text is that couldn't be saved at an earlier time. */
+  remindOf(files: readonly string[]): void {
+    if (files.length === 0) return;
+    const text = files.length === 1 ? "Unsaved changes are in this file until you delete it:" : `Unsaved changes are in these ${files.length} files until you delete them:`;
+    this.say({ kind: "files", text, files });
   }
 
   say(message: Message | undefined): void {
     clearTimeout(this.#messageTimer);
     this.message = message;
-    // An error stays until the next key, so it can be read.
-    if (message && message.kind !== "error") this.#messageTimer = setTimeout(() => this.say(undefined), MESSAGE_MS);
+    // A problem stays until the next key, so it can be read.
+    if (message && (message.kind === "done" || message.kind === "info")) this.#messageTimer = setTimeout(() => this.say(undefined), MESSAGE_MS);
     this.#changed();
   }
 
@@ -276,7 +540,7 @@ export class App {
     } catch (error) {
       if (error instanceof Cancelled) this.say({ kind: "info", text: error.message });
       else if (error instanceof QuillError) this.say({ kind: "error", text: error.message, hint: error.hint });
-      else this.say({ kind: "error", text: `Something went wrong: ${error instanceof Error ? error.message : String(error)}`, hint: "Check the note before you try again." });
+      else this.say({ kind: "error", text: `Something went wrong: ${reason(error)}`, hint: "Check the note before you try again." });
     } finally {
       this.#busy = false;
     }
@@ -285,14 +549,19 @@ export class App {
   async #withNote(work: (note: OpenNote) => Promise<Message | undefined>): Promise<void> {
     const id = this.selectedNote?.id;
     if (id === undefined) return;
-    await this.#task(() => {
-      const note = this.#read(id);
+    await this.#task(async () => {
+      // Another program reads the note from the disk.
+      const session = this.#sessions.get(id);
+      if (session && !(await session.flush())) throw session.problem;
+      const note = this.#read(session?.id ?? id);
       if (note instanceof QuillError) throw note;
       return work(note);
     });
   }
 
   #read(id: string): OpenNote | QuillError {
+    const session = this.#sessions.get(id);
+    if (session) return session.note;
     try {
       return this.store.get(id) ?? new QuillError(`The note ${id} was deleted by another program.`, "Press q, then run quill again to refresh the list.");
     } catch (error) {
@@ -384,4 +653,11 @@ export class App {
   }
 }
 
+/** Says where the text went after another program got to the note first. */
+export const copiedText = ({ from, why }: NonNullable<EditSession["copied"]>, id: string) => ({
+  text: `Another program ${why} ${from} while you were editing.`,
+  hint: `Your text is in a new note, ${id}.${why === "changed" ? ` ${from} has the other version.` : ""}`,
+});
+
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const named = (note: NoteSummary) => `${note.id}  ${truncate(note.title, MAX_TITLE)}`;
