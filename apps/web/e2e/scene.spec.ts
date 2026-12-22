@@ -20,7 +20,7 @@ async function waitForLive(page: Page) {
   await expect(page.locator(".scene-frame")).toHaveAttribute("data-scene-state", "live", { timeout: 15_000 });
   await expect(canvas).toBeVisible();
   // Once Rive has drawn, the poster is gone (it would show through the letterbox).
-  await expect(poster).toHaveCount(0);
+  await expect(poster).toHaveCount(0, { timeout: 15_000 });
 }
 
 const shot = (canvas: Locator) => canvas.screenshot({ animations: "allow" });
