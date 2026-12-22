@@ -67,20 +67,12 @@ async function folder(ctx: Context): Promise<string | undefined> {
   }
 }
 
-/** The libuv handle under a TTY stream; Node doesn't expose read start/stop publicly. */
-type TtyHandle = { readStart?(): number; readStop?(): number };
-
 /**
- * Hands the terminal's input to the editor and back. Ink's unmount removes its
- * listener and leaves raw mode, but Node's TTY handle keeps reading, so keys
- * typed into the editor could land in quill's buffer instead (the editor then
- * misses them). Reading stops while the editor runs and starts again after,
- * for the next screen.
+ * Hands the terminal's input to the editor. Ink's unmount removes its listener
+ * and leaves raw mode, but the stream keeps reading, so keys typed into the
+ * editor would land in quill's buffer instead. Pausing it makes Bun let go of
+ * the terminal; Ink starts it again for the next screen, by calling ref().
  */
-function handOver(stdin: Readable): { suspend(): void; resume(): void } {
-  const handle = (stdin as Readable & { _handle?: TtyHandle })._handle;
-  return {
-    suspend: () => void handle?.readStop?.(),
-    resume: () => void handle?.readStart?.(),
-  };
+function handOver(stdin: Readable): { suspend(): void } {
+  return { suspend: () => void stdin.pause() };
 }
