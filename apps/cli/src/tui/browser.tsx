@@ -1,11 +1,11 @@
-import { Box, Text, useInput, useWindowSize } from "ink";
+import { Box, Text, useWindowSize } from "ink";
 import { type ReactNode, useMemo, useReducer, useState } from "react";
 import type { Copied } from "../clipboard.js";
 import type { NoteSummary } from "../note.js";
 import type { Notes, OpenNote } from "../store/notes.js";
 import { QuillError } from "../errors.js";
 import { displayWidth, formatDate, MAX_TITLE, timeAgo, truncate, wrapLines } from "../ui/format.js";
-import { Accent, Dim, KeyHints, Pointer, TextField, useColorOn } from "../ui/kit/index.js";
+import { Accent, Dim, KeyHints, Pointer, TextField, useColorOn, useKeys } from "../ui/kit/index.js";
 import { DeleteQuestion, failure, type Draft, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
 import { type Hit, search as fuzzySearch } from "./fuzzy.js";
 import { commandFor, FOOTER_KEYS, SEARCH_KEYS, searchCommandFor } from "./keys.js";
@@ -97,11 +97,7 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
     else if (current) action(current);
   };
 
-  // Always listening, because Ink gives the keyboard back to the terminal while nothing is: a key
-  // typed as a question closes would be shown on the screen and lost.
-  useInput(() => {});
-
-  useInput(
+  useKeys(
     (input, key) => {
       const command = state.search?.typing ? searchCommandFor(input, key) : commandFor(input, key);
       if (!command) return;

@@ -5,4 +5,5 @@ export { Select, type Choice, type SelectProps } from "./select.js";
 export { TextField, type TextFieldProps } from "./text-field.js";
 export { Confirm, type ConfirmProps } from "./confirm.js";
 export { StatusLine, ErrorBox, SPINNER_DELAY, type Status } from "./status.js";
+export { useKeys } from "./keys.js";
 export { Accent, Dim, Check, Cross, ACCENT, useColorOn } from "./theme.js";

@@ -12,7 +12,8 @@ import { packageName, PLATFORMS } from "./platforms.js";
  *   pnpm --filter quillnote release --publish    # publishes; npm asks for the one-time password
  *
  * A version already on the registry is skipped, so a release that stopped
- * halfway (an expired password, say) continues when run again.
+ * halfway (an expired password, say) continues when run again. It has to
+ * continue from the same commit: `quillnote` and its programs belong together.
  */
 
 /** Pre-releases go to `next`, so `npm install quillnote` keeps giving the last release. */
@@ -31,9 +32,13 @@ export interface ReleaseOptions {
 export async function release({ folders, publish, registry, env = process.env, log = console.log }: ReleaseOptions): Promise<void> {
   const at = registry ? ["--registry", registry] : [];
   for (const folder of folders) {
-    const { name, version } = JSON.parse(await readFile(join(folder, "package.json"), "utf8")) as { name: string; version: string };
+    const { name, version, gitHead } = JSON.parse(await readFile(join(folder, "package.json"), "utf8")) as { name: string; version: string; gitHead?: string };
     const tag = tagFor(version);
-    if (isPublished(name, version, at, env)) {
+    const published = findPublished(name, version, at, env);
+    if (published) {
+      if (published.gitHead !== gitHead) {
+        throw new Error(`${name}@${version} was already published from ${published.gitHead ?? "an unknown commit"}, and this is ${gitHead ?? "an unknown commit"}.\nContinue from that commit, or release a new version.`);
+      }
       log(`${name}@${version} is already published; skipped`);
       continue;
     }
@@ -43,12 +48,17 @@ export async function release({ folders, publish, registry, env = process.env, l
   }
 }
 
-/** Asks the registry. Anything but a clear yes or no stops the release. */
-function isPublished(name: string, version: string, at: string[], env: NodeJS.ProcessEnv): boolean {
-  const { status, stdout, stderr } = spawnSync("npm", ["view", `${name}@${version}`, "version", "--json", ...at], { env, encoding: "utf8" });
+/** Asks the registry; undefined when the version isn't there. Anything but a clear answer stops the release. */
+function findPublished(name: string, version: string, at: string[], env: NodeJS.ProcessEnv): { gitHead?: string } | undefined {
+  const { status, stdout, stderr } = spawnSync("npm", ["view", `${name}@${version}`, "version", "gitHead", "--json", ...at], { env, encoding: "utf8" });
   // npm 11 prints nothing for a missing version of an existing package; a missing package is E404.
-  if (status === 0) return stdout.trim() !== "";
-  if (`${stdout}${stderr}`.includes("E404")) return false;
+  if (status === 0) {
+    if (!stdout.trim()) return undefined;
+    // With only one of the two fields there, npm prints its bare value.
+    const found = JSON.parse(stdout) as { gitHead?: string } | string;
+    return typeof found === "string" ? {} : found;
+  }
+  if (`${stdout}${stderr}`.includes("E404")) return undefined;
   throw new Error(`Couldn't ask the registry about ${name}@${version}:\n${stderr}`);
 }
 
@@ -58,6 +68,7 @@ if (import.meta.main) {
   });
   if (process.platform !== "darwin") throw new Error("Release from a Mac: the macOS programs have to be signed there.");
   if (values.publish) {
+    if (values["skip-build"]) throw new Error("--skip-build is for trying a release: what was built earlier may not match this commit.");
     const changes = execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" });
     if (changes) throw new Error(`Commit or remove these changes first, so the release matches a commit:\n${changes}`);
   }

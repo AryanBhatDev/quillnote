@@ -1,5 +1,6 @@
-import { Box, Text, useInput } from "ink";
+import { Box, Text } from "ink";
 import { useEffect, useState } from "react";
+import { useKeys } from "./keys.js";
 import { Pointer } from "./screen.js";
 import { Accent, Dim } from "./theme.js";
 
@@ -51,7 +52,7 @@ export function TextField({ initial = "", placeholder, complete, active = true, 
     onChange?.(next);
   };
 
-  useInput(
+  useKeys(
     (input, key) => {
       if (key.return) onSubmit(value);
       else if (key.tab) {

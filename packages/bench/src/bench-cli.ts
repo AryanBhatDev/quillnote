@@ -90,7 +90,7 @@ console.log(`\n${markdown(report)}`);
 if (values.check) {
   const result = certainlyOver(report, JSON.parse(await readFile(values.check, "utf8")) as Record<string, string>);
   for (const line of result.known) console.log(`known   ${line}`);
-  for (const name of result.fixed) console.log(`better  ${name}: within its limit in this run, though ${values.check} lists it`);
+  for (const name of result.fixed) console.log(`better  ${name}: now within its limit; if that holds, remove it from ${values.check}`);
   for (const line of result.failures) console.error(`OVER    ${line}`);
   failures.push(...result.failures);
 }
