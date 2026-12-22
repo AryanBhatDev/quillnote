@@ -32,6 +32,8 @@ export async function openOrMove(ctx: Context, config: Resolved): Promise<Notes>
 
 /** Moves the notes and says what happened, where the old file is, and how to go back. */
 export async function move(ctx: Context, dir: string): Promise<void> {
+  // Thousands of notes take a few seconds.
+  if (ctx.interactive) ctx.stdout.line("Moving your notes…");
   const moved = moveNotes(dir);
   await settleFormat(ctx.env, dir);
   const saved = await readConfig(ctx.env).catch(() => undefined);
