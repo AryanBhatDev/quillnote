@@ -1,7 +1,6 @@
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { UsageError } from "../errors.js";
-import { confirmDelete } from "../prompts/index.js";
 import { MARGIN, MAX_TITLE, truncate } from "../ui/format.js";
 import type { Command } from "./command.js";
 import { parseArgs } from "./parse.js";
@@ -29,7 +28,7 @@ export const rmCommand: Command = {
     const note = resolveNote(store, id);
 
     if (!parsed.yes && ctx.interactive) {
-      if (!(await confirmDelete(ctx.ui, truncate(note.title, MAX_TITLE)))) {
+      if (!(await (await import("../prompts/index.js")).confirmDelete(ctx.ui, truncate(note.title, MAX_TITLE)))) {
         ctx.stdout.line("Nothing deleted.");
         return 0;
       }

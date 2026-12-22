@@ -1,0 +1,267 @@
+/** @jsxImportSource @opentui/react */
+import type { TextRenderable } from "@opentui/core";
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
+import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { QuillError } from "../errors.js";
+import type { Hit } from "../fuzzy.js";
+import type { Notebook, OpenNote } from "../store/notes.js";
+import { displayWidth, formatDate, padEnd, SYMBOL, truncate } from "../ui/format.js";
+import type { App } from "./app.js";
+import { hints, press } from "./commands.js";
+import { keyName } from "./keys.js";
+import { GAP, MARGIN, type Pane } from "./layout.js";
+import { NotesList } from "./notes-list.js";
+import { chunk, marked, styled, type Theme } from "./theme.js";
+
+/** The whole screen: pane names over a rule, the panes, a rule, and the footer. The rule is heavy where the keys go. */
+export function AppView({ app, theme }: { app: App; theme: Theme }) {
+  useSyncExternalStore(app.subscribe, app.version);
+  const { width: columns, height: rows } = useTerminalDimensions();
+  useLayoutEffect(() => app.resize(columns, rows), [app, columns, rows]);
+  useKeyboard((event) => {
+    if (press(app, keyName(event))) event.preventDefault();
+  });
+  const { layout, focus } = app;
+  return (
+    <box flexDirection="column" paddingLeft={MARGIN} width="100%" height="100%" overflow="hidden">
+      <box flexDirection="row" height={1} flexShrink={0}>
+        {layout.panes.map(({ pane, width }, i) => (
+          <Fragment key={pane}>
+            {i > 0 ? <text width={GAP} height={1} content={styled(chunk(" │ ", theme.dim))} /> : null}
+            <PaneName name={NAMES[pane]} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
+          </Fragment>
+        ))}
+      </box>
+      <Rule app={app} theme={theme} joint="┼" heavy />
+      <box flexDirection="row" height={layout.height} flexShrink={0} overflow="hidden">
+        {layout.panes.map(({ pane, width }, i) => (
+          <Fragment key={pane}>
+            {i > 0 ? <text width={GAP} height={layout.height} content={styled(chunk(" │ \n".repeat(layout.height).trimEnd() + " ", theme.dim))} /> : null}
+            <box width={width} height={layout.height} flexShrink={0} overflow="hidden">
+              {pane === "notebooks" ? (
+                <Notebooks notebooks={app.notebooks} total={app.all.length} selected={app.notebook} top={app.notebooksTop} focused={focus === pane} width={width} height={layout.height} theme={theme} />
+              ) : pane === "notes" ? (
+                app.listed.length > 0 ? (
+                  <NotesList notes={app.listed} hits={app.search?.hits} top={app.top} selected={app.selected} focused={focus === pane} width={width} height={layout.height} theme={theme} />
+                ) : (
+                  <Empty lines={noNotes(app)} width={width} theme={theme} />
+                )
+              ) : app.opened ? (
+                <NoteText app={app} opened={app.opened} hit={app.hit} scroll={app.scroll} width={width} height={layout.height} theme={theme} />
+              ) : (
+                <Empty lines={["No note to show.", "The note you select in the list opens here."]} width={width} theme={theme} />
+              )}
+            </box>
+          </Fragment>
+        ))}
+      </box>
+      <Rule app={app} theme={theme} joint="┴" />
+      <Footer app={app} theme={theme} />
+    </box>
+  );
+}
+
+const NAMES: Record<Pane, string> = { notebooks: "Notebooks", notes: "Notes", note: "Note" };
+
+const number = new Intl.NumberFormat("en-US");
+const of = (at: number, count: number) => (count === 0 ? "0" : `${number.format(at)}/${number.format(count)}`);
+
+/** Where the pane is: which of how many, or for a note, the last line on screen. */
+function position(app: App, pane: Pane): string {
+  if (pane === "notebooks") return of(app.notebook + 1, app.notebooks.length + 1);
+  if (pane === "notes") return of(app.selected + 1, app.listed.length);
+  return app.opened && app.noteLines > 0 ? of(Math.min(app.noteLines, app.scroll + app.noteRows), app.noteLines) : "";
+}
+
+const PaneName = memo(function PaneName({ name, position, focused, width, theme }: { name: string; position: string; focused: boolean; width: number; theme: Theme }) {
+  const shown = truncate(name, Math.max(1, width - displayWidth(position) - 1));
+  const gap = " ".repeat(Math.max(0, width - displayWidth(shown) - displayWidth(position)));
+  return <text width={width} height={1} wrapMode="none" content={styled(chunk(shown, focused ? theme.focus : theme.dim), chunk(gap + position, focused ? theme.plain : theme.dim))} />;
+});
+
+/** A line across the screen, joined to the ones between the panes. `heavy` marks the focused pane. */
+function Rule({ app: { layout, focus }, theme, joint, heavy = false }: { app: App; theme: Theme; joint: string; heavy?: boolean }) {
+  return (
+    <text
+      width={layout.width}
+      height={1}
+      flexShrink={0}
+      wrapMode="none"
+      content={styled(
+        ...layout.panes.flatMap(({ pane, width }, i) => [
+          ...(i > 0 ? [chunk(`─${joint}─`, theme.dim)] : []),
+          heavy && pane === focus ? chunk("━".repeat(width), theme.focus) : chunk("─".repeat(width), theme.dim),
+        ]),
+      )}
+    />
+  );
+}
+
+interface NotebooksProps {
+  notebooks: readonly Notebook[];
+  total: number;
+  selected: number;
+  top: number;
+  focused: boolean;
+  width: number;
+  height: number;
+  theme: Theme;
+}
+
+const Notebooks = memo(function Notebooks({ notebooks, total, selected, top, focused, width, height, theme }: NotebooksProps) {
+  const rows = [{ name: "All notes", depth: 0, count: total }, ...notebooks.map(({ name, depth, noteIds }) => ({ name, depth, count: noteIds.size }))];
+  return (
+    <box flexDirection="column" width={width}>
+      {rows.slice(top, top + height).map(({ name, depth, count }, row) => {
+        const isSelected = top + row === selected;
+        const look = !isSelected ? theme.plain : focused ? theme.focus : theme.strong;
+        const right = ` ${number.format(count)}`;
+        const room = Math.max(1, width - 2 - displayWidth(right));
+        // Deep notebooks keep enough room for a name.
+        const left = truncate(`${"  ".repeat(Math.min(depth, Math.floor(room / 4)))}${name}`, room);
+        return <text key={row} width={width} height={1} wrapMode="none" content={styled(chunk(isSelected ? "› " : "  ", look), chunk(padEnd(left, room), look), chunk(right, theme.dim))} />;
+      })}
+      {notebooks.length === 0 ? (
+        <box paddingTop={1}>
+          <Empty lines={["No notebooks yet.", "Press tab to go to your notes."]} width={width} theme={theme} />
+        </box>
+      ) : null}
+    </box>
+  );
+});
+
+/** What an empty pane is, then what to do. */
+function Empty({ lines: [what, next], width, theme }: { lines: readonly [string, string]; width: number; theme: Theme }) {
+  return <text width={width} wrapMode="word" content={styled(chunk(`${what}\n`, theme.plain), chunk(next, theme.dim))} />;
+}
+
+function noNotes({ search, all }: App): readonly [string, string] {
+  if (search?.query.trim()) return search.done ? [`No notes match "${truncate(search.query.trim(), 40)}".`, "Press esc to clear the search."] : ["Searching…", "Press esc to stop."];
+  if (all.length === 0) return ["No notes yet.", "Press n to write one."];
+  return ["No notes in this notebook.", "Choose All notes to see the rest."];
+}
+
+interface NoteTextProps {
+  app: App;
+  opened: OpenNote | QuillError;
+  hit: Hit | undefined;
+  scroll: number;
+  width: number;
+  height: number;
+  theme: Theme;
+}
+
+/** The note: a line of details, then its text, wrapped by OpenTUI. */
+const NoteText = memo(function NoteText({ app, opened, hit, scroll, width, height, theme }: NoteTextProps) {
+  const renderer = useRenderer();
+  const text = useRef<TextRenderable>(null);
+  const body = opened instanceof QuillError ? undefined : opened.body;
+  // How the text wraps is known once it has been laid out, so the position in the header follows the drawing.
+  useEffect(() => {
+    const measure = () => {
+      if (text.current) app.measured(body ? text.current.virtualLineCount : 0);
+    };
+    renderer.on("frame", measure);
+    return () => void renderer.off("frame", measure);
+  }, [app, renderer, body]);
+  useLayoutEffect(() => {
+    if (text.current) text.current.scrollY = scroll;
+  }, [scroll, opened]);
+
+  if (opened instanceof QuillError) return <Empty lines={[opened.message, opened.hint]} width={width} theme={theme} />;
+  const details = truncate([opened.id, formatDate(opened.updatedAt), ...opened.tags.map((tag) => `#${tag}`)].join(" · "), width);
+  return (
+    <box flexDirection="column" width={width} height={height}>
+      <text width={width} height={1} flexShrink={0} wrapMode="none" content={styled(chunk(details, theme.dim))} />
+      <box height={1} flexShrink={0} />
+      {body ? (
+        <text ref={text} width={width} height={Math.max(1, height - 2)} wrapMode="word" content={hit?.body.length ? styled(...marked(body, hit.body, theme.plain, theme)) : body} />
+      ) : (
+        <text width={width} content={styled(chunk("No body yet. Press e to edit.", theme.dim))} />
+      )}
+    </box>
+  );
+});
+
+/** Two lines: what just happened, or the search and the keys that work now, with the notes folder where there's room. */
+function Footer({ app, theme }: { app: App; theme: Theme }) {
+  const { message, search, layout, location } = app;
+  const { width } = layout;
+  if (message) {
+    const mark = message.kind === "done" ? chunk(`${SYMBOL.success} `, theme.done) : message.kind === "error" ? chunk(`${SYMBOL.failure} `, theme.error) : undefined;
+    return (
+      <box flexDirection="column" height={2} flexShrink={0}>
+        <text width={width} height={1} wrapMode="none" content={styled(...(mark ? [mark] : []), chunk(truncate(message.text, width - 2), theme.plain))} />
+        {message.kind === "error" ? <text width={width} height={1} wrapMode="none" content={styled(chunk(`  ${truncate(message.hint, width - 2)}`, theme.dim))} /> : null}
+      </box>
+    );
+  }
+  const lines = wrapHints(hints(app), width, search ? 1 : 2);
+  const last = lines.at(-1) ?? [];
+  const room = width - displayWidth(last.map(([keys, word]) => `${keys} ${word}`).join(" · ")) - 3;
+  const where = location && (lines.length < 2 && !search ? width : room) >= 8 ? truncate(location, lines.length < 2 && !search ? width : room) : "";
+  return (
+    <box flexDirection="column" height={2} flexShrink={0}>
+      {search ? <SearchField app={app} query={search.query} typing={search.typing} done={search.done} width={width} theme={theme} /> : null}
+      {lines.map((line, i) => (
+        <text
+          key={i}
+          width={width}
+          height={1}
+          wrapMode="none"
+          content={styled(
+            ...line.flatMap(([keys, word], j) => [chunk(`${j > 0 ? " · " : ""}`, theme.dim), chunk(keys, theme.plain), chunk(` ${word}`, theme.dim)]),
+            ...(i === lines.length - 1 && where && (lines.length > 1 || search) ? [chunk(" ".repeat(3 + room - displayWidth(where)) + where, theme.dim)] : []),
+          )}
+        />
+      ))}
+      {lines.length < 2 && !search && where ? <text width={width} height={1} wrapMode="none" content={styled(chunk(where, theme.dim))} /> : null}
+    </box>
+  );
+}
+
+type Hints = ReadonlyArray<readonly [string, string]>;
+/** The hints on at most `max` lines. Ones that don't fit are left out, but never the last, which is how to quit. */
+function wrapHints(all: Hints, width: number, max: number): Hints[] {
+  const size = (line: Hints) => displayWidth(line.map(([keys, word]) => `${keys} ${word}`).join(" · "));
+  const quit = all.slice(-1);
+  const lines: (readonly [string, string])[][] = [[]];
+  for (const hint of all.slice(0, -1)) {
+    const line = lines.at(-1)!;
+    if (size([...line, hint, ...(lines.length === max ? quit : [])]) <= width) line.push(hint);
+    else if (lines.length < max && line.length > 0 && size([hint, ...quit]) <= width) lines.push([hint]);
+  }
+  if (size([...lines.at(-1)!, ...quit]) <= width || lines.length === max) lines.at(-1)!.push(...quit);
+  else lines.push([...quit]);
+  return lines;
+}
+
+function SearchField({ app, query, typing, done, width, theme }: { app: App; query: string; typing: boolean; done: boolean; width: number; theme: Theme }) {
+  const status = done || !query.trim() ? "" : " searching…";
+  const room = Math.max(1, width - 2 - status.length);
+  return (
+    <box flexDirection="row" height={1} flexShrink={0}>
+      <text width={2} height={1} content={styled(chunk("/ ", typing ? theme.focus : theme.dim))} />
+      {typing ? (
+        <input focused width={room} value={query} onInput={(value: string) => app.setQuery(value)} />
+      ) : (
+        <text width={room} height={1} wrapMode="none" content={truncate(query, room)} />
+      )}
+      {status ? <text width={status.length} height={1} content={styled(chunk(status, theme.dim))} /> : null}
+    </box>
+  );
+}
+
+/** Tells `onError` when drawing fails, instead of leaving a dead screen. */
+export class Crash extends Component<{ onError(error: Error): void; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: Error) {
+    this.props.onError(error);
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}

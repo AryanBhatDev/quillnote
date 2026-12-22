@@ -269,10 +269,10 @@ export const checks: Check[] = [
       await t.sendBlind(KEY.enter);
       await t.sendBlind("d1");
       await t.sendBlind(KEY.enter);
-      await see(t, "the saved note", has("4 notes"));
+      await see(t, "the saved note", has("1/4"));
       await t.send("the question", "d", has("Delete"));
       await t.sendBlind("y");
-      await see(t, "the deletion", has("3 notes"));
+      await see(t, "the deletion", has("1/3"));
       await t.sendBlind("q");
       assert.equal(await t.exit(), 0);
       assert.equal(t.fullScreen(), false);

@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { chmod, copyFile, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { hostPlatform, packageName, type Platform, PLATFORMS, platform } from "./platforms.js";
@@ -24,6 +26,7 @@ export type Mode = keyof typeof MODES;
 export async function compile(target: Platform, outfile: string, mode: Mode = "bytecode"): Promise<void> {
   if (mode === "aot" && target.id !== hostPlatform().id) throw new Error(`An aot build for ${target.id} has to run on ${target.id}.`);
   const { build, compile } = MODES[mode];
+  const native = await nativeLibrary(target);
   await Bun.build({
     entrypoints: [join(cli, "src/bin.ts")],
     ...build,
@@ -36,11 +39,39 @@ export async function compile(target: Platform, outfile: string, mode: Mode = "b
       autoloadBunfig: false,
       ...compile,
     } as Bun.CompileBuildOptions,
-    define: { "process.env.NODE_ENV": '"production"' },
-    plugins: [inkWithoutDevtools],
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      ...(target.os === "linux" ? { "process.env.OPENTUI_LIBC": JSON.stringify(target.libc) } : {}),
+    },
+    plugins: [
+      inkWithoutDevtools,
+      {
+        name: "OpenTUI's native library for the target",
+        // Every platform's name leads to the one library, because OpenTUI names them all in its code.
+        setup: (build) => void build.onResolve({ filter: /^@opentui\/core-(darwin|linux|win32)-/ }, () => ({ path: native })),
+      },
+    ],
   });
   await chmod(outfile, 0o755);
   if (target.os === "darwin") sign(outfile);
+}
+
+/** OpenTUI's native library for `target`. pnpm installs only this machine's, so the others are fetched once into dist. */
+async function nativeLibrary(target: Platform): Promise<string> {
+  const require = createRequire(import.meta.resolve("@opentui/core"));
+  const version = (JSON.parse(await readFile(join(cli, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@opentui/core"]!;
+  const name = `@opentui/core-${target.id}`;
+  try {
+    return require.resolve(name);
+  } catch {
+    const prefix = join(cli, "dist/native", version, target.id);
+    const path = join(prefix, "node_modules", name, "index.bun.js");
+    if (!existsSync(path)) {
+      await mkdir(prefix, { recursive: true });
+      execFileSync("npm", ["install", "--prefix", prefix, "--force", "--no-audit", "--no-fund", `${name}@${version}`], { stdio: "pipe" });
+    }
+    return path;
+  }
 }
 
 /**

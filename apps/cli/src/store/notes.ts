@@ -2,6 +2,16 @@ import { createNote, type NewNote, type Note, type NoteChanges, type NoteSummary
 import { type Db, type Value } from "./driver.js";
 import { checkpointIfLarge, checkVersion, explain, openDatabase, transaction } from "./open.js";
 
+/** A notebook, in the order and at the depth it's shown. */
+export interface Notebook {
+  seq: number;
+  name: string;
+  /** How many notebooks it's inside. */
+  depth: number;
+  /** The notes directly in it. */
+  noteIds: ReadonlySet<string>;
+}
+
 /** A whole note, with the revision a later save has to start from. */
 export interface OpenNote extends Note {
   revision: number;
@@ -27,6 +37,8 @@ export interface Notes {
   check(): void;
   /** Every note, or those with exactly this tag. Never reads any text. */
   list(filter?: { tag?: string }): NoteSummary[];
+  /** Every notebook, each followed by the ones inside it. */
+  notebooks(): Notebook[];
   /** The notes whose id starts with `prefix`; an exact id is the only match for itself. At most `limit`, and how many there are. */
   withPrefix(prefix: string, limit: number): { total: number; notes: NoteSummary[] };
   get(id: string): OpenNote | undefined;
@@ -69,6 +81,8 @@ export const QUERIES = {
   listTagged: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL ${TAGGED} ${RECENT}`,
   each: `SELECT ${WHOLE} WHERE trashed_at IS NULL ${RECENT}`,
   eachTagged: `SELECT ${WHOLE} WHERE trashed_at IS NULL ${TAGGED} ${RECENT}`,
+  notebooks: "SELECT seq, parent_seq, name FROM notebooks ORDER BY position, name COLLATE NOCASE",
+  inNotebooks: "SELECT id, notebook_seq FROM notes WHERE trashed_at IS NULL AND notebook_seq IS NOT NULL",
   get: `SELECT ${WHOLE} WHERE trashed_at IS NULL AND notes.id = ?`,
   prefix: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL AND id >= ? AND id < ? ${RECENT} LIMIT ?`,
   prefixCount: "SELECT count(*) AS total FROM notes WHERE trashed_at IS NULL AND id >= ? AND id < ?",
@@ -118,6 +132,20 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
 
     list: ({ tag } = {}) =>
       read([], (db) => (tag === undefined ? db.all<Row>(QUERIES.list) : db.all<Row>(QUERIES.listTagged, tag)).map(summary)),
+
+    notebooks: () =>
+      read([], (db) => {
+        const rows = db.all<{ seq: number; parent_seq: number | null; name: string }>(QUERIES.notebooks);
+        const noteIds = new Map(rows.map((row) => [row.seq, new Set<string>()]));
+        if (rows.length) {
+          for (const note of db.all<{ id: string; notebook_seq: number }>(QUERIES.inNotebooks)) noteIds.get(note.notebook_seq)?.add(note.id);
+        }
+        const inside = (parent: number | null, depth: number): Notebook[] =>
+          rows
+            .filter((row) => row.parent_seq === parent)
+            .flatMap(({ seq, name }) => [{ seq, name, depth, noteIds: noteIds.get(seq)! }, ...inside(seq, depth + 1)]);
+        return inside(null, 0);
+      }),
 
     withPrefix: (prefix, limit) =>
       read({ total: 0, notes: [] }, (db) => {

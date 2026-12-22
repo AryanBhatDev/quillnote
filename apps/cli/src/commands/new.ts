@@ -1,7 +1,6 @@
 import type { Readable } from "node:stream";
 import { UsageError } from "../errors.js";
 import { noteFromText } from "../note.js";
-import { askForNote } from "../prompts/index.js";
 import type { Command } from "./command.js";
 import { parseArgs } from "./parse.js";
 
@@ -30,7 +29,7 @@ export const newCommand: Command = {
     if (!text.trim() && ctx.interactive) {
       const store = await ctx.store();
       store.check();
-      const draft = await askForNote(ctx.ui);
+      const draft = await (await import("../prompts/index.js")).askForNote(ctx.ui);
       const note = store.create({ ...draft, tags });
       ctx.stdout.success(`Saved ${note.id}  ${note.title}`);
       return 0;

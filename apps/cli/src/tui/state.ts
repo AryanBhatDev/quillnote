@@ -1,5 +1,5 @@
 import type { NoteSummary } from "../note.js";
-import type { Hit } from "./fuzzy.js";
+import type { Hit } from "../fuzzy.js";
 
 /**
  * Everything the browser shows that isn't derived from the window size. Kept
