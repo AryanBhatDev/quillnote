@@ -135,6 +135,24 @@ CREATE TABLE properties (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX properties_by_key ON properties (key, value);
 
+-- Each file of 0.2 notes that was moved in here. finished is 0 until the file itself
+-- has been renamed to backup, so a move that was stopped is finished, not repeated.
+CREATE TABLE moves (
+  seq INTEGER PRIMARY KEY,
+  sha256 TEXT NOT NULL,
+  backup TEXT NOT NULL,
+  finished INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+-- What each moved note was then, as a digest. When someone goes back to 0.2 for a
+-- while, this tells which side has changed a note since.
+CREATE TABLE moved_notes (
+  id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  move_seq INTEGER NOT NULL REFERENCES moves,
+  PRIMARY KEY (id, digest)
+) STRICT, WITHOUT ROWID;
+
 -- The full-text index.
 -- content= : it reads the text from this view and keeps no second copy, and
 --   INSERT INTO search (search) VALUES ('rebuild') remakes it without touching notes.

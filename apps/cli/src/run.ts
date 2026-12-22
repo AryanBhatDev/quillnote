@@ -10,7 +10,8 @@ import pkg from "../package.json" with { type: "json" };
 import { printCommandHelp, printHelp } from "./help.js";
 import { closest } from "./suggest.js";
 import { runSetup } from "./setup/setup.js";
-import { type Notes, openNotes } from "./store/notes.js";
+import type { Notes } from "./store/notes.js";
+import { openOrMove } from "./upgrade.js";
 import { browse } from "./tui/index.js";
 import { output, useColor } from "./ui/format.js";
 import { Cancelled, type Renderer, type Ui } from "./ui/kit/index.js";
@@ -54,7 +55,7 @@ export async function run(options: RunOptions): Promise<number> {
     interactive,
     ui,
     cwd: options.cwd,
-    store: async () => (notes ??= openNotes((await resolveConfig(options.env, options.cwd, setup)).dir)),
+    store: async () => (notes ??= await openOrMove(ctx, await resolveConfig(options.env, options.cwd, setup))),
   };
 
   try {

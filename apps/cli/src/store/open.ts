@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Format, isPermissionError } from "../config.js";
 import { QuillError } from "../errors.js";
@@ -7,7 +7,7 @@ import { Db, failureOf } from "./driver.js";
 import { APPLICATION_ID, STEPS, type Step } from "./schema.js";
 
 export const DB_FILE = "notes.db";
-const JSON_FILE_0_2 = "notes.json";
+export const JSON_FILE_0_2 = "notes.json";
 
 /**
  * The format the config file should name for `dir`: "json" only while the folder
@@ -28,11 +28,21 @@ const WAIT_MS = 5_000;
 /**
  * Opens the notes database in `dir`, or returns undefined when there isn't one.
  * `create` makes it (and the folder). An older database is copied, then
- * upgraded. A folder still holding 0.2 notes is refused and left as it is.
+ * upgraded. A folder still holding 0.2 notes is refused with NotMoved and left
+ * as it is, until moveNotes in move.ts has moved them.
  */
 export function openDatabase(dir: string, create: boolean, steps: readonly Step[] = STEPS): Db | undefined {
+  try {
+    if (existsSync(join(dir, JSON_FILE_0_2)) && !finishMove(dir)) throw new NotMoved(join(dir, JSON_FILE_0_2));
+  } catch (error) {
+    throw explain(error, dir);
+  }
+  return openLive(dir, create, steps);
+}
+
+/** openDatabase, without looking for a notes.json from 0.2. */
+export function openLive(dir: string, create: boolean, steps: readonly Step[] = STEPS): Db | undefined {
   const path = join(dir, DB_FILE);
-  if (existsSync(join(dir, JSON_FILE_0_2))) throw notMoved(join(dir, JSON_FILE_0_2));
   // An empty file is what a program stopped before its first write leaves.
   const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
   if (size === 0 && !create) return undefined;
@@ -49,7 +59,7 @@ export function openDatabase(dir: string, create: boolean, steps: readonly Step[
 }
 
 /** A connection that can write or, where the disk doesn't allow it, one that can only read. */
-function connect(path: string, mode: "create" | "write"): Db {
+export function connect(path: string, mode: "create" | "write"): Db {
   try {
     const db = new Db(path, mode);
     try {
@@ -74,18 +84,31 @@ function connect(path: string, mode: "create" | "write"): Db {
 
 const versionOf = (db: Db) => db.get<{ user_version: number }>("PRAGMA user_version")!.user_version;
 
-function prepare(db: Db, path: string, steps: readonly Step[]): void {
-  const newest = steps.at(-1)!.version;
+interface Kind {
+  version: number;
+  /** Made by this program, 1.0 or later. */
+  ours: boolean;
+  /** Notes from 0.2, which set version 1, but also read a table without one. */
+  from02: boolean;
+  tables: number;
+}
+
+export function kindOf(db: Db): Kind {
   // Read together, because another program may be making the tables right now.
   db.exec("BEGIN");
   const version = versionOf(db);
   const ours = db.get<{ application_id: number }>("PRAGMA application_id")!.application_id === APPLICATION_ID;
   const tables = db.get<{ any: number; notes: number }>("SELECT count(*) AS any, count(*) FILTER (WHERE name = 'notes') AS notes FROM sqlite_schema")!;
   db.exec("COMMIT");
+  return { version, ours, from02: !ours && tables.notes > 0 && version <= 1, tables: tables.any };
+}
+
+function prepare(db: Db, path: string, steps: readonly Step[]): void {
+  const newest = steps.at(-1)!.version;
+  const { version, ours, from02, tables } = kindOf(db);
   if (!ours) {
-    // 0.2 set version 1, but also read a table without one.
-    if (tables.notes > 0 && version <= 1) throw notMoved(path);
-    if (version > 0 || tables.any > 0) {
+    if (from02) throw new NotMoved(path);
+    if (version > 0 || tables > 0) {
       throw new QuillError(`${path} wasn't made by quill.`, "Move it away, or pick another folder with quill config --dir <folder>.");
     }
   }
@@ -130,7 +153,7 @@ function useWal(db: Db): void {
 }
 
 /** Runs the missing steps in one transaction, so stopping at any point leaves the old version. */
-function upgrade(db: Db, path: string, steps: readonly Step[]): void {
+export function upgrade(db: Db, path: string, steps: readonly Step[]): void {
   transaction(db, () => {
     // Read again now that no one else can write: another quill may have just done it.
     const from = versionOf(db);
@@ -210,11 +233,93 @@ export function checkpointIfLarge(db: Db, dir: string): void {
   }
 }
 
-function notMoved(file: string): QuillError {
-  return new QuillError(
-    `${file} has notes from Quillnote 0.2, which this version can't open yet.`,
-    "Nothing was changed. Keep using them with npm install -g quillnote@0.2.",
-  );
+/** The folder has notes from 0.2, which are only moved when the user says so. */
+export class NotMoved extends QuillError {
+  constructor(readonly file: string) {
+    super(
+      `${file} has notes from Quillnote 0.2, which have to be moved to the new format first.`,
+      "Nothing was changed. Run quill migrate --to sqlite to move them, or go back with npm install -g quillnote@0.2.",
+    );
+    this.name = "NotMoved";
+  }
+}
+
+/**
+ * The last step of moving a notes.json: renaming it to its backup name. The
+ * database already has everything in it by then, so a move that was stopped
+ * here is finished without asking again. False when notes.json hasn't been
+ * moved, or has changed since.
+ */
+export function finishMove(dir: string): boolean {
+  const file = join(dir, JSON_FILE_0_2);
+  const path = join(dir, DB_FILE);
+  if (!(statSync(path, { throwIfNoEntry: false })?.size)) return false;
+  const db = connect(path, "write");
+  try {
+    if (!kindOf(db).ours) return false;
+    if (!db.get("SELECT 1 FROM moves WHERE finished = 0")) return false;
+    let sha: string;
+    try {
+      sha = sha256(file);
+    } catch (error) {
+      // Another quill has just finished it.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+      throw error;
+    }
+    const move = db.get<{ seq: number; backup: string }>("SELECT seq, backup FROM moves WHERE sha256 = ? AND finished = 0 ORDER BY seq DESC", sha);
+    if (!move) return false;
+    const backup = join(dir, move.backup);
+    // Then the rename was done, and this is a copy someone put back to use 0.2 or to get old notes back.
+    if (existsSync(backup)) return false;
+    try {
+      renameSync(file, backup);
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      // In a folder that's now read-only the notes can still be read, and a later run tries again.
+      if (code === "ENOENT" || isPermissionError(error)) return true;
+      throw error;
+    }
+    if (sha256(backup) !== sha) {
+      // 0.2 saved a note between the two lines above. Put its file back, so that note is asked about.
+      if (!existsSync(file)) renameSync(backup, file);
+      return false;
+    }
+    syncToDisk(dir);
+    try {
+      db.run("UPDATE moves SET finished = 1 WHERE seq = ?", move.seq);
+    } catch {
+      // The backup's name being taken says the same.
+    }
+    return true;
+  } finally {
+    db.close();
+  }
+}
+
+/** The file's SHA-256, reading a little at a time. */
+export function sha256(file: string): string {
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(1 << 20);
+  const fd = openSync(file, "r");
+  try {
+    for (let n: number; (n = readSync(fd, chunk)) > 0; ) hash.update(chunk.subarray(0, n));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+/** Waits until a file, or the names in a folder, would survive a power cut. */
+export function syncToDisk(path: string): void {
+  const fd = openSync(path, "r");
+  try {
+    fsyncSync(fd);
+  } catch (error) {
+    // Some network and Linux filesystems can't do this for a folder.
+    if (!["EINVAL", "ENOTSUP", "EISDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Whether the disk has no room for the 32 KB SQLite needs beside the database. */
