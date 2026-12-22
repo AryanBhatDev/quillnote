@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmod, copyFile, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { LICENSES, licenses } from "./licenses.js";
 import { hostPlatform, packageName, type Platform, PLATFORMS, platform } from "./platforms.js";
 
 const cli = join(import.meta.dirname, "..");
@@ -20,14 +21,15 @@ export const MODES = {
 } as const;
 export type Mode = keyof typeof MODES;
 
-/** Compiles the program for `target` into `outfile`. */
-export async function compile(target: Platform, outfile: string, mode: Mode = "bytecode"): Promise<void> {
+/** Compiles the program for `target` into `outfile`. Returns the licences of what is in it. */
+export async function compile(target: Platform, outfile: string, mode: Mode = "bytecode"): Promise<string> {
   if (mode === "aot" && target.id !== hostPlatform().id) throw new Error(`An aot build for ${target.id} has to run on ${target.id}.`);
   const { build, compile } = MODES[mode];
-  await Bun.build({
+  const { metafile } = await Bun.build({
     entrypoints: [join(cli, "src/bin.ts")],
     ...build,
     format: "esm",
+    metafile: true,
     compile: {
       target: `bun-${target.id}`,
       outfile,
@@ -41,6 +43,8 @@ export async function compile(target: Platform, outfile: string, mode: Mode = "b
   });
   await chmod(outfile, 0o755);
   if (target.os === "darwin") sign(outfile);
+  if (!metafile) throw new Error("Bun didn't say which files are in the program.");
+  return licenses(Object.keys(metafile.inputs));
 }
 
 /**
@@ -93,12 +97,12 @@ export async function buildPackages(platforms: readonly Platform[], mode: Mode =
       os: [target.os],
       cpu: [target.cpu],
       ...(target.libc ? { libc: [target.libc] } : {}),
-      files: ["bin/quill"],
+      files: ["bin/quill", LICENSES],
       // Yarn otherwise keeps packages zipped, and a program can't start from there.
       preferUnplugged: true,
     });
     await writeFile(join(folder, "README.md"), `# ${name}\n\nThe [Quillnote](https://www.npmjs.com/package/quillnote) program for ${target.id}. Install \`quillnote\` instead; it brings this package where it's needed.\n`);
-    await compile(target, join(folder, "bin/quill"), mode);
+    await writeFile(join(folder, LICENSES), await compile(target, join(folder, "bin/quill"), mode));
     folders.push(folder);
   }
 
