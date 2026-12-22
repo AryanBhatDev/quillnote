@@ -27,7 +27,7 @@ export interface Searcher {
    * function is called first. `notebook` is the seq of the only one to look in.
    */
   search(query: string, notebook: number | undefined, found: (results: Results) => void): () => void;
-  /** Closes the notes. */
+  /** Closes the notes. Nothing is searched after this. */
   close(): Promise<void>;
 }
 
@@ -40,6 +40,9 @@ interface Job {
   found(results: Results): void;
 }
 
+/** How long closing waits for the thread. Everything it writes is in a transaction, so stopping it loses nothing. */
+const CLOSE_MS = 2000;
+
 /** Nothing starts until `warm` or the first search. */
 export function openSearcher(dir: string): Searcher {
   let worker: Worker | undefined;
@@ -49,6 +52,8 @@ export function openSearcher(dir: string): Searcher {
   let wanted: Job | undefined;
   let notice: string | undefined;
   let closed: (() => void) | undefined;
+  /** Closing has begun, so nothing may start any more. */
+  let over = false;
 
   const send = (job: Job) => {
     running = job;
@@ -72,23 +77,29 @@ export function openSearcher(dir: string): Searcher {
       if (done === wanted) deliver(done, data);
       else send(wanted);
     };
-    started.onerror = (event) => {
-      event.preventDefault?.();
+    const stopped = (why: string) => {
+      if (worker !== started) return;
       // The next search starts another.
-      if (worker === started) worker = undefined;
+      worker = undefined;
       started.terminate();
       running = undefined;
-      if (wanted) deliver(wanted, { hits: [], more: false, error: { message: `Search stopped: ${event.message}`, hint: "Your notes are fine. Search again to retry." } });
+      if (wanted) deliver(wanted, { hits: [], more: false, error: { message: `Search stopped: ${why}`, hint: "Your notes are fine. Search again to retry." } });
       closed?.();
     };
+    started.onerror = (event) => {
+      event.preventDefault?.();
+      stopped(event.message);
+    };
+    started.addEventListener("close", () => stopped("its thread ended."));
     return started;
   };
 
   return {
     warm: () => {
-      if (!worker) (worker = start()).postMessage({ dir } satisfies Request);
+      if (!worker && !over) (worker = start()).postMessage({ dir } satisfies Request);
     },
     search(query, notebook, found) {
+      if (over) return () => {};
       const job = { query, notebook, found };
       wanted = job;
       if (!running) send(job);
@@ -97,11 +108,14 @@ export function openSearcher(dir: string): Searcher {
       };
     },
     async close() {
+      over = true;
       wanted = undefined;
       if (!worker) return;
       const done = new Promise<void>((resolve) => (closed = resolve));
       worker.postMessage({ close: true } satisfies Request);
+      const timer = setTimeout(() => closed?.(), CLOSE_MS);
       await done;
+      clearTimeout(timer);
       worker?.terminate();
       worker = undefined;
     },

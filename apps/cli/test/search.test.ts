@@ -1,7 +1,7 @@
 import { closeSync, openSync, writeSync } from "node:fs";
 import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Note } from "../src/note.js";
 import { openDatabase, transaction } from "../src/store/open.js";
 import { generationOf, rebuild } from "../src/store/search.js";
@@ -359,5 +359,45 @@ describe("searching on another thread", () => {
     expect([first.hits.length, first.notice]).toEqual([1, REBUILT]);
     expect((await ask(searcher, "words")).notice).toBeUndefined();
     await searcher.close();
+  });
+
+  describe("that doesn't work", () => {
+    const worker = async (code: string) => {
+      const file = join(await tempDir(), "worker.ts");
+      await writeFile(file, code);
+      vi.stubEnv("QUILL_SEARCH_WORKER", file);
+      onTestFinished(() => void vi.unstubAllEnvs());
+    };
+
+    it.each([
+      ["can't start", "throw new Error('broken');"],
+      ["fails", "self.onmessage = () => { throw new Error('broken'); };"],
+      ["ends without a word", "self.onmessage = () => process.exit(0);"],
+    ])("says so when it %s, and can still be closed", async (_, code) => {
+      await worker(code);
+      const searcher = openSearcher(await tempDir());
+      for (let i = 0; i < 2; i++) expect((await ask(searcher, "milk")).error).toMatchObject({ message: expect.stringContaining("Search stopped"), hint: expect.stringContaining("Your notes are fine") });
+      await searcher.close();
+    });
+
+    it("doesn't keep quill from closing when it never answers", async () => {
+      await worker("self.onmessage = () => { for (;;); };");
+      const searcher = openSearcher(await tempDir());
+      searcher.search("milk", undefined, () => {});
+      const start = performance.now();
+      await searcher.close();
+      expect(performance.now() - start).toBeLessThan(4_000);
+    });
+
+    it("starts nothing after closing", async () => {
+      await worker("self.onmessage = () => { throw new Error('started'); };");
+      const searcher = openSearcher(await tempDir());
+      await searcher.close();
+      searcher.warm();
+      const found = vi.fn();
+      searcher.search("milk", undefined, found);
+      await Bun.sleep(300);
+      expect(found).not.toHaveBeenCalled();
+    });
   });
 });
