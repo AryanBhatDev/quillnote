@@ -263,6 +263,7 @@ describe("going back to 0.2 and returning", () => {
     expect(after.map((n) => n.body)).toEqual(expect.arrayContaining(["edited here", "edited there"]));
     expect(after).toHaveLength(3);
     expect(stdout).toMatch(/aaaaa1 → \w{6}/);
+    expect(stdout).toContain("1 note differed from the one here with the same id");
   });
 
   it("never deletes: notes deleted on either side come back, after asking", async () => {
@@ -288,7 +289,7 @@ it.each(FILES)("notes set aside to go back to 0.2 with %s come back too", async 
   const { stdout } = await quill(MOVE, { home });
   expect((await quill(["new", "Written here"], { home })).code).toBe(0);
   // The mv and cp the message says to run, twice: the second time must not write over anything.
-  const commands = stdout.split("\n").map((l) => l.trim()).filter((l) => /^(mv|cp) /.test(l)).join("\n");
+  const commands = stdout.split("\n").map((l) => l.trim()).filter((l) => /^(test|mv|cp) /.test(l)).join("\n");
   for (let n = 0; n < 2; n++) await promisify(execFile)("sh", ["-c", `${commands}\ntrue`]);
   expect(byId(await read02(join(dir, file)))).toEqual(byId(notes));
 
@@ -299,6 +300,25 @@ it.each(FILES)("notes set aside to go back to 0.2 with %s come back too", async 
   expect(byId(after.filter((n) => n.title !== "Written here"))).toEqual(byId(notes));
   expect(after).toHaveLength(notes.length + 1);
   expect(await names(dir)).not.toContain("notes.new.db");
+});
+
+it("going back with the printed commands keeps notes that are only in the -wal file, as after a crash", async () => {
+  const { home, dir, notes } = await from02("notes.db");
+  const { stdout } = await quill(MOVE, { home });
+  // What a killed quill leaves: a saved note that hasn't reached notes.db itself.
+  const crashed = await tempDir();
+  for (const name of ["notes.db"]) await copyFile(join(dir, name), join(crashed, name));
+  const store = openNotes(crashed);
+  store.create({ title: "Only in the wal" });
+  for (const name of ["notes.db", "notes.db-wal"]) await copyFile(join(crashed, name), join(dir, name));
+  store.close();
+  expect((await stat(join(dir, "notes.db-wal"))).size).toBeGreaterThan(0);
+
+  const commands = stdout.split("\n").map((l) => l.trim()).filter((l) => /^(test|mv|cp) /.test(l)).join("\n");
+  for (let n = 0; n < 2; n++) await promisify(execFile)("sh", ["-c", `${commands}\ntrue`]);
+  expect(byId(await read02(join(dir, "notes.db")))).toEqual(byId(notes));
+  expect((await quill(MOVE, { home })).stderr).toBe("");
+  expect((await listed(dir)).map((n) => n.title).sort()).toEqual([...notes.map((n) => n.title), "Only in the wal"].sort());
 });
 
 it("a save 0.2 was killed in the middle of is undone, as 0.2 would", async () => {
@@ -472,14 +492,18 @@ describe.each(FILES)("moving %s", (file) => {
   }, 60_000);
 });
 
-// A real, tiny disk. Making one needs no administrator rights on macOS only.
-describe.runIf(process.platform === "darwin").each(FILES)("a disk too full to move %s", (file) => {
+// A real, tiny disk. Making one needs no administrator rights on macOS only. Elsewhere,
+// name an empty 60 MB one, such as from docker run --tmpfs /small:size=60m.
+const smallDisk = process.env.QUILL_TEST_SMALL_DISK;
+describe.runIf(process.platform === "darwin" || smallDisk).each(FILES)("a disk too full to move %s", (file) => {
   it("leaves only the original, and works once there's space", async () => {
     const run = promisify(execFile);
     const folder = await tempDir();
-    const [image, disk] = [join(folder, "disk.dmg"), join(folder, "disk")];
-    await run("hdiutil", ["create", "-size", "60m", "-fs", "HFS+", "-volname", "quill-test", image]);
-    await run("hdiutil", ["attach", image, "-nobrowse", "-mountpoint", disk]);
+    const [image, disk] = [join(folder, "disk.dmg"), smallDisk ?? join(folder, "disk")];
+    if (!smallDisk) {
+      await run("hdiutil", ["create", "-size", "60m", "-fs", "HFS+", "-volname", "quill-test", image]);
+      await run("hdiutil", ["attach", image, "-nobrowse", "-mountpoint", disk]);
+    }
     try {
       const dir = join(disk, "Notes");
       await mkdir(dir);
@@ -495,7 +519,8 @@ describe.runIf(process.platform === "darwin").each(FILES)("a disk too full to mo
       expect((await move(dir)).stderr).toBe("");
       expect(byId(await listed(dir))).toEqual(many);
     } finally {
-      await run("hdiutil", ["detach", disk, "-force"]);
+      if (smallDisk) for (const name of ["Notes", "filler"]) await rm(join(disk, name), { recursive: true, force: true });
+      else await run("hdiutil", ["detach", disk, "-force"]);
     }
   }, 60_000);
 });

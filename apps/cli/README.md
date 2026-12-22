@@ -81,11 +81,13 @@ Scripts are never asked. Until the notes are moved, commands without a terminal 
 
 Your old file is kept as `notes.0.2-backup.json` or `notes.0.2-backup.db` in the same folder.
 
-To go back to 0.2, for example with notes in `~/Notes`:
+To go back to 0.2, close quill everywhere first. For example, with notes in `~/Notes`:
 
 ```bash
 npm install -g quillnote@0.2
 cd ~/Notes
+# Only there after a crash, but then it has your newest notes.
+test -e notes.new.db || mv -n notes.db-wal notes.new.db-wal 2>/dev/null
 mv -n notes.db notes.new.db
 
 # If your 0.2 notes were in notes.json:
@@ -96,7 +98,7 @@ quill config --format json
 cp -n notes.0.2-backup.db notes.db
 ```
 
-If there are several backups, use the one quill named when it last moved your notes. 0.2 won't show notes you wrote in the new version. They're in `notes.new.db`. When you upgrade again, quill asks again and brings both together. If a note was changed on both sides, you get both versions.
+If there are several backups, use the one quill named when it last moved your notes. 0.2 won't show notes you wrote in the new version. They're in `notes.new.db`. When you upgrade again, quill asks again and brings both together. If a note was changed on both sides, you get both versions. A note you deleted on only one side comes back.
 
 ## For scripts
 

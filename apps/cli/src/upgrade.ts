@@ -68,17 +68,20 @@ function report({ stdout }: Context, dir: string, { total, files, updated, renam
   stdout.success(`Moved ${count(total)} to ${live}. Each one was checked against the original.`);
   if (updated > 0) line(`${count(updated)} changed in 0.2 since the last move, so the newer text was used.`);
   if (renamed.length > 0) {
-    line(`${count(renamed.length)} had the same id as a different note. Both are kept, with a new id for:`);
+    line(`${count(renamed.length)} differed from the one here with the same id. Both are kept, with a new id for:`);
     for (const { from, to } of renamed) line(`  ${from} → ${to}`);
   }
   if (unknown.length > 0) line(`Fields quill doesn't use (${unknown.join(", ")}) are only in the backup.`);
   if (included) line(`The notes from before you went back to 0.2 are here too. Their file is now ${included}`);
   for (const { file, backup } of files) line(`Your old file is kept, unchanged, as ${backup}`);
   line("");
-  line("To go back to 0.2 (without notes written from now on, until you move again):");
+  line("To go back to 0.2 (without notes written from now on, until you move again), close quill, then run:");
   line("  npm install -g quillnote@0.2");
   // -n, so that running these twice can't write over notes.
-  line(`  mv -n ${quote(live)} ${quote(join(dir, ASIDE_FILE))}`);
+  const aside = join(dir, ASIDE_FILE);
+  // After a crash the newest notes are only in the -wal file, and 0.2 would mix it into its own.
+  line(`  test -e ${quote(aside)} || mv -n ${quote(`${live}-wal`)} ${quote(`${aside}-wal`)} 2>/dev/null`);
+  line(`  mv -n ${quote(live)} ${quote(aside)}`);
   for (const { file, backup } of files) line(`  cp -n ${quote(backup)} ${quote(file)}`);
   // 0.2 uses JSON when it has no config.
   if (inConfig && files.every(({ file }) => file.endsWith(JSON_FILE_0_2))) line("  quill config --format json");
