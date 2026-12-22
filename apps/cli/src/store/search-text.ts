@@ -9,7 +9,7 @@ const PLAIN: Record<string, string> = { ß: "ss", æ: "ae", œ: "oe", ø: "o", �
 /** Latin, Greek and Cyrillic accents, Hebrew points and Arabic vowel marks: people search without them. */
 const ACCENTS = /[\u0300-\u036f\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u064b-\u065f\u0670]/g;
 
-/** Scripts written without spaces (and Korean, which joins endings to words), where each character is indexed alone. */
+/** Scripts written without spaces (and Korean, which joins endings to words), which are indexed in pairs of characters. */
 const ALONE = String.raw`\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}`;
 /** A letter that joins others into a word. */
 const JOINS = new RegExp(String.raw`[[\p{L}\p{N}\p{M}]--[${ALONE}\u{10000}-\u{10FFFF}]]`, "v");
@@ -44,14 +44,28 @@ function write(char: string): string {
 
 /**
  * Text as the index holds it: lower case, no accents, full-width letters made
- * normal, and characters that are words by themselves set apart. If `a`
+ * normal, and emoji set apart. Scripts without spaces go in as pairs: 東京都 is
+ * 東京, 京都 and 都, so each character begins one word. Single characters are in so
+ * many notes that finding them side by side took 18 ms. If `a`
  * contains `b` when case is ignored, then the words of `b` are in `indexed(a)`
  * in the same order, the first perhaps as an ending and the last as a beginning.
  */
 export function indexed(text: string): string {
   return text.toLowerCase().replace(NOT_ASCII, (run) => {
     let out = "";
-    for (const char of plain(run)) out += write(char);
+    // The character before, when it's waiting for a second one to make a pair.
+    let first = "";
+    for (const char of plain(run)) {
+      const made = write(char);
+      const paired = made.length === 3 && made[0] === " ";
+      if (first) out += paired ? ` ${first}${char} ` : ` ${first} `;
+      if (paired) first = char;
+      else {
+        out += made;
+        first = "";
+      }
+    }
+    if (first) out += ` ${first} `;
     return out;
   });
 }
@@ -59,7 +73,7 @@ export function indexed(text: string): string {
 /** The words of an indexed text. */
 export const wordsOf = (text: string): string[] => text.split(SPACES).filter(Boolean);
 
-/** Whether an indexed word is a single character that was set apart, so it can't be part of a longer word. */
+/** Whether an indexed word is an emoji or a pair, not a word people would lengthen. */
 export const standsAlone = (word: string): boolean => word[0] === "\ue000" || IS_ALONE.test(word);
 
 /** The words in `after` that may be new since `before`, both indexed. Only what changed between them is looked at. */
@@ -73,6 +87,16 @@ export function newWords(before: string, after: string): Set<string> {
   while (start > 0 && !SPACES.test(after[start - 1]!)) start--;
   while (to < after.length && !SPACES.test(after[to]!)) to++;
   return new Set(wordsOf(after.slice(start, to)).filter((word) => !standsAlone(word)));
+}
+
+/** The words to look for, for text that may stop in the middle of a longer one. `open` is whether the last is only a beginning. */
+export function openEnded(words: readonly string[]): { words: string[]; open: boolean } {
+  const last = words.at(-1);
+  if (last === undefined || last[0] === "\ue000") return { words: [...words], open: false };
+  if (!standsAlone(last) || last.length > 1) return { words: [...words], open: !standsAlone(last) };
+  // The last character of 東京 begins a pair with whatever is next, and 東京 already has it.
+  const before = words.at(-2);
+  return before?.length === 2 && before[1] === last && standsAlone(before) ? { words: words.slice(0, -1), open: false } : { words: [...words], open: true };
 }
 
 /** One thing to look for: words that must be side by side, the last perhaps unfinished. */
@@ -94,10 +118,10 @@ export function parseQuery(query: string): Term[] {
   const terms = new Map<string, Term>();
   const typed = query.slice(0, MAX_QUERY);
   for (const { 0: whole, 1: quoted, 2: closing, 3: bare, index } of typed.matchAll(/["“”]([^"“”]*)(["“”]?)|([^\s"“”]+)/gu)) {
-    const words = wordsOf(indexed(quoted ?? bare ?? ""));
-    if (words.length === 0) continue;
-    const last = words.at(-1)!;
-    const unfinished = !closing && !standsAlone(last) && (last.length > 1 || index + whole.length === typed.length);
+    const { words, open } = openEnded(wordsOf(indexed(quoted ?? bare ?? "")));
+    const last = words.at(-1);
+    if (last === undefined) continue;
+    const unfinished = open && (standsAlone(last) || (!closing && (last.length > 1 || index + whole.length === typed.length)));
     terms.set(`${words.join(" ")}${unfinished ? "*" : ""}`, { words, unfinished });
     if (terms.size === MAX_TERMS) break;
   }
@@ -130,7 +154,11 @@ interface Pattern {
 }
 
 const pattern = ({ words, unfinished }: Term): Pattern => ({
-  words: words.map((word) => (word[0] === "\ue000" ? String.fromCodePoint(parseInt(word.slice(1), 16)) : word)),
+  words: words.map((word, i) => {
+    if (word[0] === "\ue000") return String.fromCodePoint(parseInt(word.slice(1), 16));
+    // The next word begins with a pair's second character.
+    return standsAlone(word) && i < words.length - 1 ? word[0]! : word;
+  }),
   start: !standsAlone(words[0]!),
   end: !unfinished && !standsAlone(words.at(-1)!),
 });
@@ -145,6 +173,8 @@ function joinsAt(text: string, i: number): boolean {
   return yes;
 }
 
+const leftOut = (text: string, i: number): boolean => (text.charCodeAt(i) < 0x80 ? !joinsAt(text, i) : write(text[i]!) === " ");
+
 /** Where the pattern next matches plain text from `from` on. */
 function next(text: string, { words, start, end }: Pattern, from: number): Range | undefined {
   search: for (let at = text.indexOf(words[0]!, from); at >= 0; at = text.indexOf(words[0]!, at + 1)) {
@@ -153,7 +183,7 @@ function next(text: string, { words, start, end }: Pattern, from: number): Range
     for (let n = 1; n < words.length; n++) {
       const word = words[n]!;
       // Between two words there's only what the index leaves out.
-      while (to < text.length && !text.startsWith(word, to) && write(text[to]!).trim() === "" ) to++;
+      while (to < text.length && !text.startsWith(word, to) && leftOut(text, to)) to++;
       if (!text.startsWith(word, to)) continue search;
       to += word.length;
     }

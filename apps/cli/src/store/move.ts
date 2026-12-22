@@ -310,6 +310,7 @@ function merge(db: Db, source: Source, from: From): Merged {
   const seenIn = (id: string, digest: string) =>
     db.get<{ move_seq: number }>("SELECT move_seq FROM moved_notes WHERE id = ? AND digest = ?", id, digest)?.move_seq;
   const used = new Set<string>();
+  const known = new Set<string>();
 
   for (const note of source.each()) {
     const digest = digestOf(note);
@@ -319,7 +320,7 @@ function merge(db: Db, source: Source, from: From): Merged {
     const existing = stored(db, note.id);
     let id: string | undefined = note.id;
 
-    if (!existing) insert(db, note);
+    if (!existing) insert(db, note, known);
     else if (unchanged || (!used.has(note.id) && digestOf(existing.note) === digest)) id = undefined;
     else if (
       // Not changed here since it was moved, and 0.2 has a later version of the same note.
@@ -330,7 +331,7 @@ function merge(db: Db, source: Source, from: From): Merged {
       result.updated++;
     } else {
       id = newId({ has: (taken) => stored(db, taken) !== undefined });
-      insert(db, { ...note, id });
+      insert(db, { ...note, id }, known);
       result.renamed.push({ from: note.id, to: id });
     }
     if (seen === undefined) db.run("INSERT INTO moved_notes (id, digest, move_seq) VALUES (?, ?, ?)", note.id, digest, move);

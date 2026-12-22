@@ -31,7 +31,7 @@ export const SEARCH_MADE_BY = `1/${process.versions.unicode ?? process.versions.
  * - content='' : the index is given text prepared by `indexed`, and keeps no copy of it.
  *   Reading the notes themselves (content=view) took a 100 KB save 4 to 6 ms; this takes 2.
  * - remove_diacritics 0 : `indexed` has done that, and more than SQLite knows how to.
- * - categories: marks are part of a word (Hindi vowels), and U+E000 is how `indexed` writes emoji.
+ * - categories: marks are part of a word (Hindi vowels), and U+E000 begins an emoji's number.
  * - prefix '1 2' : one- and two-letter searches while typing. One letter took 6 ms without
  *   it and 1 ms with it, and it adds nothing measurable to a save. Longer prefixes match few enough words.
  * - detail is left at full, because phrases need positions.

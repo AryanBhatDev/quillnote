@@ -99,9 +99,9 @@ const whole = (row: Row): Note => ({ ...summary(row), body: row.body });
 export function openNotes(dir: string, now: () => Date = () => new Date()): Notes {
   let db: Db | undefined;
   let notice: string | undefined;
-  /** Titles as of a version of the database, which other programs' saves change, and of our own `saves`. */
+  /** Titles as of a version of the database, which other programs' saves change, and of our own changes to titles. */
   let titles: (Titles & { version: string }) | undefined;
-  let saves = 0;
+  let renames = 0;
 
   const attempt = <T>(work: () => T): T => {
     try {
@@ -127,7 +127,6 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
       repair(open);
       result = save();
     }
-    saves++;
     checkpointIfLarge(open, dir);
     return result;
   });
@@ -166,7 +165,7 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
     }
   };
   const currentTitles = (open: Db): Titles => {
-    const version = `${open.get<{ data_version: number }>("PRAGMA data_version")!.data_version} ${saves}`;
+    const version = `${open.get<{ data_version: number }>("PRAGMA data_version")!.data_version} ${renames}`;
     if (titles?.version !== version) titles = { ...readTitles(open), version };
     return titles;
   };
@@ -175,6 +174,7 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
   const find = (db: Db, id: string) => db.get<Row>(QUERIES.get, id);
   const create = (db: Db, input: NewNote): OpenNote => {
     const note = createNote(input, taken(db), now());
+    renames++;
     insert(db, note);
     return { ...note, revision: 1 };
   };
@@ -269,6 +269,7 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
         if (!row) return undefined;
         if (row.revision !== revision) return { note: create(db, changes), conflict: true };
         const note = updateNote(whole(row), changes, now());
+        if (note.title !== row.title) renames++;
         replace(db, row.seq, note);
         return { note: { ...note, revision: revision + 1 }, conflict: false };
       }),
@@ -278,6 +279,7 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
       return write((db) => {
         const row = db.get<Text & { seq: number }>("SELECT seq, title, body FROM notes JOIN bodies ON note_seq = seq WHERE id = ?", id);
         if (!row) return false;
+        renames++;
         reindex(db, row.seq, row, undefined);
         db.run("DELETE FROM notes WHERE seq = ?", row.seq);
         dropUnusedTags(db);
@@ -287,6 +289,7 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
 
     import: (notes) =>
       write((db) => {
+        renames++;
         const known = new Set<string>();
         for (const note of notes) insert(db, note, known);
       }),

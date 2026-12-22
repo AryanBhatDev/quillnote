@@ -52,6 +52,7 @@ pbpaste | quill new                   # its first line becomes the title
 quill list                            # most recently edited first
 quill list --tag work                 # only notes tagged work
 quill find milk                       # notes with "milk" in the title, body or tags
+quill find --ranked oat grcries      # the best matches, in any order and with typos in titles
 quill show k3f9a2                     # print a whole note
 quill edit k3f                        # open it in your editor
 quill rm k3f9a2                       # delete, after asking

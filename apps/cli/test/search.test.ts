@@ -1,4 +1,5 @@
 import { closeSync, openSync, writeSync } from "node:fs";
+import { chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
@@ -142,6 +143,19 @@ describe("quill find", () => {
   });
 });
 
+describe("quill find --ranked", () => {
+  it("prints the best matches with the text around them, and near spellings", async () => {
+    const { dir } = await withNotes(note("Shopping", "oat milk\nand eggs"), note("Milk run"));
+    const env = { NOTE_DIR: dir };
+    const { code, stdout } = await quill(["find", "--ranked", "milk"], { env });
+    expect(code).toBe(0);
+    expect(stdout).toMatch(/^  \w{6}  Milk run  .*\n  \w{6}  Shopping  .*\n          oat milk and eggs\n$/);
+    const typo = await quill(["find", "--ranked", "shoping", "--json"], { env });
+    expect(JSON.parse(typo.stdout)).toEqual([expect.objectContaining({ title: "Shopping", match: "near", excerpt: "oat milk and eggs" })]);
+    expect((await quill(["find", "--ranked", "zebra"], { env })).stdout).toBe('  Nothing matches "zebra".\n  Try fewer words, or run quill list.\n');
+  });
+});
+
 describe("a damaged search index", () => {
   /** Writes nonsense over every page of the index in the file. */
   async function damage(dir: string) {
@@ -169,6 +183,26 @@ describe("a damaged search index", () => {
     expect(after.search("words")).toHaveLength(3);
     expect(after.list()).toHaveLength(3);
     after.close();
+  });
+
+  it("that can't be made again leaves notes readable and exact search working", async () => {
+    const { dir, store } = await withNotes(note("Alpha", "first words"), note("Beta", "second"));
+    store.close();
+    await damage(dir);
+    await chmod(join(dir, "notes.db"), 0o444);
+    await chmod(dir, 0o555);
+    try {
+      const env = { NOTE_DIR: dir };
+      expect((await quill(["list"], { env })).stdout).toContain("Alpha");
+      const exact = await quill(["find", "irst", "--json"], { env });
+      expect([exact.code, JSON.parse(exact.stdout).length]).toEqual([0, 1]);
+      expect(exact.stderr).toContain("is damaged and couldn't be made again");
+      const ranked = await quill(["find", "--ranked", "first"], { env });
+      expect([ranked.code, ranked.stdout]).toEqual([1, ""]);
+      expect(ranked.stderr).toContain("Your notes are fine");
+    } finally {
+      await chmod(dir, 0o755);
+    }
   });
 
   it("is made again by a search, and says so without spoiling the output", async () => {

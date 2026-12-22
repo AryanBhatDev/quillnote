@@ -1,7 +1,7 @@
 import type { NoteSummary } from "../note.js";
 import { type Db, failureOf, type Value } from "./driver.js";
 import { SEARCH_MADE_BY, searchNames, searchTables } from "./schema.js";
-import { distance, type Excerpt, ftsTerm, hasTerm, indexed, marker, newWords, parseQuery, type Range, standsAlone, type Term, wordsOf } from "./search-text.js";
+import { distance, type Excerpt, ftsTerm, hasTerm, indexed, marker, newWords, openEnded, parseQuery, type Range, standsAlone, type Term, wordsOf } from "./search-text.js";
 
 /**
  * The search index: keeping it in step with the notes, making it again, and
@@ -112,11 +112,16 @@ export interface Titles {
   notes: Array<{ seq: number; title: string }>;
 }
 
+/** Most of the scripts that are indexed in pairs. */
+const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g;
+
 export function readTitles(db: Db): Titles {
   const notes = db.all<{ seq: number; title: string }>(`SELECT seq, title FROM notes WHERE trashed_at IS NULL ${RECENT}`);
   const words = new Map<string, number[]>();
   notes.forEach(({ title }, place) => {
-    for (const word of wordsOf(indexed(title))) {
+    // Near spellings only exist in scripts with spaces, and preparing the others took most of the time.
+    for (const word of wordsOf(indexed(title.replace(NO_SPACES, " ")))) {
+      if (standsAlone(word)) continue;
       const places = words.get(word);
       if (!places) words.set(word, [place]);
       else if (places.at(-1) !== place) places.push(place);
@@ -172,13 +177,14 @@ export function lookUp(db: Db, query: string, limit: number, titles: () => Title
     }
   }
   if (found.size < limit) {
-    const few = db.all(`SELECT rowid FROM ${search} WHERE ${search} MATCH ? LIMIT ?`, all, RANKED).length < RANKED;
     // Up to `found.size` of these are already there.
-    add(few
-      ? db.all<{ seq: number }>(
+    const most = Math.max(RANKED, limit + found.size);
+    const newest = db.all<{ seq: number }>(`SELECT seq FROM notes WHERE trashed_at IS NULL AND ${matching(search)} ${RECENT} LIMIT ?`, all, most);
+    add(newest.length < 2 || newest.length >= RANKED
+      ? newest
+      : db.all<{ seq: number }>(
           `SELECT notes.seq FROM ${search} CROSS JOIN notes ON notes.seq = ${search}.rowid WHERE ${search} MATCH ? AND trashed_at IS NULL
-           ORDER BY bm25(${search}, 5, 1), notes.updated_at DESC, notes.seq LIMIT ?`, all, limit + found.size)
-      : db.all<{ seq: number }>(`SELECT seq FROM notes WHERE trashed_at IS NULL AND ${matching(search)} ${RECENT} LIMIT ?`, all, limit + found.size));
+           ORDER BY bm25(${search}, 5, 1), notes.updated_at DESC, notes.seq LIMIT ?`, all, limit + found.size));
   }
   if (found.size < limit) addNear(terms, titles(), found, limit);
   return [...found.values()];
@@ -193,10 +199,13 @@ function tagsWith(db: Db, terms: readonly Term[]): number[][] {
 /** Adds the notes whose titles have a word close to every term. */
 function addNear(terms: readonly Term[], titles: Titles, found: Map<number, Found>, limit: number): void {
   let near: Map<number, { slips: number; words: string[] }> | undefined;
-  for (const typed of new Set(terms.flatMap((term) => term.words))) {
+  const all = new Set(terms.flatMap((term) => term.words));
+  // A single character is either there or not; there's nothing near it.
+  if ([...all].some(standsAlone)) return;
+  for (const typed of all) {
     const here = new Map<number, { slips: number; words: string[] }>();
     for (const [word, places] of titles.words) {
-      const slips = standsAlone(typed) ? (word === typed ? 0 : undefined) : distance(typed, word);
+      const slips = distance(typed, word);
       if (slips === undefined) continue;
       for (const place of places) {
         const before = near ? near.get(place) : { slips: 0, words: [] };
@@ -223,17 +232,20 @@ export function highlighter(query: string) {
   return (note: NoteSummary, body: string, { match, words }: Found): Hit => {
     const shown = [note.title, ...note.tags].map(indexed);
     return {
-    note,
-    match,
-    title: match === "near" ? marker(words!.map((word) => ({ words: [word], unfinished: false }))).title(note.title) : mark.title(note.title),
-    tags: note.tags.filter((tag) => terms.some((term) => hasTerm(indexed(tag), term))),
-    excerpt: mark.excerpt(body, (term) => match === "near" || shown.some((text) => hasTerm(text, term))),
+      note,
+      match,
+      title: match === "near" ? marker(words!.map((word) => ({ words: [word], unfinished: false }))).title(note.title) : mark.title(note.title),
+      tags: note.tags.filter((tag) => terms.some((term) => hasTerm(indexed(tag), term))),
+      excerpt: mark.excerpt(body, (term) => match === "near" || shown.some((text) => hasTerm(text, term))),
     };
   };
 }
 
 /** With more words than this to look for, reading every note is as fast. */
 const MOST_WORDS = 200;
+
+/** Japanese voice marks, and the consonants that can end a Korean syllable. */
+const JOINING = [0x3099, 0x309a, ...Array.from({ length: 27 }, (_, i) => 0x11a8 + i)].map((code) => String.fromCharCode(code));
 
 /**
  * Notes that may contain `text` anywhere, even inside a word: every one that
@@ -244,7 +256,7 @@ export function mayContain(db: Db, text: string): number[] | undefined {
   // Loose parts of Korean syllables and Japanese voice marks, which the index has joined to their letter.
   if (/[\u1100-\u11ff\u3099\u309a\uff9e\uff9f]/.test(text)) return undefined;
   const { search, words } = searchNames(stateOf(db).generation);
-  const parts = wordsOf(indexed(text));
+  const { words: parts, open } = openEnded(wordsOf(indexed(text)));
   const wordsWith = (part: string) => db.all<{ word: string }>(`SELECT word FROM ${words} WHERE instr(word, ?)`, part).map(({ word }) => word);
   const anyOf = (list: readonly string[]) => `(${list.map((word) => `"${word}"`).join(" OR ")})`;
 
@@ -264,13 +276,15 @@ export function mayContain(db: Db, text: string): number[] | undefined {
       if (list.length <= MOST_WORDS) needed.push(anyOf(list));
     }
     const last = parts.at(-1)!;
-    const whole = standsAlone(last);
-    const rest = parts.slice(standsAlone(first) ? 0 : 1, whole || last.length > 1 ? undefined : -1);
+    const alone = standsAlone(last);
+    // One letter begins so many words that looking them up costs more than it saves.
+    const rest = parts.slice(standsAlone(first) ? 0 : 1, alone || last.length > 1 ? undefined : -1);
+    const ending = open && (alone || last.length > 1) ? " *" : "";
     if (rest.length > 0) {
       const phrase = rest.join(" ");
-      // か is also in が when that was typed as two characters, and the index has it as one.
-      const voiced = ["\u3099", "\u309a"].map((mark) => (phrase + mark).normalize("NFC")).filter((other) => whole && other.length === phrase.length);
-      needed.push(`(${[phrase, ...voiced].map((one) => `"${one}"${whole || last.length === 1 ? "" : " *"}`).join(" OR ")})`);
+      // か is also in が when that was typed as two characters, and the index has it as one. The same goes for 하 and 한.
+      const joined = alone ? JOINING.map((mark) => (phrase + mark).normalize("NFC")).filter((other) => other.length === phrase.length) : [];
+      needed.push(`(${[phrase, ...joined].map((one) => `"${one}"${ending}`).join(" OR ")})`);
     }
     if (needed.length === 0) return undefined;
   }
