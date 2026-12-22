@@ -428,7 +428,8 @@ describe.each(FILES)("moving %s", (file) => {
       expect(await names(dir)).toEqual([backupOf(file), "notes.db"].sort());
       expect(await hash(join(dir, backupOf(file)))).toBe(sum);
     }
-    console.log(file, took, [...reached]);
+    if (process.env.QUILL_TEST_VERBOSE) console.log(file, took, [...reached]);
+    expect(reached.size, "different moments").toBeGreaterThan(2);
   }, 180_000);
 
   it("while 0.2 saves another note loses neither", async () => {

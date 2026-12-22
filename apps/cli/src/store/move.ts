@@ -218,15 +218,21 @@ interface Merged extends Pick<Moved, "total" | "updated" | "renamed"> {
 }
 
 /** Makes a complete, compared, flushed database with the notes, under a temporary name beside `live`. */
-function build(dir: string, live: string, source: Source, from: From): { temp: string; result: Merged; aside?: string } {
+function build(dir: string, live: string, source: Source, from: From): { temp: string; result: Merged; aside: string | undefined } {
   const temp = `${live}.${randomBytes(4).toString("hex")}.moving`;
   const count = (db: Db) => db.get<{ n: number }>("SELECT count(*) AS n FROM notes")!.n;
   try {
-    // Notes someone made private stay private.
-    closeSync(openSync(temp, "wx", 0o600));
+    // Notes someone made private stay private, also while they're being copied.
+    const mask = process.umask(0o077);
+    let aside: string | undefined;
+    let db: Db;
+    try {
+      aside = copyAside(dir, temp);
+      db = new Db(temp, "create");
+    } finally {
+      process.umask(mask);
+    }
     chmodSync(temp, (statSync(source.file).mode & 0o777) | 0o600);
-    const aside = copyAside(dir, temp);
-    const db = new Db(temp, "create");
     let result: Merged;
     let before: number;
     try {
@@ -255,7 +261,7 @@ function build(dir: string, live: string, source: Source, from: From): { temp: s
   }
 }
 
-/** Fills the empty file `temp` with the set-aside database, if there is one. */
+/** Copies to `temp` the set-aside database, if there is one. */
 function copyAside(dir: string, temp: string): string | undefined {
   const aside = join(dir, ASIDE_FILE);
   if (!statSync(aside, { throwIfNoEntry: false })?.size) return undefined;
@@ -458,7 +464,7 @@ function alone(dir: string, work: () => void): void {
     const lock = new Db(path, "create");
     try {
       try {
-        lock.exec("PRAGMA busy_timeout = 30000; BEGIN EXCLUSIVE");
+        lock.exec("PRAGMA busy_timeout = 30000; PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE");
       } catch (error) {
         // macOS says this when whoever had the lock before has deleted the file.
         if (failureOf(error) === "io" && statSync(path, { throwIfNoEntry: false })?.ino !== file) continue;

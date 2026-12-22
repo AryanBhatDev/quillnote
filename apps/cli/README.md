@@ -96,7 +96,7 @@ quill config --format json
 cp -n notes.0.2-backup.db notes.db
 ```
 
-0.2 won't show notes you wrote in the new version. They're in `notes.new.db`. When you upgrade again, quill asks again and brings both together. If a note was changed on both sides, you get both versions.
+If there are several backups, use the one quill named when it last moved your notes. 0.2 won't show notes you wrote in the new version. They're in `notes.new.db`. When you upgrade again, quill asks again and brings both together. If a note was changed on both sides, you get both versions.
 
 ## For scripts
 
