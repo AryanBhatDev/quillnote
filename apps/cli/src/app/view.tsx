@@ -13,6 +13,7 @@ import { keyName } from "./keys.js";
 import { GAP, type Layout, MARGIN, type Pane } from "./layout.js";
 import { NoteArea, wrapFor } from "./note-area.js";
 import { NotesList } from "./notes-list.js";
+import { OverlayView } from "./overlay-view.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
 
 declare module "@opentui/react" {
@@ -81,6 +82,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
       </box>
       <Rule layout={layout} theme={theme} joint="┴" />
       {app.message && files ? <Files text={app.message.text} lines={files} width={layout.width} theme={theme} /> : <Footer app={app} theme={theme} />}
+      {app.overlay ? <OverlayView key={app.overlay.kind} app={app} overlay={app.overlay} theme={theme} /> : null}
     </box>
   );
 }
@@ -379,7 +381,7 @@ function SearchField({ app, query, typing, done, width, theme }: { app: App; que
     <box flexDirection="row" height={1} flexShrink={0}>
       <text width={2} height={1} content={styled(chunk("/ ", typing ? theme.focus : theme.dim))} />
       {typing ? (
-        <input focused width={room} value={query} onInput={(value: string) => app.setQuery(value)} />
+        <input focused={!app.overlay} width={room} value={query} onInput={(value: string) => app.setQuery(value)} />
       ) : (
         <text width={room} height={1} wrapMode="none" content={truncate(query, room)} />
       )}

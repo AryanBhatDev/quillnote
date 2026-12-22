@@ -13,7 +13,6 @@ const KEYS: KeyBinding[] = [
   { name: "end", ctrl: true, shift: true, action: "select-buffer-end" },
   { name: "right", ctrl: true, shift: true, action: "select-word-forward" },
   { name: "left", ctrl: true, shift: true, action: "select-word-backward" },
-  { name: "a", ctrl: true, action: "select-all" },
 ];
 const INDENT = "  ";
 /** OpenTUI wraps the cursor's whole line again on each key. By words that's 10 ms at 1 MB, five times as long as by letters. */
@@ -76,11 +75,18 @@ export class NoteArea extends TextareaRenderable {
 
   override handleKeyPress(key: KeyEvent): boolean {
     const handled = this.#handle(key);
-    if (this.hasSelection() !== this.#selecting) {
-      this.#selecting = !this.#selecting;
-      this.onSelection?.();
-    }
+    this.#selected();
     return handled;
+  }
+  override selectAll(): boolean {
+    const done = super.selectAll();
+    this.#selected();
+    return done;
+  }
+  #selected(): void {
+    if (this.hasSelection() === this.#selecting) return;
+    this.#selecting = !this.#selecting;
+    this.onSelection?.();
   }
   #handle(key: KeyEvent): boolean {
     const plain = !key.ctrl && !key.meta && !key.option && !key.super && !key.hyper;
