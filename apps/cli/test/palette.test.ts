@@ -35,8 +35,13 @@ function saved(dir: string): Note[] {
     store.close();
   }
 }
-/** The rows inside the overlay's border, without it. */
-const inside = (t: Open) => t.screen().split("\n").flatMap((row) => /│ (.*) │\s*$/.exec(row.replace(/^[^│┃]*?(?=│ )/, ""))?.[1] ?? []);
+/** What's inside the overlay's border, row by row. */
+const inside = (t: Open) => {
+  const rows = t.screen().split("\n");
+  const first = rows.findIndex((row) => row.includes("┌"));
+  const [left, right] = [rows[first]!.indexOf("┌"), rows[first]!.indexOf("┐")];
+  return rows.slice(first + 1, rows.findIndex((row) => row.includes("└"))).map((row) => row.slice(left + 1, right));
+};
 /** The chosen row, whole. */
 const chosenRow = (t: Open) => t.screen().split("\n").map((row) => /│ › (.*?) *│/.exec(row)?.[1]).find(Boolean);
 const chosen = (t: Open) => chosenRow(t)?.split(/ {2,}/)[0];
@@ -131,7 +136,14 @@ describe("the command palette", () => {
     expect(chosen(t)).toContain("Delete note");
     await t.press(KEY.ctrlU, "undo");
     expect(t.screen()).toContain("Only while editing a note.");
-    await t.press(KEY.enter, KEY.escape);
+    await t.press(KEY.enter);
+    for (const [columns, rows] of [[40, 12], [30, 4]] as const) {
+      t.resize(columns, rows);
+      await t.press(KEY.enter);
+      await t.waitFor("Only while editing");
+    }
+    t.resize(100, 30);
+    await t.press(KEY.escape);
     await t.waitFor("No notes yet.");
     await quit(t);
   });
@@ -238,6 +250,6 @@ describe("help", () => {
     await t.press("\r", CTRL_K, "stop editing", KEY.enter, "/", "?");
     await t.waitFor("/ ?");
     await quit(t);
-    expect(saved(dir)[0]).toMatchObject({ body: "?!Text of 1", title: "Title 1?" });
+    expect(saved(dir)[0]).toMatchObject({ body: "?!Text of 1", title: "?Title 1" });
   });
 });

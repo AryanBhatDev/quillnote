@@ -15,7 +15,7 @@ export interface CommandItem {
 }
 export type Item = CommandItem | { heading: string };
 
-/** What each screen is called and what it's for, as help says it. */
+/** What each screen is called and what it's for. Help starts with it. */
 const SCREENS: Record<Context, { name: string; about: string }> = {
   notebooks: { name: "the notebooks", about: "Choose one to see only its notes in the list." },
   notes: { name: "the list of notes", about: "The note you select opens beside it." },
@@ -54,9 +54,6 @@ export class Overlay {
     this.setQuery("");
   }
 
-  get about(): { name: string; about: string } {
-    return SCREENS[this.app.under];
-  }
   get chosen(): Command | undefined {
     const item = this.items[this.selected];
     return item && "command" in item ? item.command : undefined;
@@ -122,10 +119,10 @@ function helpItems(app: App): Item[] {
     });
     return items.length > 0 ? [{ heading }, ...items] : [];
   };
-  const { name } = SCREENS[app.under];
+  const { name, about } = SCREENS[app.under];
   const keyless = COMMANDS.filter(({ keys }) => Object.keys(keys).length === 0).map((command): CommandItem => ({ command, keys: "" }));
   return [
-    ...section(`Here: ${name}`, [app.under]),
+    ...section(`Here: ${name}. ${about}`, [app.under]),
     ...PLACES.flatMap(({ name, contexts }) => section(`${contexts.includes(app.under) && contexts.length > 1 ? "Elsewhere " : ""}${name}`.replace(/^./, (letter) => letter.toUpperCase()), contexts, name)),
     ...(keyless.length > 0 ? [{ heading: "Only in the commands" }, ...keyless] : []),
   ];

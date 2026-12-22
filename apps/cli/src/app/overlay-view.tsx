@@ -37,11 +37,13 @@ export function OverlayView({ app, overlay, theme }: { app: App; overlay: Overla
   // On a screen too low for it, the footer is covered too.
   const height = bordered ? Math.min(rows - 2, Math.max(9, Math.floor(rows * 0.85))) : rows;
   const inner = Math.max(1, height - edge);
-  const intro = help && !overlay.query.trim() && inner >= 8 ? 1 : 0;
   const detail = inner >= 6 ? 2 : 0;
-  const list = Math.max(0, inner - 1 - intro - detail - (bordered ? 1 : 0));
+  const list = Math.max(0, inner - 1 - detail - (bordered ? 1 : 0));
   const { from, items } = overlay.window(list);
   const { chosen } = overlay;
+  // The rows have no room for the reason, or, on the lowest screens, nothing has.
+  const reason = !help && width < 60 && chosen ? whyNot(chosen, app) : undefined;
+  const said = !bordered && !detail ? app.message?.text : undefined;
   const line = (key: string | number, ...content: Parameters<typeof styled>) => <text key={key} width={width} height={1} flexShrink={0} wrapMode="none" content={styled(...content)} />;
   return (
     <cover
@@ -60,15 +62,15 @@ export function OverlayView({ app, overlay, theme }: { app: App; overlay: Overla
         <input focused width={Math.max(1, width > 4 ? width - 2 : width)} value={overlay.query} placeholder={truncate(help ? "Type a word or a key" : "Type part of a command's name", Math.max(1, width - 2))} onInput={(value: string) => app.setOverlayQuery(value)} />
       </box>
       {bordered ? line("rule", chunk("─".repeat(width), theme.dim)) : null}
-      {intro ? line("intro", chunk(truncate(overlay.about.about, width), theme.plain)) : null}
       <box flexDirection="column" width={width} height={list} flexShrink={0} overflow="hidden">
         {items.length === 0 ? line("none", chunk(truncate(`No ${help ? "key or command" : "command"} matches "${truncate(overlay.query.trim(), 30)}".`, width), theme.plain)) : null}
-        {items.slice(0, list).map((item, i) =>
+        {said ? line("said", chunk(truncate(said, width), theme.plain)) : null}
+        {items.slice(0, said ? Math.max(0, list - 1) : list).map((item, i) =>
           "heading" in item ? line(from + i, chunk(truncate(item.heading, width), theme.strong)) : line(from + i, ...(help ? helpRow : paletteRow)(item, from + i === overlay.selected, whyNot(item.command, app), width, theme, overlay.query !== "")),
         )}
       </box>
       {detail ? line("space", chunk("", theme.plain)) : null}
-      {detail ? line("about", chunk(truncate(chosen?.description ?? "Press backspace to change it, or esc to close.", width), theme.dim)) : null}
+      {detail ? line("about", chunk(truncate(reason ?? chosen?.description ?? "Press backspace to change it, or esc to close.", width), theme.dim)) : null}
     </cover>
   );
 }
