@@ -31,6 +31,9 @@
     "dev": "bun src/bin.ts",
     "build": "bun packaging/build.ts",
     "test": "bun --bun vitest run",
+    "test:install": "bun packaging/test-install.ts",
+    "test:speed": "bun packaging/test-speed.ts",
+    "release": "bun packaging/release.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {

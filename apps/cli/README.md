@@ -4,7 +4,7 @@ Take notes from your terminal. Your notes live in a folder you choose, in a sing
 
 ## Install
 
-Requires Node.js 22.13 or newer.
+Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors. On Windows, install it inside [WSL](https://learn.microsoft.com/windows/wsl/install). On Alpine Linux, install `libstdc++` first (`apk add libstdc++`).
 
 ```bash
 npm install -g quillnote
@@ -61,7 +61,7 @@ quill config --dir ~/Notes            # keep notes somewhere else
 
 Every note has a short id like `k3f9a2`. Any prefix that matches only one note works, such as `k3f`. If a prefix matches more than one note, quill lists the matches and changes nothing.
 
-`quill edit` opens `$VISUAL`, then `$EDITOR`, and falls back to `vi` (`notepad` on Windows). The note opens as Markdown with its title and tags at the top. quill saves it only if you change something.
+`quill edit` opens `$VISUAL`, then `$EDITOR`, and falls back to `vi`. The note opens as Markdown with its title and tags at the top. quill saves it only if you change something.
 
 Run `quill --help` or `quill <command> --help` to see every option.
 

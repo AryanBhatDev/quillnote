@@ -8,7 +8,7 @@ Take notes from your terminal. Browse and search them in a full-screen view, or 
 
 ## Install
 
-Requires Node.js 22.13 or newer.
+Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors. On Windows, install it inside [WSL](https://learn.microsoft.com/windows/wsl/install).
 
 ```bash
 npm install -g quillnote
@@ -36,7 +36,7 @@ The [user guide](apps/cli/README.md) covers every command, key and setting.
 
 ## How it's built
 
-- **CLI:** TypeScript, with [Ink](https://github.com/vadimdemedes/ink) (React for the terminal) drawing the interactive screens.
+- **CLI:** TypeScript, compiled with [Bun](https://bun.sh) into one program per platform, with [Ink](https://github.com/vadimdemedes/ink) (React for the terminal) drawing the interactive screens.
 - **Storage:** one SQLite database, through Bun's built-in driver, with a full-text index.
 - **Search:** the notes view has its own fzf-style fuzzy matcher, in [`fuzzy.ts`](apps/cli/src/tui/fuzzy.ts).
 - **Website:** Next.js and Tailwind CSS, with a Rive animation in the hero.
@@ -58,6 +58,7 @@ pnpm build
 pnpm --filter @quillnote/web exec playwright install chromium   # once, for the site's tests
 pnpm test
 pnpm typecheck
+pnpm test:pack   # installs the packages with npm, pnpm and bun; add --docker all for Linux
 ```
 
 Run the CLI from source, with a scratch folder so your own notes stay untouched:
