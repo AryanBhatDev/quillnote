@@ -21,7 +21,22 @@ export interface NewNote {
   title: string;
   body?: string;
   tags?: string[];
+  /** The key of the notebook it goes in. */
+  notebook?: number | null;
 }
+
+/** Where a note is kept and how it's marked. Changing these isn't an edit: the note keeps its revision and the time of its last edit. */
+export interface Placement {
+  /** Null outside every notebook. */
+  notebook: { seq: number; path: string } | null;
+  favorite: boolean;
+  pinned: boolean;
+  /** ISO-8601; null when it isn't archived. */
+  archivedAt: string | null;
+}
+
+/** A note as `Notes.list` gives it. */
+export type ListedNote = NoteSummary & Placement;
 
 /** A note's editable fields, as saved by `Store.update`. */
 export interface NoteChanges {
@@ -35,7 +50,7 @@ export const MAX_TAG_LENGTH = 32;
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 /** Characters as a person counts them: an emoji or an accented letter is one. */
-const length = (text: string) => [...segmenter.segment(text)].length;
+export const characters = (text: string) => [...segmenter.segment(text)].length;
 
 /**
  * Tags as typed (each may hold several, comma-separated) → trimmed, lowercased,
@@ -48,7 +63,7 @@ export function normaliseTags(raw: readonly string[]): string[] {
 
 /** Throws a QuillError when the title or a tag is over its length limit. */
 function checkLimits(input: NewNote): void {
-  const titleLength = length(input.title);
+  const titleLength = characters(input.title);
   if (titleLength > MAX_TITLE_LENGTH) {
     throw new QuillError(
       `The title is ${titleLength} characters long; the limit is ${MAX_TITLE_LENGTH}.`,
@@ -56,7 +71,7 @@ function checkLimits(input: NewNote): void {
     );
   }
   for (const tag of input.tags ?? []) {
-    const tagLength = length(tag);
+    const tagLength = characters(tag);
     if (tagLength > MAX_TAG_LENGTH) {
       throw new QuillError(
         `The tag "${truncate(tag, 20)}" is ${tagLength} characters long; the limit is ${MAX_TAG_LENGTH}.`,

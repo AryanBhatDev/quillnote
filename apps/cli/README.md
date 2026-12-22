@@ -81,6 +81,14 @@ quill edit k3f                        # open it in your editor
 quill rm k3f9a2                       # delete, after asking
 quill rm k3f9a2 --yes                 # delete without asking
 
+quill notebook new Work               # create a notebook
+quill notebook new Work/API           # and one inside it
+quill new "Rate limits" -n Work/API   # save a note there
+quill move k3f9a2 Work                # move a note; / takes it out of its notebook
+quill tag k3f9a2 work/api             # tag a note; list --tag work finds it too
+quill favorite k3f9a2                 # also pin and archive; --undo reverses each
+quill list --notebook Work            # also --favorites, --pinned, --archived, --recent
+
 quill config                          # where notes live
 quill config --dir ~/Notes            # keep notes somewhere else
 ```
@@ -95,7 +103,11 @@ Run `quill --help` or `quill <command> --help` to see every option.
 
 Your notes are in one SQLite database, `notes.db`, in your notes folder. While quill runs, and sometimes after, there are `notes.db-wal` and `notes.db-shm` files beside it. They belong to the database, so keep the three together.
 
-For a copy as JSON, run `quill list --json > my-notes.json`.
+For a copy as JSON, run `quill list --json > my-notes.json`. It includes archived notes, which `quill list` leaves out.
+
+## Notebooks
+
+A notebook can hold notes and other notebooks. Deleting one never deletes a note: `quill notebook rm Work` says how much Work holds, asks, and then moves its notes and the notebooks inside it one level up. If a name is taken there, the notebook that moves gets a number, such as `Notes 2`. Moving, pinning or archiving a note doesn't change its id or the time of its last edit.
 
 Your settings are saved in `$XDG_CONFIG_HOME/note/config.json` (by default `~/.config/note/config.json`).
 
@@ -128,7 +140,7 @@ If there are several backups, use the one quill named when it last moved your no
 
 ## For scripts
 
-- **`--json`**: `list`, `find`, `show` and `config` print JSON. Notes have the keys `id`, `title`, `body`, `tags`, `createdAt` and `updatedAt`.
+- **`--json`**: `list`, `find`, `show` and `config` print JSON. Notes have the keys `id`, `title`, `body`, `tags`, `createdAt`, `updatedAt`, `notebook` (a path such as `Work/API`, or `null`), `favorite`, `pinned` and `archivedAt`. `quill notebook --json` and `quill tag --json` print names with their number of notes.
 
   ```bash
   quill list --json | jq '.[].title'

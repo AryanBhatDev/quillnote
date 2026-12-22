@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
 import { fakeEditor } from "./edit-scenarios.js";
-import { quill, seed, tempDir } from "./helpers.js";
+import { quill, seed, tempDir, with02Keys } from "./helpers.js";
 import { note } from "./scenarios.js";
 import { KEY, terminal, type TerminalOptions } from "./terminal.js";
 
@@ -12,7 +12,7 @@ async function tui(notes: Note[], options: TerminalOptions = {}) {
   const dir = await tempDir();
   seed(dir, notes);
   const t = await terminal(["--classic"], { ...options, env: { NOTE_DIR: dir, ...options.env } });
-  const stored = async (): Promise<Note[]> => JSON.parse((await quill(["list", "--json"], { env: { NOTE_DIR: dir } })).stdout);
+  const stored = async (): Promise<Note[]> => with02Keys(JSON.parse((await quill(["list", "--json"], { env: { NOTE_DIR: dir } })).stdout));
   return Object.assign(t, { dir, stored });
 }
 
