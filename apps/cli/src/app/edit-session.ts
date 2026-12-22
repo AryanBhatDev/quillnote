@@ -25,6 +25,9 @@ export class EditSession {
   #note: OpenNote;
   /** The text as last saved, so undoing back to it writes nothing. */
   #onDisk: string;
+  #titleOnDisk: string;
+  /** The title it had when editing started, which an empty one goes back to. */
+  readonly #firstTitle: string;
   #read: (() => string) | undefined;
   #edits = 0;
   #saved = 0;
@@ -39,6 +42,7 @@ export class EditSession {
   ) {
     this.#note = note;
     this.#onDisk = note.body;
+    this.#titleOnDisk = this.#firstTitle = note.title;
   }
 
   get id(): string {
@@ -73,6 +77,12 @@ export class EditSession {
     this.onChange(this);
   }
 
+  /** The title was edited. */
+  retitle(title: string): void {
+    this.#note = { ...this.#note, title: title.trim() || this.#firstTitle };
+    this.edited();
+  }
+
   /** Saves now. Resolves to whether everything is on disk. */
   async flush(): Promise<boolean> {
     await this.#saving;
@@ -105,11 +115,12 @@ export class EditSession {
     const { id, revision, title, tags, body } = this.note;
     try {
       // An edit that changed nothing, or was undone.
-      if (body === this.#onDisk) return this.#savedUpTo(edits);
+      if (body === this.#onDisk && title === this.#titleOnDisk) return this.#savedUpTo(edits);
       const { conflict, ...saved } = await this.saver.save({ id, revision }, { title, tags, body });
       this.#note = { ...this.#note, ...saved };
       if (conflict) this.copied = { from: id, why: conflict };
       this.#onDisk = body;
+      this.#titleOnDisk = title;
       this.#savedUpTo(edits);
     } catch (error) {
       this.problem = error instanceof QuillError ? error : new QuillError(`Saving failed: ${String(error)}`, "quill keeps trying.");

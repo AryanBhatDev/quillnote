@@ -7,7 +7,7 @@ import { seed, tempDir } from "./helpers.js";
 import { KEY, terminal } from "./terminal.js";
 
 const SIZES = [[80, 24], [100, 30], [120, 40]] as const;
-const CTRL = { a: "\x01", v: "\x16", x: "\x18", y: "\x19", z: "\x1a", right: "\x1b[1;5C", end: "\x1b[1;5F", home: "\x1b[1;5H" };
+const CTRL = { a: "\x01", t: "\x14", v: "\x16", x: "\x18", y: "\x19", z: "\x1a", right: "\x1b[1;5C", end: "\x1b[1;5F", home: "\x1b[1;5H" };
 const SHIFT = { left: "\x1b[1;2D", right: "\x1b[1;2C" };
 const DELETE = "\x1b[3~";
 const pasted = (text: string) => `\x1b[200~${text}\x1b[201~`;
@@ -120,6 +120,53 @@ describe("writing in the editor", () => {
     await t.press("e", ..."one", CTRL.y, ..."two", CTRL.z, KEY.ctrlC);
     await t.result;
     expect(body(dir)).toBe("one");
+  });
+
+  it.each(SIZES)("%i×%i: the title is over the text, and is edited and saved like it", async (columns, rows) => {
+    const { t, dir } = await open([note(1), note(2)], { columns, rows });
+    await t.press("e");
+    await t.waitFor("esc done");
+    // Up from the first line, or ctrl+t from anywhere.
+    await t.press(KEY.up, CTRL.end, ..." renamed");
+    await t.waitFor("Title 1 renamed");
+    await t.waitFor("enter text");
+    await t.waitFor(/Note · saved/);
+    expect(saved(dir)[0]).toMatchObject({ title: "Title 1 renamed", body: "Text of 1", tags: ["work"] });
+    await t.press(KEY.enter, ..."More. ", CTRL.t, CTRL.z, pasted("x\ny"));
+    await t.press(KEY.escape);
+    // The list has it once it's saved.
+    await t.waitFor(/› Title 1 x y/);
+    expect(saved(dir)[0]).toMatchObject({ title: "Title 1 x y", body: "More. Text of 1" });
+    await t.press("q");
+    await t.result;
+  });
+
+  it("an empty title keeps the one the note had, and one that's too long says why nothing is saved", async () => {
+    const { t, dir } = await open([note(1)]);
+    await t.press("e", CTRL.t, CTRL.a, KEY.backspace);
+    await t.waitFor(/Note · saved/);
+    expect(saved(dir)[0]!.title).toBe("Title 1");
+    await t.press(pasted("x".repeat(201)));
+    await t.waitFor("The title is 201 characters long; the limit is 200.");
+    await t.press(KEY.backspace);
+    await t.waitFor(/Note · saved/);
+    expect(saved(dir)[0]!.title).toBe("x".repeat(200));
+    await t.press(KEY.ctrlC);
+    expect((await t.result).stderr).toBe("");
+  });
+
+  it("wraps a very long line anywhere, because wrapping it by words takes too long for a key", async () => {
+    const { t } = await open([note(1, "abcdef ".repeat(40_000)), note(2, "abcdef ".repeat(400))]);
+    await t.press("e");
+    await t.waitFor("esc done");
+    await t.waitFor(/(abcdef ){5}abc/);
+    await t.press(KEY.escape);
+    await t.waitFor("tab next pane");
+    await t.press("h", "j", "e");
+    await t.waitFor("esc done");
+    expect(t.screen()).not.toMatch(/(abcdef ){5}abc/);
+    await t.press(KEY.ctrlC);
+    await t.result;
   });
 
   it("E opens the user's own editor, with what was just typed", async () => {

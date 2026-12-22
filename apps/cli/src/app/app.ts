@@ -38,6 +38,7 @@ export interface TextArea {
   redo(): boolean;
   cut(): string;
   paste(text: string): void;
+  focus(): void;
 }
 
 /** What the footer shows instead of the keys: an outcome, or a problem with what to do about it. */
@@ -83,8 +84,9 @@ export class App {
   search: Search | undefined;
   /** The note in the editor. */
   editing: EditSession | undefined;
-  /** On screen while editing, once it has been drawn. */
+  /** The text area the keys go to: the text's, or the title's. On screen while editing, once it has been drawn. */
   area: TextArea | undefined;
+  #fields: { text: TextArea; title: TextArea } | undefined;
   /** The line the cursor is on, and how many there are. */
   cursor = { line: 1, lines: 1 };
   message: Message | undefined;
@@ -143,7 +145,7 @@ export class App {
   }
   /** What the keys go to. */
   get context(): Context {
-    if (this.editing) return "editor";
+    if (this.editing) return this.area && this.area === this.#fields?.title ? "title" : "editor";
     if (this.search?.typing) return "search";
     return this.focus === "note" ? "preview" : this.focus;
   }
@@ -281,20 +283,31 @@ export class App {
     this.#changed();
     void session.flush().then(() => this.#settle(session));
   }
-  /** The text area is on screen and has the text. */
-  attach(area: TextArea): void {
+  /** The text areas are on screen and have the text and the title. */
+  attach(text: TextArea, title: TextArea): void {
     const session = this.editing;
     if (!session) return;
-    this.area = area;
-    area.onEdit = () => session.edited();
-    session.attach(() => area.plainText);
+    this.#fields = { text, title };
+    this.area = text;
+    text.onEdit = () => session.edited();
+    title.onEdit = () => session.retitle(title.plainText);
+    session.attach(() => text.plainText);
+    text.focus();
   }
-  /** The text area is about to go, so the text has to be read now. */
-  detach(area = this.area): void {
-    if (!area || this.area !== area) return;
-    area.onEdit = undefined;
-    this.area = undefined;
+  /** The text areas are about to go, so the text has to be read now. */
+  detach(area = this.#fields?.text): void {
+    const fields = this.#fields;
+    if (!fields || fields.text !== area) return;
+    fields.text.onEdit = fields.title.onEdit = undefined;
+    this.#fields = this.area = undefined;
     this.editing?.detach();
+  }
+  /** Moves the keys to the title or the text. */
+  editField(name: "text" | "title"): void {
+    if (!this.#fields) return;
+    this.area = this.#fields[name];
+    this.area.focus();
+    this.#changed();
   }
   cursorAt(line: number, lines: number): void {
     if (line === this.cursor.line && lines === this.cursor.lines) return;
@@ -426,7 +439,7 @@ export class App {
   /** Says where text is that couldn't be saved at an earlier time. */
   remindOf(files: readonly string[]): void {
     const [file] = files;
-    if (!file || this.#listeners.size === 0) return;
+    if (!file) return;
     const room = this.layout.width - 2;
     const text = files.length === 1 ? "Unsaved changes are in this file until you delete it:" : `Unsaved changes are in ${files.length} files until you delete them. The first:`;
     // The path has to be there whole, over both lines if it takes them.

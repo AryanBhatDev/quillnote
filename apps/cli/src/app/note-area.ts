@@ -16,9 +16,22 @@ const KEYS: KeyBinding[] = [
   { name: "a", ctrl: true, action: "select-all" },
 ];
 const INDENT = "  ";
+/** OpenTUI wraps the cursor's whole line again on each key. By words that's 10 ms at 1 MB, five times as long as by letters. */
+const LONG_LINE = 200_000;
+/** How to wrap `text`. */
+export const wrapFor = (text: string): "word" | "char" => {
+  for (let from = 0; text.length - from > LONG_LINE; ) {
+    const end = text.indexOf("\n", from);
+    if (end < 0 || end - from > LONG_LINE) return "char";
+    from = end + 1;
+  }
+  return "word";
+};
 
 /** What an edit was, to decide whether it joins the one before it. Undefined never joins. */
 type Kind = "word" | "space" | "backspace" | "delete" | undefined;
+
+type NoteAreaOptions = ConstructorParameters<typeof TextareaRenderable>[1] & { singleLine?: boolean };
 
 /**
  * OpenTUI's text area, which owns the note's text, plus what it lacks: undo in
@@ -27,6 +40,10 @@ type Kind = "word" | "space" | "backspace" | "delete" | undefined;
 export class NoteArea extends TextareaRenderable {
   /** Called after each edit, undo and redo, sometimes twice. */
   onEdit: (() => void) | undefined;
+  /** Called for Up on the first row, where there's nowhere to go. */
+  onTop: (() => void) | undefined;
+  /** For a title: no new lines. */
+  readonly #singleLine: boolean;
   /** How many of OpenTUI's undo points make up each of our steps. */
   readonly #undo: number[] = [];
   readonly #redo: number[] = [];
@@ -34,15 +51,18 @@ export class NoteArea extends TextareaRenderable {
   /** Set by undo and redo, which a key can lead to, so they don't count as edits of their own. */
   #stepped = false;
 
-  constructor(...[context, options]: ConstructorParameters<typeof TextareaRenderable>) {
+  constructor(context: ConstructorParameters<typeof TextareaRenderable>[0], { singleLine = false, ...options }: NoteAreaOptions) {
     // The cursor is between two characters, so a selection ends before the one after it.
     super(context, { ...options, keyBindings: KEYS, selectionOccupancy: "boundary", cursorStyle: { style: "line", blinking: true } });
+    this.#singleLine = singleLine;
     // Comes a moment after the edit. It's never wrong, so no edit can go unsaved.
     this.editBuffer.on("content-changed", () => this.onEdit?.());
   }
 
   override handleKeyPress(key: KeyEvent): boolean {
     const plain = !key.ctrl && !key.meta && !key.option && !key.super && !key.hyper;
+    if (this.#singleLine && plain && ["return", "kpenter", "linefeed", "tab"].includes(key.name)) return false;
+    if (this.onTop && plain && key.name === "up" && !key.shift && !this.hasSelection() && this.visualCursor.visualRow === 0) return this.onTop(), true;
     if (plain && key.name === "tab" && !key.shift) return this.#edit(undefined, true, () => (this.insertText(INDENT), true));
     const types = plain && key.sequence !== "" && !/^[\0-\x1f\x7f]/.test(key.sequence);
     const newline = plain && ["return", "kpenter", "linefeed"].includes(key.name);
@@ -55,11 +75,13 @@ export class NoteArea extends TextareaRenderable {
     return this.#edit(kind, inserts, () => super.handleKeyPress(key));
   }
   override handlePaste(event: PasteEvent): void {
+    if (this.#singleLine) return this.paste(new TextDecoder().decode(event.bytes));
     this.#edit(undefined, event.bytes.length > 0, () => super.handlePaste(event));
   }
   /** Puts `text` at the cursor, or in place of the selection, as one step. */
   paste(text: string): void {
-    const clean = text.replace(/\r\n?/g, "\n").replace(/[\0-\x08\x0b-\x1f\x7f]/g, "");
+    const lines = text.replace(/\r\n?/g, "\n");
+    const clean = (this.#singleLine ? lines.trim().replace(/\s*\n\s*/g, " ") : lines).replace(/[\0-\x08\x0b-\x1f\x7f]/g, "");
     if (clean) this.#edit(undefined, true, () => this.insertText(clean));
   }
   cut(): string {
@@ -108,6 +130,7 @@ export class NoteArea extends TextareaRenderable {
       if (this.cursorOffset !== offset || this.hasSelection()) this.#last = undefined;
       return result;
     }
+    if (after.col > LONG_LINE && this.wrapMode === "word") this.wrapMode = "char";
     const joins = !replaces && kind !== undefined && this.#undo.length > 0 && (kind === this.#last || (kind === "space" && this.#last === "word"));
     if (joins) this.#undo[this.#undo.length - 1]! += points;
     else this.#undo.push(points);

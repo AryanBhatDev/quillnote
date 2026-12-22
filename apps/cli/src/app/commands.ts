@@ -4,11 +4,14 @@ import type { App } from "./app.js";
  * What the keys go to: a pane, or something that takes them over, such as a
  * text field. A new one starts with no keys, so it can't set off what's under it.
  */
-export type Context = "notebooks" | "notes" | "preview" | "search" | "editor";
+export type Context = "notebooks" | "notes" | "preview" | "search" | "editor" | "title";
 type Keys = Partial<Record<Context, readonly string[]>>;
 
 /** The same keys in every pane. */
 const panes = (...keys: string[]): Keys => ({ notebooks: keys, notes: keys, preview: keys });
+
+/** The same keys in the note's text and its title. */
+const writing = (...keys: string[]): Keys => ({ editor: keys, title: keys });
 
 /**
  * Everything the user can do, once. Which key does what, and the hints in the
@@ -42,11 +45,13 @@ export const COMMANDS: readonly Command[] = [
   { id: "note.scrollUp", title: "Scroll the note up", keys: panes("K", "shift+up"), hint: (app) => scrolls(app), run: (app) => app.scrollNote(-1) },
   { id: "search.finish", title: "Keep the matches", keys: { search: ["return"] }, hint: "done", run: (app) => app.finishSearch() },
   { id: "pane.open", title: "Open", keys: { notebooks: ["return"] }, hint: "open", run: (app) => app.focusBy(1) },
-  { id: "editor.leave", title: "Stop editing", keys: { editor: ["escape"] }, hint: "done", run: (app) => app.stopEditing() },
-  { id: "editor.undo", title: "Undo", keys: { editor: ["ctrl+z"] }, hint: "undo", run: (app) => app.undo() },
-  { id: "editor.redo", title: "Redo", keys: { editor: ["ctrl+y"] }, hint: "redo", run: (app) => app.redo() },
-  { id: "editor.cut", title: "Cut", keys: { editor: ["ctrl+x"] }, hint: "cut", run: (app) => app.cut() },
-  { id: "editor.paste", title: "Paste", keys: { editor: ["ctrl+v"] }, hint: "paste", run: (app) => app.paste() },
+  { id: "editor.leave", title: "Stop editing", keys: writing("escape"), hint: "done", run: (app) => app.stopEditing() },
+  { id: "editor.title", title: "Edit the title", keys: { editor: ["ctrl+t"] }, hint: "title", run: (app) => app.editField("title") },
+  { id: "editor.text", title: "Edit the text", keys: { title: ["return", "down", "tab", "ctrl+t"] }, hint: "text", run: (app) => app.editField("text") },
+  { id: "editor.undo", title: "Undo", keys: writing("ctrl+z"), hint: "undo", run: (app) => app.undo() },
+  { id: "editor.redo", title: "Redo", keys: writing("ctrl+y"), hint: "redo", run: (app) => app.redo() },
+  { id: "editor.cut", title: "Cut", keys: writing("ctrl+x"), hint: "cut", run: (app) => app.cut() },
+  { id: "editor.paste", title: "Paste", keys: writing("ctrl+v"), hint: "paste", run: (app) => app.paste() },
   { id: "pane.next", title: "Next pane", keys: panes("tab"), hint: "next pane", run: (app) => app.focusBy(1, { around: true }) },
   { id: "pane.previous", title: "Previous pane", keys: panes("shift+tab"), run: (app) => app.focusBy(-1, { around: true }) },
   { id: "pane.right", title: "Pane to the right", keys: panes("right", "l"), run: (app) => app.focusBy(1) },
@@ -58,7 +63,7 @@ export const COMMANDS: readonly Command[] = [
   { id: "move.last", title: "Go to the bottom", keys: panes("G", "end"), run: (app) => app.move(Infinity) },
   { id: "note.editOutside", title: "Edit note in your own editor", keys: panes("E"), hint: "your editor", unavailable: needsNote, run: (app) => app.editOutside() },
   // In the editor, ctrl+c copies when text is selected.
-  { id: "quit", title: "Quit", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], editor: ["ctrl+c"] }, hint: "quit", run: (app) => (app.context === "editor" && app.copySelection() ? undefined : app.quit()) },
+  { id: "quit", title: "Quit", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], ...writing("ctrl+c") }, hint: "quit", run: (app) => (app.editing && app.copySelection() ? undefined : app.quit()) },
 ];
 
 const scrolls = (app: App) => (app.focus !== "note" && app.maxScroll > 0 ? "scroll" : undefined);

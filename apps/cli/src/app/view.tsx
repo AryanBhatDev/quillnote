@@ -11,7 +11,7 @@ import type { EditSession } from "./edit-session.js";
 import { hints, press } from "./commands.js";
 import { keyName } from "./keys.js";
 import { GAP, type Layout, MARGIN, type Pane } from "./layout.js";
-import { NoteArea } from "./note-area.js";
+import { NoteArea, wrapFor } from "./note-area.js";
 import { NotesList } from "./notes-list.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
 
@@ -238,21 +238,23 @@ function Details({ note: { id, updatedAt, tags }, width, theme }: { note: Omit<O
 /** The note in the editor. The text area owns the text: nothing here reads it or draws again when it's typed in. */
 const NoteEditor = memo(function NoteEditor({ app, session, details, width, height, theme }: { app: App; session: EditSession; details: Omit<OpenNote, "body">; width: number; height: number; theme: Theme }) {
   const area = useRef<NoteArea>(null);
-  const [text] = useState(() => session.note.body);
+  const title = useRef<NoteArea>(null);
+  const [note] = useState(() => session.note);
+  const [wrap] = useState(() => wrapFor(note.body));
   useLayoutEffect(() => {
     const mounted = area.current;
-    if (!mounted) return;
-    app.attach(mounted);
-    mounted.focus();
+    if (!mounted || !title.current) return;
+    app.attach(mounted, title.current);
+    mounted.onTop = () => app.editField("title");
     mounted.onCursorChange = ({ line }) => app.cursorAt(line + 1, mounted.lineCount);
     app.cursorAt(1, mounted.lineCount);
     return () => app.detach(mounted);
   }, [app]);
   return (
     <box flexDirection="column" width={width} height={height}>
+      <note-area ref={title} singleLine initialValue={note.title} placeholder={note.title} width={width} height={1} flexShrink={0} wrapMode="none" textColor={FOREGROUND} focusedTextColor={theme.focus.fg ?? FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" />
       <Details note={details} width={width} theme={theme} />
-      <box height={1} flexShrink={0} />
-      <note-area ref={area} initialValue={text} width={width} height={Math.max(1, height - 2)} wrapMode="word" textColor={FOREGROUND} focusedTextColor={FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" />
+      <note-area ref={area} initialValue={note.body} width={width} height={Math.max(1, height - 2)} wrapMode={wrap} textColor={FOREGROUND} focusedTextColor={FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" />
     </box>
   );
 });
