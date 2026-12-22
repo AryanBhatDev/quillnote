@@ -7,7 +7,7 @@ import { PauseIcon, PlayIcon } from "./icons";
 import { ScenePoster } from "./scene-poster";
 
 // Client-only and split out: the runtime never blocks the install box.
-const RiveCanvas = dynamic(() => import("./rive-canvas"), { ssr: false });
+const SceneCanvas = dynamic(() => import("./scene-canvas"), { ssr: false });
 
 type SceneState = "poster" | "live" | "failed";
 
@@ -125,7 +125,7 @@ export function HeroScene() {
           // Inset by the frame's 1px inset-shadow hairline, which the opaque artboard would otherwise paint over.
           <div className="scene-layer absolute inset-px overflow-hidden rounded-2xl" data-hidden={!live}>
             <SceneBoundary onError={fail}>
-              <RiveCanvas
+              <SceneCanvas
                 key={artboard}
                 artboard={artboard}
                 reduced={reduced}

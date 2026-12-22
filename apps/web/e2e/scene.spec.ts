@@ -109,6 +109,115 @@ test.describe("reduced motion", () => {
   });
 });
 
+test("a theme change repaints a paused scene, and still doesn't advance it", async ({ page }, testInfo) => {
+  const dark = testInfo.project.use.colorScheme === "dark";
+  await page.goto("/");
+  await waitForLive(page);
+  const { canvas, pause, play } = scene(page);
+  await pause.click();
+  await expect(play).toBeVisible();
+  expect(await holdsStill(canvas, 500)).toBe(true);
+  const before = await shot(canvas);
+
+  await page.emulateMedia({ colorScheme: dark ? "light" : "dark" });
+  await expect.poll(async () => (await shot(canvas)).equals(before)).toBe(false);
+  await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
+  await page.waitForTimeout(500);
+  expect(await holdsStill(canvas, 1000)).toBe(true);
+});
+
+test("the scene is drawn by a worker, which rests while the scene is scrolled out of view", async ({ page }) => {
+  await page.goto("/");
+  await waitForLive(page);
+  expect(page.workers()).toHaveLength(1);
+  const [worker] = page.workers();
+  if (!worker) return;
+  await worker.evaluate(() => {
+    const counted = globalThis as unknown as { frames: number };
+    const request = globalThis.requestAnimationFrame;
+    counted.frames = 0;
+    globalThis.requestAnimationFrame = (callback) => {
+      counted.frames += 1;
+      return request(callback);
+    };
+  });
+  const framesIn = async (ms: number) => {
+    const count = () => worker.evaluate(() => (globalThis as unknown as { frames: number }).frames);
+    const before = await count();
+    await page.waitForTimeout(ms);
+    return (await count()) - before;
+  };
+
+  await expect.poll(() => framesIn(300)).toBeGreaterThan(0);
+  await page.locator("footer").scrollIntoViewIfNeeded();
+  await expect.poll(() => framesIn(300)).toBe(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => framesIn(300)).toBeGreaterThan(0);
+});
+
+test("resizing the window keeps one canvas pixel per screen pixel", async ({ page }) => {
+  await page.goto("/");
+  await waitForLive(page);
+  const { canvas } = scene(page);
+  const viewport = page.viewportSize();
+  if (!viewport) return;
+  const sharp = () =>
+    canvas.evaluate((el: HTMLCanvasElement) => {
+      const { width, height } = el.getBoundingClientRect();
+      return el.width === Math.trunc(width * devicePixelRatio) && el.height === Math.trunc(height * devicePixelRatio);
+    });
+  await expect.poll(sharp).toBe(true);
+  const before = await canvas.evaluate((el: HTMLCanvasElement) => el.width);
+  await page.setViewportSize({ width: viewport.width > 768 ? 1000 : 330, height: viewport.height });
+  await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width)).toBeLessThan(before);
+  await expect.poll(sharp).toBe(true);
+  await expectMoving(canvas);
+
+  // A window too short for the scene hides it; it comes back at full size.
+  await page.setViewportSize({ width: viewport.width, height: 400 });
+  await expect(canvas).toBeHidden();
+  await page.setViewportSize(viewport);
+  await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width)).toBe(before);
+  await expectMoving(canvas);
+});
+
+for (const [reason, breakWorker] of [
+  ["can't draw from a worker", () => Reflect.deleteProperty(window, "OffscreenCanvas")],
+  [
+    "fails to start the worker",
+    () => {
+      window.Worker = class extends EventTarget {
+        onerror?: (event: Event) => void;
+        constructor() {
+          super();
+          setTimeout(() => this.onerror?.(new Event("error")));
+        }
+        postMessage() {}
+        terminate() {}
+      } as unknown as typeof Worker;
+    },
+  ],
+] as const) {
+  test(`a browser that ${reason} draws the scene on the page`, async ({ page }) => {
+    await page.addInitScript(breakWorker);
+    await page.goto("/");
+    await waitForLive(page);
+    const { canvas, pause, play } = scene(page);
+    expect(page.workers()).toHaveLength(0);
+    await expectMoving(canvas);
+    await pause.click();
+    await expect(play).toBeVisible();
+    expect(await holdsStill(canvas, 1000)).toBe(true);
+  });
+}
+
+test("a processor that can't run rive.wasm gets the fallback build", async ({ page }) => {
+  await page.route("**/rive.wasm", (route) => route.abort());
+  await page.goto("/");
+  await waitForLive(page);
+  await expectMoving(scene(page).canvas);
+});
+
 for (const asset of ["/cli.riv", "/rive.wasm"]) {
   test(`if ${asset} fails to load, the drawn placeholder stays`, async ({ page }, testInfo) => {
     await page.route(`**${asset}`, (route) => route.abort());
