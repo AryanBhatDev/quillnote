@@ -354,14 +354,41 @@ it("a save 0.2 was killed in the middle of is undone, as 0.2 would", async () =>
   expect(byId(await read02(join(dir, "notes.0.2-backup.db")))).toEqual(byId(notes));
 });
 
-it("the notes view opens after the notes are moved", async () => {
-  const { home, notes } = await from02("notes.json");
-  const t = await terminal([], { home });
-  await t.waitFor("Move your");
-  await t.press("y");
-  await t.waitFor(notes[0]!.title);
-  await t.press("q");
-  expect((await t.result).code).toBe(0);
+describe("quill with 0.2 notes in the folder", () => {
+  it("asks before the app opens, and a yes opens it with the moved notes", async () => {
+    const { home, dir, notes, sum } = await from02("notes.json");
+    const t = await terminal([], { home });
+    await t.waitFor(`Move your ${notes.length} notes from Quillnote 0.2 to the new format?`);
+    expect(t.frames()).toBe(0);
+    expect(await readdir(dir)).toEqual(["notes.json"]);
+
+    await t.press("y");
+    const screen = await t.waitFor("q quit");
+    expect(screen).not.toContain("Move your");
+    for (const { title } of notes.slice(0, 3)) expect(screen).toContain(title.slice(0, 12));
+    // Only the app has the terminal: the question is gone.
+    expect(t.mounted()).toBe(1);
+    await t.press("q");
+    const result = await t.result;
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    expect(result.stdout).toContain(`Moved ${notes.length} notes`);
+    expect(byId(await listed(dir))).toEqual(byId(notes));
+    expect(await hash(join(dir, "notes.0.2-backup.json"))).toBe(sum);
+  });
+
+  it("never opens the app after a no, and leaves the files and the terminal alone", async () => {
+    const { home, dir, sum } = await from02("notes.json");
+    const t = await terminal([], { home });
+    await t.waitFor("Move your");
+    await t.press("n");
+    const result = await t.result;
+    expect(result).toMatchObject({ code: 1, stdout: "" });
+    expect(result.stderr).toContain("Your notes weren't moved, and nothing was changed.");
+    expect(t.frames()).toBe(0);
+    expect(t.mounted()).toBe(0);
+    expect(await readdir(dir)).toEqual(["notes.json"]);
+    expect(await hash(join(dir, "notes.json"))).toBe(sum);
+  });
 });
 
 it("moves both when 0.2 left a notes.json and a notes.db, keeping both versions of a note", async () => {

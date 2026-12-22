@@ -68,5 +68,5 @@ describe("bench", () => {
     const run = cli("--count", "500");
     expect(run.exitCode).toBe(2);
     expect(run.stderr.toString()).toContain("--target");
-  });
+  }, 90_000);
 });

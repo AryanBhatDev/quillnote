@@ -2,6 +2,16 @@ import { createNote, type NewNote, type Note, type NoteChanges, type NoteSummary
 import { type Db, type Value } from "./driver.js";
 import { checkpointIfLarge, checkVersion, explain, openDatabase, transaction } from "./open.js";
 
+/** A notebook, in the order and at the depth it's shown. */
+export interface Notebook {
+  seq: number;
+  name: string;
+  /** How many notebooks it's inside. */
+  depth: number;
+  /** The notes directly in it. */
+  noteIds: ReadonlySet<string>;
+}
+
 /** A whole note, with the revision a later save has to start from. */
 export interface OpenNote extends Note {
   revision: number;
@@ -27,6 +37,8 @@ export interface Notes {
   check(): void;
   /** Every note, or those with exactly this tag. Never reads any text. */
   list(filter?: { tag?: string }): NoteSummary[];
+  /** Every notebook, each followed by the ones inside it. */
+  notebooks(): Notebook[];
   /** The notes whose id starts with `prefix`; an exact id is the only match for itself. At most `limit`, and how many there are. */
   withPrefix(prefix: string, limit: number): { total: number; notes: NoteSummary[] };
   get(id: string): OpenNote | undefined;
@@ -65,10 +77,14 @@ const RECENT = "ORDER BY notes.updated_at DESC, notes.seq";
 
 /** The queries, exported so the benchmark can print their plans. */
 export const QUERIES = {
-  list: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL ${RECENT}`,
+  // Every note's tags are read in one go: a query per note takes half the time of the whole list.
+  list: `SELECT notes.seq, notes.id, notes.title, notes.created_at, notes.updated_at FROM notes WHERE trashed_at IS NULL ${RECENT}`,
+  tags: "SELECT note_seq, path FROM note_tags JOIN tags ON tags.seq = tag_seq ORDER BY note_seq, note_tags.position",
   listTagged: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL ${TAGGED} ${RECENT}`,
   each: `SELECT ${WHOLE} WHERE trashed_at IS NULL ${RECENT}`,
   eachTagged: `SELECT ${WHOLE} WHERE trashed_at IS NULL ${TAGGED} ${RECENT}`,
+  notebooks: "SELECT seq, parent_seq, name FROM notebooks ORDER BY position, name COLLATE NOCASE",
+  inNotebooks: "SELECT id, notebook_seq FROM notes WHERE trashed_at IS NULL AND notebook_seq IS NOT NULL",
   get: `SELECT ${WHOLE} WHERE trashed_at IS NULL AND notes.id = ?`,
   prefix: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL AND id >= ? AND id < ? ${RECENT} LIMIT ?`,
   prefixCount: "SELECT count(*) AS total FROM notes WHERE trashed_at IS NULL AND id >= ? AND id < ?",
@@ -82,6 +98,16 @@ const summary = (row: Row): NoteSummary => ({
   updatedAt: row.updated_at,
 });
 const whole = (row: Row): Note => ({ ...summary(row), body: row.body });
+
+/** Runs several reads that all see the notes as they were at the first one. Unlike `transaction`, it never waits for a program that's writing. */
+function snapshot<T>(db: Db, work: () => T): T {
+  db.exec("BEGIN");
+  try {
+    return work();
+  } finally {
+    db.exec("COMMIT");
+  }
+}
 
 export function openNotes(dir: string, now: () => Date = () => new Date()): Notes {
   let db: Db | undefined;
@@ -117,7 +143,34 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
     check: () => read(undefined, () => undefined),
 
     list: ({ tag } = {}) =>
-      read([], (db) => (tag === undefined ? db.all<Row>(QUERIES.list) : db.all<Row>(QUERIES.listTagged, tag)).map(summary)),
+      read([], (db) => {
+        if (tag !== undefined) return db.all<Row>(QUERIES.listTagged, tag).map(summary);
+        return snapshot(db, () => {
+          const tags = new Map<number, string[]>();
+          for (const { note_seq, path } of db.all<{ note_seq: number; path: string }>(QUERIES.tags)) {
+            const paths = tags.get(note_seq);
+            if (paths) paths.push(path);
+            else tags.set(note_seq, [path]);
+          }
+          return db
+            .all<Omit<Row, "tags" | "body" | "revision">>(QUERIES.list)
+            .map((row) => ({ id: row.id, title: row.title, tags: tags.get(row.seq) ?? [], createdAt: row.created_at, updatedAt: row.updated_at }));
+        });
+      }),
+
+    notebooks: () =>
+      read([], (db) => {
+        const rows = db.all<{ seq: number; parent_seq: number | null; name: string }>(QUERIES.notebooks);
+        const noteIds = new Map(rows.map((row) => [row.seq, new Set<string>()]));
+        if (rows.length) {
+          for (const note of db.all<{ id: string; notebook_seq: number }>(QUERIES.inNotebooks)) noteIds.get(note.notebook_seq)?.add(note.id);
+        }
+        const inside = (parent: number | null, depth: number): Notebook[] =>
+          rows
+            .filter((row) => row.parent_seq === parent)
+            .flatMap(({ seq, name }) => [{ seq, name, depth, noteIds: noteIds.get(seq)! }, ...inside(seq, depth + 1)]);
+        return inside(null, 0);
+      }),
 
     withPrefix: (prefix, limit) =>
       read({ total: 0, notes: [] }, (db) => {

@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { chmod, copyFile, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { LICENSES, licenses } from "./licenses.js";
@@ -25,6 +27,7 @@ export type Mode = keyof typeof MODES;
 export async function compile(target: Platform, outfile: string, mode: Mode = "bytecode"): Promise<string> {
   if (mode === "aot" && target.id !== hostPlatform().id) throw new Error(`An aot build for ${target.id} has to run on ${target.id}.`);
   const { build, compile } = MODES[mode];
+  const native = await nativeLibrary(target);
   const { metafile } = await Bun.build({
     entrypoints: [join(cli, "src/bin.ts")],
     ...build,
@@ -38,13 +41,41 @@ export async function compile(target: Platform, outfile: string, mode: Mode = "b
       autoloadBunfig: false,
       ...compile,
     } as Bun.CompileBuildOptions,
-    define: { "process.env.NODE_ENV": '"production"' },
-    plugins: [inkWithoutDevtools],
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      ...(target.os === "linux" ? { "process.env.OPENTUI_LIBC": JSON.stringify(target.libc) } : {}),
+    },
+    plugins: [
+      withoutDevtools,
+      {
+        name: "OpenTUI's native library for the target",
+        // Every platform's name leads to the one library, because OpenTUI names them all in its code.
+        setup: (build) => void build.onResolve({ filter: /^@opentui\/core-(darwin|linux|win32)-/ }, () => ({ path: native })),
+      },
+    ],
   });
   await chmod(outfile, 0o755);
   if (target.os === "darwin") sign(outfile);
   if (!metafile) throw new Error("Bun didn't say which files are in the program.");
   return licenses(Object.keys(metafile.inputs));
+}
+
+/** OpenTUI's native library for `target`. pnpm installs only this machine's, so the others are fetched once into dist. */
+async function nativeLibrary(target: Platform): Promise<string> {
+  const require = createRequire(import.meta.resolve("@opentui/core"));
+  const version = (JSON.parse(await readFile(join(cli, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@opentui/core"]!;
+  const name = `@opentui/core-${target.id}`;
+  try {
+    return require.resolve(name);
+  } catch {
+    const prefix = join(cli, "dist/native", version, target.id);
+    const path = join(prefix, "node_modules", name, "index.bun.js");
+    if (!existsSync(path)) {
+      await mkdir(prefix, { recursive: true });
+      execFileSync("npm", ["install", "--prefix", prefix, "--force", "--no-audit", "--no-fund", `${name}@${version}`], { stdio: "pipe" });
+    }
+    return path;
+  }
 }
 
 /**
@@ -59,17 +90,24 @@ function sign(program: string): void {
 }
 
 /**
- * Ink turns on its own debugging when DEV=true, which people set for other
- * reasons. In a compiled program that prints an error, so take the check out.
+ * Ink and OpenTUI turn on React's debugging when DEV=true, which people set for
+ * other reasons. In a compiled program that prints an error or looks for a
+ * debugger, so take the check out.
  */
-const inkWithoutDevtools: Bun.BunPlugin = {
-  name: "ink without devtools",
+const withoutDevtools: Bun.BunPlugin = {
+  name: "without devtools",
   setup(build) {
-    build.onLoad({ filter: /\/ink\/build\/(reconciler|ink)\.js$/ }, async ({ path }) => {
+    let opentui = false;
+    build.onLoad({ filter: /\/(ink\/build\/(reconciler|ink)|@opentui\/react\/[^/]+)\.js$/ }, async ({ path }) => {
       const source = await readFile(path, "utf8");
-      const contents = source.replaceAll("process.env['DEV'] === 'true'", "false");
-      if (contents === source) throw new Error(`${path} no longer checks DEV the way this build expects.`);
+      const contents = source.replaceAll(/process\.env\[(['"])DEV\1\] === (['"])true\2/g, "false");
+      // OpenTUI's file with the check has a new name in each version, so look for it in all of them.
+      if (path.includes("/@opentui/")) opentui ||= contents !== source;
+      else if (contents === source) throw new Error(`${path} no longer checks DEV the way this build expects.`);
       return { contents, loader: "js" };
+    });
+    build.onEnd(() => {
+      if (!opentui) throw new Error("@opentui/react no longer checks DEV the way this build expects.");
     });
   },
 };

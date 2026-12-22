@@ -11,7 +11,7 @@ import { KEY, terminal, type TerminalOptions } from "./terminal.js";
 async function tui(notes: Note[], options: TerminalOptions = {}) {
   const dir = await tempDir();
   seed(dir, notes);
-  return { dir, t: await terminal([], { ...options, env: { NOTE_DIR: dir, ...options.env } }) };
+  return { dir, t: await terminal(["--classic"], { ...options, env: { NOTE_DIR: dir, ...options.env } }) };
 }
 
 const long = note({

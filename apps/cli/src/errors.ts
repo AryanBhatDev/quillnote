@@ -26,3 +26,11 @@ export class UsageError extends QuillError {
 export const ExitCode = { ok: 0, error: 1, usage: 2,
   /** Ctrl+C, as shells report it (128 + SIGINT). */
   cancelled: 130 } as const;
+
+/** The user pressed Ctrl+C at a question. `run()` prints the message and exits with 130 without saving anything. */
+export class Cancelled extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "Cancelled";
+  }
+}

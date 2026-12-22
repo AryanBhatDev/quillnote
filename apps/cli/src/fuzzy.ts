@@ -1,4 +1,4 @@
-import type { Note, NoteSummary } from "../note.js";
+import type { Note, NoteSummary } from "./note.js";
 
 /**
  * Approximate (fzf-style) matching for the TUI's search. The letters of a

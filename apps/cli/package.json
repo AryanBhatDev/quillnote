@@ -37,6 +37,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@opentui/core": "0.9.19",
+    "@opentui/react": "0.9.19",
     "@quillnote/bench": "workspace:*",
     "@quillnote/tsconfig": "workspace:*",
     "@types/bun": "^1.5.0",

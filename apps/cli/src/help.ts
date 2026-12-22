@@ -19,7 +19,7 @@ export function printHelp(out: Output, commands: readonly Command[]): void {
   out.line("quill: notes in your terminal");
   out.line();
   groups(out, [
-    ["Usage", ["quill <command> [options]"]],
+    ["Usage", columns([["quill", "Open your notes"], ["quill <command> [options]", "Run one command"], ["quill --classic", "Open the older notes view, while the new one is being finished"]])],
     ["Commands", columns(commands.map((c) => [c.usage, c.summary]))],
     ["Examples", exampleRows(out, commands.flatMap((c) => c.examples.slice(0, 1)))],
   ]);

@@ -1,0 +1,91 @@
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Terminal } from "@quillnote/bench/terminal";
+import { describe, expect, it } from "vitest";
+import { seed, tempDir } from "./helpers.js";
+
+const src = join(import.meta.dirname, "../src/bin.ts");
+const crash = join(import.meta.dirname, "fixtures/crash.ts");
+
+/** quill in a real pseudo-terminal, started by a shell that records the terminal's settings before and after. */
+async function start(program = src, { from02 = false } = {}) {
+  const home = await tempDir();
+  const dir = join(home, "notes");
+  await mkdir(dir);
+  const at = "2026-01-01T00:00:00.000Z";
+  if (from02) await copyFile(join(import.meta.dirname, "fixtures/v0.2/notes.json"), join(dir, "notes.json"));
+  else seed(dir, ["Alpha", "Beta"].map((title, i) => ({ id: `n0000${i}`, title, body: `about ${title}`, tags: [], createdAt: at, updatedAt: at })));
+  const script = join(home, "start.sh");
+  // The shell ignores the signals meant for quill, which gets its pid by replacing the inner one.
+  await writeFile(script, `stty -g > before\nsh -c 'echo $$ > pid; exec "$0" "$@"' "$@"\necho $? > code\nstty -g > after\necho THE SHELL\nsleep 60\n`);
+  const t = new Terminal(["sh", script, process.execPath, program], {
+    env: { HOME: home, XDG_CONFIG_HOME: join(home, ".config"), NOTE_DIR: dir, PATH: process.env.PATH ?? "", TERM: "xterm-256color" },
+    cwd: home,
+    columns: 100,
+    rows: 30,
+    timeout: 20_000,
+  });
+  const first = from02 ? "Move your" : "q quit";
+  await t.until(first, (screen) => screen.some((row) => row.includes(first)));
+  expect(t.fullScreen()).toBe(!from02);
+  const read = async (name: string) => (await readFile(join(home, name), "utf8")).trim();
+  return {
+    t,
+    dir,
+    signal: async (signal: NodeJS.Signals) => void process.kill(Number(await read("pid")), signal),
+    /** Waits for the shell to have the terminal back, and checks that it's as it was. */
+    async ended(): Promise<{ code: string; screen: string }> {
+      if (!t.screen().includes("THE SHELL")) await t.until("the shell", (screen) => screen.includes("THE SHELL"));
+      await t.quiet(100);
+      const result = { code: await read("code"), screen: t.screen().join("\n").trim() };
+      expect(t.fullScreen()).toBe(false);
+      expect(await read("after")).toBe(await read("before"));
+      t.kill("SIGKILL");
+      return result;
+    },
+  };
+}
+
+describe("the terminal is given back as it was", () => {
+  it.each([["q", "q"], ["Ctrl+C", "\x03"]])("after quitting with %s", async (_, key) => {
+    const { t, ended } = await start();
+    await t.sendBlind(key);
+    expect(await ended()).toEqual({ code: "0", screen: "THE SHELL" });
+  });
+
+  it("after a no to moving 0.2 notes", async () => {
+    const { t, dir, ended } = await start(src, { from02: true });
+    await t.sendBlind("n");
+    const { code, screen } = await ended();
+    expect(code).toBe("1");
+    expect(screen).toContain("Your notes weren't moved, and nothing was changed.");
+    expect(await readdir(dir)).toEqual(["notes.json"]);
+  });
+
+  it.each([["SIGTERM", "143"], ["SIGHUP", "129"], ["SIGINT", "130"]] as const)("after %s", async (signal, code) => {
+    const quill = await start();
+    await quill.signal(signal);
+    expect((await quill.ended()).code).toBe(code);
+  });
+
+  it.each([["handling a key", "j"], ["a timer", "t"], ["a promise", "r"], ["drawing", "w"]])("after a crash in %s, with a two-line error", async (_, key) => {
+    const { t, ended } = await start(crash);
+    await t.sendBlind(key);
+    const { code, screen } = await ended();
+    expect(code).toBe("1");
+    expect(screen).toBe("✗ Something went wrong: boom\n    Run the command again with --debug to see the details.\nTHE SHELL");
+  });
+});
+
+it("follows the terminal's size, and leaves nothing behind when it shrinks", async () => {
+  const { t, ended } = await start();
+  for (const [columns, rows] of [[120, 40], [80, 24], [40, 10], [100, 30]] as const) {
+    t.resize(columns, rows);
+    await t.until(`${columns}×${rows}`, (screen) => screen.length === rows && screen.slice(-2).some((row) => row.includes("q quit")) && screen[1]!.trimEnd().length === columns - 1);
+    await t.quiet(100);
+    expect(t.screen().filter((row) => row.includes("━"))).toHaveLength(1);
+    expect(t.screen().filter((row) => row.includes("q quit"))).toHaveLength(1);
+  }
+  await t.sendBlind("q");
+  await ended();
+});

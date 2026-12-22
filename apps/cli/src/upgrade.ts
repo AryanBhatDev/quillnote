@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { readConfig, type Resolved, writeConfig } from "./config.js";
 import type { Context, Env } from "./context.js";
 import { QuillError } from "./errors.js";
-import { confirmMove } from "./prompts/index.js";
 import { ASIDE_FILE, type Moved, moveNotes, oldNotes } from "./store/move.js";
 import { type Notes, openNotes } from "./store/notes.js";
 import { DB_FILE, JSON_FILE_0_2, NotMoved } from "./store/open.js";
@@ -18,6 +17,8 @@ export async function openOrMove(ctx: Context, config: Resolved): Promise<Notes>
     if (!(error instanceof NotMoved)) throw error;
     if (!ctx.interactive) throw error;
     const { count, files } = oldNotes(dir);
+    // Loaded only when asking, as every command loads this file and the prompts bring Ink.
+    const { confirmMove } = await import("./prompts/index.js");
     if (!(await confirmMove(ctx.ui, count, files))) {
       throw new QuillError(
         "Your notes weren't moved, and nothing was changed.",
