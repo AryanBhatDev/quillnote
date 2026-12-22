@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, copyFile, mkdir, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { packageName, PLATFORMS } from "../packaging/platforms.js";
@@ -52,6 +52,16 @@ describe("the quill launcher", () => {
 
     // The program's own arguments, output and exit code, untouched.
     expect(result).toEqual({ code: 7, stdout: "darwin-arm64\n<new>\n<Buy  milk>\n<>\n<$HOME>\n", stderr: "" });
+  });
+
+  it("runs the program installed by pnpm 11 and later (through a linked folder)", async () => {
+    const root = await install(["linux-arm64"], { main: "store/links/quillnote/1.0.0/node_modules/quillnote", programs: "store/links/quillnote/1.0.0/node_modules" });
+    await mkdir(join(root, "global/node_modules"), { recursive: true });
+    await symlink(join(root, "store/links/quillnote/1.0.0/node_modules/quillnote"), join(root, "global/node_modules/quillnote"));
+    await rm(join(root, "bin/quill"));
+    await script(join(root, "bin/quill"), `exec "${root}/global/node_modules/quillnote/bin/quill" "$@"`);
+
+    expect((await launch(root, "Linux aarch64", ["list"])).stdout).toBe("linux-arm64\n<list>\n");
   });
 
   it("works when started by a relative path", async () => {

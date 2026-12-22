@@ -45,17 +45,24 @@ self=$0
 [ -h "$self" ] && self=$(readlink -f "$self")
 case $self in /*) ;; *) self=$PWD/$self ;; esac
 
-# Every node_modules folder from here up, as Node looks for packages.
-for platform in $platforms; do
-  folder=${self%/bin/*}
-  while :; do
-    program=$folder/node_modules/quillnote-$platform/bin/quill
-    [ -x "$program" ] && break 2
-    [ -n "$folder" ] || break
-    folder=${folder%/*}
+# Looks in every node_modules folder from $1 up, as Node looks for packages.
+find_program() {
+  for platform in $platforms; do
+    folder=$1
+    while :; do
+      program=$folder/node_modules/quillnote-$platform/bin/quill
+      [ -x "$program" ] && return
+      [ -n "$folder" ] || break
+      folder=${folder%/*}
+    done
   done
   program=
-done
+  return 1
+}
+
+# pnpm 11 and later link this whole folder from their store, and the program is next to the real one.
+here=${self%/bin/*}
+find_program "$here" || find_program "$(cd "$here" && pwd -P)"
 
 [ -n "$program" ] ||
   fail "The part of Quillnote for this system (quillnote-${platforms%% *}) isn't installed." \
