@@ -105,10 +105,10 @@ describe("writing in the editor", () => {
     };
     await t.press("e", ..."one two three", KEY.backspace, KEY.backspace, pasted("X\nY"));
     await t.press(CTRL.z);
+    await t.waitFor(/one two thr +$/m);
     await t.press(CTRL.z);
-    await t.press(CTRL.z, CTRL.z, CTRL.y);
     await t.waitFor("one two three");
-    await t.press(CTRL.z);
+    await t.press(CTRL.z, CTRL.z, CTRL.y);
     await t.waitFor(/Note · saved/);
     expect(await now()).toBe("one two ");
     await t.press(KEY.ctrlC);
@@ -119,7 +119,10 @@ describe("writing in the editor", () => {
     const editor = join(await tempDir(), "editor");
     await writeFile(editor, `#!/bin/sh\n/bin/echo outside >> "$1"\n`, { mode: 0o755 });
     const { t, dir } = await open([note(1, "")], { env: { EDITOR: editor } });
-    await t.press("e", ..."inside", KEY.escape, "E");
+    await t.press("e", ..."inside", KEY.escape);
+    // Any sooner, and the terminal means alt+E.
+    await t.waitFor("tab next pane");
+    await t.press("E");
     await t.waitFor("✓ Saved n00001");
     expect(body(dir)).toBe("inside\noutside");
     await t.press("q");
@@ -214,13 +217,16 @@ class Model {
   #range = () => (this.anchor === undefined || this.anchor === this.at ? undefined : ([Math.min(this.at, this.anchor), Math.max(this.at, this.anchor)] as const));
   insert(text: string, kind: string) {
     const range = this.#range();
-    this.#put(...(range ?? [this.at, this.at]), text, range ? "" : kind);
+    if (range) this.#last = "";
+    this.#put(...(range ?? [this.at, this.at]), text, kind);
   }
   erase(by: 1 | -1) {
     const range = this.#range();
-    if (range) return this.#put(...range, "", "");
+    const kind = by < 0 ? "backspace" : "delete";
+    if (range) this.#last = "";
+    if (range) return this.#put(...range, "", kind);
     const to = this.#next(by);
-    if (to !== this.at) this.#put(Math.min(to, this.at), Math.max(to, this.at), "", by < 0 ? "backspace" : "delete");
+    if (to !== this.at) this.#put(Math.min(to, this.at), Math.max(to, this.at), "", kind);
   }
   move(by: 1 | -1, select: boolean) {
     const range = this.#range();

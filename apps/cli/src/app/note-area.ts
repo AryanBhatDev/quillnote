@@ -35,7 +35,8 @@ export class NoteArea extends TextareaRenderable {
   #stepped = false;
 
   constructor(...[context, options]: ConstructorParameters<typeof TextareaRenderable>) {
-    super(context, { ...options, keyBindings: KEYS });
+    // The cursor is between two characters, so a selection ends before the one after it.
+    super(context, { ...options, keyBindings: KEYS, selectionOccupancy: "boundary", cursorStyle: { style: "line", blinking: true } });
     // Comes a moment after the edit. It's never wrong, so no edit can go unsaved.
     this.editBuffer.on("content-changed", () => this.onEdit?.());
   }
@@ -44,9 +45,12 @@ export class NoteArea extends TextareaRenderable {
     const plain = !key.ctrl && !key.meta && !key.option && !key.super && !key.hyper;
     if (plain && key.name === "tab" && !key.shift) return this.#edit(undefined, true, () => (this.insertText(INDENT), true));
     const types = plain && key.sequence !== "" && !/^[\0-\x1f\x7f]/.test(key.sequence);
-    const inserts = types || (plain && ["return", "kpenter", "linefeed"].includes(key.name));
+    const newline = plain && ["return", "kpenter", "linefeed"].includes(key.name);
+    // OpenTUI's own new line leaves the selected text where it is.
+    if (newline && this.hasSelection()) return this.#edit(undefined, true, () => (this.insertText("\n"), true));
+    const inserts = types || newline;
     const kind = types ? (key.sequence === " " ? "space" : "word") : plain && (key.name === "backspace" || key.name === "delete") ? key.name : undefined;
-    return this.#edit(this.hasSelection() ? undefined : kind, inserts, () => super.handleKeyPress(key));
+    return this.#edit(kind, inserts, () => super.handleKeyPress(key));
   }
   override handlePaste(event: PasteEvent): void {
     this.#edit(undefined, event.bytes.length > 0, () => super.handlePaste(event));
@@ -90,7 +94,8 @@ export class NoteArea extends TextareaRenderable {
     const { offset } = this.logicalCursor;
     const lines = this.lineCount;
     // OpenTUI undoes typing over a selection in two steps.
-    const points = inserts && this.hasSelection() ? 2 : 1;
+    const replaces = this.hasSelection();
+    const points = inserts && replaces ? 2 : 1;
     const { row, col } = this.editBuffer.getEOL();
     const result = work();
     if (this.#stepped) return result;
@@ -100,7 +105,7 @@ export class NoteArea extends TextareaRenderable {
       if (this.cursorOffset !== offset || this.hasSelection()) this.#last = undefined;
       return result;
     }
-    const joins = kind !== undefined && this.#undo.length > 0 && (kind === this.#last || (kind === "space" && this.#last === "word"));
+    const joins = !replaces && kind !== undefined && this.#undo.length > 0 && (kind === this.#last || (kind === "space" && this.#last === "word"));
     if (joins) this.#undo[this.#undo.length - 1]! += points;
     else this.#undo.push(points);
     this.#last = kind;
