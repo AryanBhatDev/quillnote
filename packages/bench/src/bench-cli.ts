@@ -1,11 +1,11 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { cpus, release, totalmem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { SIZES } from "./collection.ts";
 import { load, maxLoad } from "./load.ts";
 import { floor, measure } from "./measure.ts";
-import { markdown, type Report } from "./report.ts";
+import { certainlyOver, markdown, type Report } from "./report.ts";
 import { size } from "./size.ts";
 import { readTarget } from "./target.ts";
 
@@ -17,6 +17,7 @@ const USAGE = `Measures a Quillnote program in a real terminal.
   --count <n>      notes in the collection; repeat for more (default ${SIZES.join(", ")})
   --out <folder>   where to write results.json and report.md (default results)
   --label <text>   a note for the report, e.g. "x64 under emulation: not evidence of speed"
+  --check <file>   fail when even the best time, or the memory, is over a limit; the file lists known failures with their tickets
   --quick          few repeats: checks that everything runs, not how fast it is
   --busy-ok        start even when the machine is busy; the report is then marked provisional
   --max-load <n>   the highest 1-minute load to start under (default ${maxLoad()} on this machine)
@@ -31,6 +32,7 @@ const { values } = parseArgs({
     label: { type: "string" },
     "busy-ok": { type: "boolean", default: false },
     "max-load": { type: "string" },
+    check: { type: "string" },
     quick: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
@@ -85,4 +87,11 @@ for (const path of values.target) {
   }
 }
 console.log(`\n${markdown(report)}`);
+if (values.check) {
+  const result = certainlyOver(report, JSON.parse(await readFile(values.check, "utf8")) as Record<string, string>);
+  for (const line of result.known) console.log(`known   ${line}`);
+  for (const name of result.fixed) console.log(`better  ${name}: within its limit in this run, though ${values.check} lists it`);
+  for (const line of result.failures) console.error(`OVER    ${line}`);
+  failures.push(...result.failures);
+}
 process.exit(failures.length ? 1 : 0);

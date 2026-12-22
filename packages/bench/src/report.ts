@@ -23,6 +23,39 @@ function limitFor(scenario: string): { median?: number; worst?: number } {
   return LIMITS.open;
 }
 
+/**
+ * What a shared, noisy machine can prove: if even the best of many tries is
+ * over a limit, the program is too slow, whatever else was running. Medians and
+ * worst times are judged on the reference machine. Memory is compared as it is.
+ *
+ * `known` maps a check ("startup", "search", "memory") to the ticket that will
+ * bring it under its limit. Those are listed but aren't failures.
+ */
+export function certainlyOver({ runs }: Pick<Report, "runs">, known: Record<string, string>): { failures: string[]; known: string[]; fixed: string[] } {
+  const over = new Map<string, string>();
+  const checked = new Set<string>();
+  const check = (name: string, isOver: boolean, text: string) => {
+    checked.add(name);
+    if (isOver) over.set(name, `${name}: ${text}`);
+  };
+  const time = (name: string, { best }: Stats, { median = Infinity, worst = Infinity }: { median?: number; worst?: number }) => {
+    const limit = Math.min(median, worst);
+    check(name, !(best < limit), `the best time was ${ms(best)} ms, and the limit is ${limit} ms`);
+  };
+  for (const run of runs) {
+    time("startup", run.startup.ms, LIMITS.startup);
+    time("first key", run.startup.firstKey, { worst: LIMITS.key.worst });
+    for (const s of run.scenarios) time(s.name, s.ms, limitFor(s.name));
+    check("memory", !(run.memory.peakRss < LIMITS.memory), `the peak was ${mb(run.memory.peakRss)}, and the limit is ${mb(LIMITS.memory)}`);
+  }
+  const entries = [...over];
+  return {
+    failures: entries.filter(([name]) => !known[name]).map(([, text]) => text),
+    known: entries.filter(([name]) => known[name]).map(([name, text]) => `${text} (${known[name]})`),
+    fixed: Object.keys(known).filter((name) => checked.has(name) && !over.has(name)),
+  };
+}
+
 const ms = (value: number) => (value < 10 ? value.toFixed(2) : value.toFixed(0));
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
 const load = (values: number[]) => values[0]!.toFixed(1);

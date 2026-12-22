@@ -1,0 +1,7 @@
+{
+  "startup": "#38 replaces the Ink notes view, #35 the store",
+  "first key": "#38 replaces the Ink notes view",
+  "move": "#38 replaces the Ink notes view",
+  "memory": "#35 stops loading every note, #38 replaces the Ink notes view",
+  "search": "#37 adds full-text search"
+}

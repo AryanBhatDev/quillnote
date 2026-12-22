@@ -1,4 +1,5 @@
-import { chmod, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { chmod, copyFile, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { hostPlatform, packageName, type Platform, PLATFORMS, platform } from "./platforms.js";
@@ -39,6 +40,18 @@ export async function compile(target: Platform, outfile: string, mode: Mode = "b
     plugins: [inkWithoutDevtools],
   });
   await chmod(outfile, 0o755);
+  if (target.os === "darwin") sign(outfile);
+}
+
+/**
+ * Bun's own signature is still on an Intel Mac program, and no longer matches
+ * it, which macOS can refuse to run. Signing needs a Mac, so a build made
+ * elsewhere is only good for tests; release.ts checks.
+ */
+function sign(program: string): void {
+  if (process.platform !== "darwin") return;
+  execFileSync("codesign", ["--force", "--sign", "-", program], { stdio: "pipe" });
+  execFileSync("codesign", ["--verify", "--strict", program], { stdio: "pipe" });
 }
 
 /**
@@ -103,6 +116,9 @@ export async function buildPackages(platforms: readonly Platform[], mode: Mode =
   await copyFile(join(cli, "README.md"), join(main, "README.md"));
   await copyFile(join(cli, "bin/quill"), join(main, "bin/quill"));
   await chmod(join(main, "bin/quill"), 0o755);
+  // So that bin/quill finds the programs here as it does once installed, and can be run in place.
+  await rm(join(out, "node_modules"), { force: true });
+  await symlink(".", join(out, "node_modules"));
   return [...folders, main];
 }
 

@@ -12,7 +12,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test:docker": "scripts/test-docker.sh",
-    "test:pack": "scripts/test-pack.sh"
+    "test:pack": "pnpm --filter quillnote test:install"
   },
   "devDependencies": {
     "turbo": "^2.11.14"
