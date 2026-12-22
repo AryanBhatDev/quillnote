@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { fakeEditor } from "./edit-scenarios.js";
 import { quill, seed, tempDir } from "./helpers.js";
 import { note } from "./scenarios.js";
-import { terminal } from "./terminal.js";
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", "v0.2", name);
 
@@ -27,7 +26,7 @@ async function from02(file: "notes.json" | "notes.db") {
 }
 
 describe.each(["notes.json", "notes.db"] as const)("a folder with 0.2 notes in %s", (file) => {
-  it("is refused by every command that uses notes, and nothing in it changes", async () => {
+  it("without a terminal, is refused by every command that uses notes, and nothing in it changes", async () => {
     const { home, dir, config } = await from02(file);
     const before = await contents(dir);
     const settings = await readFile(config, "utf8");
@@ -35,7 +34,7 @@ describe.each(["notes.json", "notes.db"] as const)("a folder with 0.2 notes in %
 
     for (const args of [
       ["list"], ["list", "--json"], ["list", "--tag", "home"], ["find", "a"], ["find", "a", "--json"], ["show", id], ["new", "Hello"],
-      ["edit", id], ["rm", id, "--yes"], ["migrate", "--to", "sqlite"], ["migrate", "--to", "json"],
+      ["edit", id], ["rm", id, "--yes"], ["migrate", "--to", "json"],
       ["config", "--format", "sqlite"], ["config", "--format", "json"], [],
     ]) {
       const result = await quill(args, { home, env: { EDITOR: fakeEditor("write") } });
@@ -43,26 +42,13 @@ describe.each(["notes.json", "notes.db"] as const)("a folder with 0.2 notes in %
         code: 1,
         stdout: "",
         stderr:
-          `  ✗ ${join(dir, file)} has notes from Quillnote 0.2, which this version can't open yet.\n` +
-          "    Nothing was changed. Keep using them with npm install -g quillnote@0.2.\n",
+          `  ✗ ${join(dir, file)} has notes from Quillnote 0.2, which have to be moved to the new format first.\n` +
+          "    Nothing was changed. Run quill migrate --to sqlite to move them, or go back with npm install -g quillnote@0.2.\n",
       });
     }
 
     expect(await contents(dir)).toEqual(before);
     expect(await readFile(config, "utf8")).toBe(settings);
-  });
-
-  it("is refused by the notes view before it opens", async () => {
-    const { home, dir } = await from02(file);
-    const before = await contents(dir);
-
-    const t = await terminal([], { home });
-    const result = await t.result;
-
-    expect(t.screen()).toBe("");
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain("has notes from Quillnote 0.2");
-    expect(await contents(dir)).toEqual(before);
   });
 
   it("can still be picked with config --dir, which keeps the format 0.2 needs to find them", async () => {

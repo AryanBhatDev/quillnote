@@ -76,8 +76,8 @@ class Quill {
   }
 
   /** Opens the program in a pseudo-terminal. */
-  open(args: string[] = [], { env = {}, columns = 100, rows = 30 }: { env?: Record<string, string>; columns?: number; rows?: number } = {}): Terminal {
-    const terminal = new Terminal([this.program, ...args], { env: { ...this.env, ...env }, cwd: this.home, columns, rows, timeout: 30_000 });
+  open(args: string[] = [], { env = {}, cwd = this.home, columns = 100, rows = 30 }: { env?: Record<string, string>; cwd?: string; columns?: number; rows?: number } = {}): Terminal {
+    const terminal = new Terminal([this.program, ...args], { env: { ...this.env, ...env }, cwd, columns, rows, timeout: 30_000 });
     this.#terminals.push(terminal);
     return terminal;
   }
@@ -220,6 +220,14 @@ export const checks: Check[] = [
       const { stderr } = await quill.run(["new", "Here"], { cwd: project, env: { DEV: "true" } });
       assert.equal(stderr, "");
       assert.equal((await quill.json(["list"])).length, 1);
+
+      const t = quill.open([], { cwd: project, env: { DEV: "true" } });
+      await see(t, "the note", has("Here"));
+      await t.quiet(300);
+      assert.ok(!t.screen().some((row) => /devtools/i.test(row)), t.screen().join("\n"));
+      await t.sendBlind("q");
+      assert.equal(await t.exit(), 0);
+      assert.ok(!t.screen().some((row) => /devtools/i.test(row)), t.screen().join("\n"));
     },
   },
   {

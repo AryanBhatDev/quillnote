@@ -8,8 +8,9 @@ import { Cancelled, ExitCode, QuillError, UsageError } from "./errors.js";
 import pkg from "../package.json" with { type: "json" };
 import { printCommandHelp, printHelp } from "./help.js";
 import { closest } from "./suggest.js";
-import { type Notes, openNotes } from "./store/notes.js";
 import type { OpenScreen } from "./app/screen.js";
+import type { Notes } from "./store/notes.js";
+import { openOrMove } from "./upgrade.js";
 import { output, useColor } from "./ui/format.js";
 import type { Renderer, Ui } from "./ui/kit/index.js";
 
@@ -55,7 +56,7 @@ export async function run(options: RunOptions): Promise<number> {
     interactive,
     ui,
     cwd: options.cwd,
-    store: async () => (notes ??= openNotes((await resolveConfig(options.env, options.cwd, setup)).dir)),
+    store: async () => (notes ??= await openOrMove(ctx, await resolveConfig(options.env, options.cwd, setup))),
   };
 
   try {

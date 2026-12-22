@@ -4,6 +4,7 @@ import { chmod, copyFile, mkdir, readFile, rm, stat, symlink, writeFile } from "
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { LICENSES, licenses } from "./licenses.js";
 import { hostPlatform, packageName, type Platform, PLATFORMS, platform } from "./platforms.js";
 
 const cli = join(import.meta.dirname, "..");
@@ -22,17 +23,18 @@ export const MODES = {
 } as const;
 export type Mode = keyof typeof MODES;
 
-/** Compiles the program for `target` into `outfile`. */
-export async function compile(target: Platform, outfile: string, mode: Mode = "bytecode"): Promise<void> {
+/** Compiles the program for `target` into `outfile`. Returns the licences of what is in it. */
+export async function compile(target: Platform, outfile: string, mode: Mode = "bytecode"): Promise<string> {
   if (mode === "aot" && target.id !== hostPlatform().id) throw new Error(`An aot build for ${target.id} has to run on ${target.id}.`);
   const { build, compile } = MODES[mode];
   const native = await nativeLibrary(target);
-  await Bun.build({
+  const { metafile } = await Bun.build({
     // A worker is a program of its own, which the main one finds by its path.
     entrypoints: [join(cli, "src/bin.ts"), join(cli, "src/store/save-worker.ts")],
     root: join(cli, "src"),
     ...build,
     format: "esm",
+    metafile: true,
     compile: {
       target: `bun-${target.id}`,
       outfile,
@@ -47,7 +49,7 @@ export async function compile(target: Platform, outfile: string, mode: Mode = "b
       ...(target.os === "linux" ? { "process.env.OPENTUI_LIBC": JSON.stringify(target.libc) } : {}),
     },
     plugins: [
-      inkWithoutDevtools,
+      withoutDevtools,
       {
         name: "OpenTUI's native library for the target",
         // Every platform's name leads to the one library, because OpenTUI names them all in its code.
@@ -57,6 +59,8 @@ export async function compile(target: Platform, outfile: string, mode: Mode = "b
   });
   await chmod(outfile, 0o755);
   if (target.os === "darwin") sign(outfile);
+  if (!metafile) throw new Error("Bun didn't say which files are in the program.");
+  return licenses(Object.keys(metafile.inputs));
 }
 
 /** OpenTUI's native library for `target`. pnpm installs only this machine's, so the others are fetched once into dist. */
@@ -89,17 +93,24 @@ function sign(program: string): void {
 }
 
 /**
- * Ink turns on its own debugging when DEV=true, which people set for other
- * reasons. In a compiled program that prints an error, so take the check out.
+ * Ink and OpenTUI turn on React's debugging when DEV=true, which people set for
+ * other reasons. In a compiled program that prints an error or looks for a
+ * debugger, so take the check out.
  */
-const inkWithoutDevtools: Bun.BunPlugin = {
-  name: "ink without devtools",
+const withoutDevtools: Bun.BunPlugin = {
+  name: "without devtools",
   setup(build) {
-    build.onLoad({ filter: /\/ink\/build\/(reconciler|ink)\.js$/ }, async ({ path }) => {
+    let opentui = false;
+    build.onLoad({ filter: /\/(ink\/build\/(reconciler|ink)|@opentui\/react\/[^/]+)\.js$/ }, async ({ path }) => {
       const source = await readFile(path, "utf8");
-      const contents = source.replaceAll("process.env['DEV'] === 'true'", "false");
-      if (contents === source) throw new Error(`${path} no longer checks DEV the way this build expects.`);
+      const contents = source.replaceAll(/process\.env\[(['"])DEV\1\] === (['"])true\2/g, "false");
+      // OpenTUI's file with the check has a new name in each version, so look for it in all of them.
+      if (path.includes("/@opentui/")) opentui ||= contents !== source;
+      else if (contents === source) throw new Error(`${path} no longer checks DEV the way this build expects.`);
       return { contents, loader: "js" };
+    });
+    build.onEnd(() => {
+      if (!opentui) throw new Error("@opentui/react no longer checks DEV the way this build expects.");
     });
   },
 };
@@ -108,7 +119,9 @@ const inkWithoutDevtools: Bun.BunPlugin = {
 export async function buildPackages(platforms: readonly Platform[], mode: Mode = "bytecode", out = OUT): Promise<string[]> {
   const source = JSON.parse(await readFile(join(cli, "package.json"), "utf8")) as Record<string, unknown> & { version: string };
   const { version, description, homepage, bugs, repository, license, author, keywords } = source;
-  const shared = { version, homepage, bugs, repository, license, author };
+  // The commit, so that release.ts can tell when a half-finished release continues from another one.
+  const gitHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: cli, encoding: "utf8" }).trim();
+  const shared = { version, homepage, bugs, repository, license, author, gitHead };
   const write = async (name: string, manifest: object) => {
     const folder = join(out, name);
     await rm(folder, { recursive: true, force: true });
@@ -127,12 +140,12 @@ export async function buildPackages(platforms: readonly Platform[], mode: Mode =
       os: [target.os],
       cpu: [target.cpu],
       ...(target.libc ? { libc: [target.libc] } : {}),
-      files: ["bin/quill"],
+      files: ["bin/quill", LICENSES],
       // Yarn otherwise keeps packages zipped, and a program can't start from there.
       preferUnplugged: true,
     });
     await writeFile(join(folder, "README.md"), `# ${name}\n\nThe [Quillnote](https://www.npmjs.com/package/quillnote) program for ${target.id}. Install \`quillnote\` instead; it brings this package where it's needed.\n`);
-    await compile(target, join(folder, "bin/quill"), mode);
+    await writeFile(join(folder, LICENSES), await compile(target, join(folder, "bin/quill"), mode));
     folders.push(folder);
   }
 
