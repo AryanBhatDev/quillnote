@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/react */
 import type { TextRenderable } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
-import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { QuillError } from "../errors.js";
 import type { Hit } from "../fuzzy.js";
 import type { Notebook, OpenNote } from "../store/notes.js";
@@ -9,7 +9,7 @@ import { displayWidth, formatDate, padEnd, SYMBOL, truncate } from "../ui/format
 import type { App } from "./app.js";
 import { hints, press } from "./commands.js";
 import { keyName } from "./keys.js";
-import { GAP, MARGIN, type Pane } from "./layout.js";
+import { GAP, type Layout, MARGIN, type Pane } from "./layout.js";
 import { NotesList } from "./notes-list.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
 
@@ -34,16 +34,16 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
       <box flexDirection="row" height={1} flexShrink={0}>
         {layout.panes.map(({ pane, width }, i) => (
           <Fragment key={pane}>
-            {i > 0 ? <text width={GAP} height={1} content={styled(chunk(" │ ", theme.dim))} /> : null}
+            {i > 0 ? <Line height={1} theme={theme} /> : null}
             <PaneName name={NAMES[pane]} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
           </Fragment>
         ))}
       </box>
-      <Rule app={app} theme={theme} joint="┼" heavy />
+      <Rule layout={layout} heavy={focus} theme={theme} joint="┼" />
       <box flexDirection="row" height={layout.height} flexShrink={0} overflow="hidden">
         {layout.panes.map(({ pane, width }, i) => (
           <Fragment key={pane}>
-            {i > 0 ? <text width={GAP} height={layout.height} content={styled(chunk(" │ \n".repeat(layout.height).trimEnd() + " ", theme.dim))} /> : null}
+            {i > 0 ? <Line height={layout.height} theme={theme} /> : null}
             <box width={width} height={layout.height} flexShrink={0} overflow="hidden">
               {pane === "notebooks" ? (
                 <Notebooks notebooks={app.notebooks} total={app.all.length} selected={app.notebook} top={app.notebooksTop} focused={focus === pane} width={width} height={layout.height} theme={theme} />
@@ -62,7 +62,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
           </Fragment>
         ))}
       </box>
-      <Rule app={app} theme={theme} joint="┴" />
+      <Rule layout={layout} theme={theme} joint="┴" />
       <Footer app={app} theme={theme} />
     </box>
   );
@@ -86,8 +86,13 @@ const PaneName = memo(function PaneName({ name, position, focused, width, theme 
   return <text width={width} height={1} wrapMode="none" content={styled(chunk(shown, focused ? theme.focus : theme.dim), chunk(gap + position, focused ? theme.plain : theme.dim))} />;
 });
 
-/** A line across the screen, joined to the ones between the panes. `heavy` marks the focused pane. */
-function Rule({ app: { layout, focus }, theme, joint, heavy = false }: { app: App; theme: Theme; joint: string; heavy?: boolean }) {
+/** The line between two panes. */
+const Line = memo(function Line({ height, theme }: { height: number; theme: Theme }) {
+  return <text width={GAP} height={height} content={styled(chunk(" │ \n".repeat(height).trimEnd() + " ", theme.dim))} />;
+});
+
+/** A line across the screen, joined to the ones between the panes. `heavy` is the focused pane, where it's marked. */
+const Rule = memo(function Rule({ layout, heavy, theme, joint }: { layout: Layout; heavy?: Pane; theme: Theme; joint: string }) {
   return (
     <text
       width={layout.width}
@@ -97,12 +102,12 @@ function Rule({ app: { layout, focus }, theme, joint, heavy = false }: { app: Ap
       content={styled(
         ...layout.panes.flatMap(({ pane, width }, i) => [
           ...(i > 0 ? [chunk(`─${joint}─`, theme.dim)] : []),
-          heavy && pane === focus ? chunk("━".repeat(width), theme.focus) : chunk("─".repeat(width), theme.dim),
+          pane === heavy ? chunk("━".repeat(width), theme.focus) : chunk("─".repeat(width), theme.dim),
         ]),
       )}
     />
   );
-}
+});
 
 interface NotebooksProps {
   notebooks: readonly Notebook[];
@@ -201,6 +206,9 @@ const NoteText = memo(function NoteText({ app, opened, hit, scroll, width, heigh
 function Footer({ app, theme }: { app: App; theme: Theme }) {
   const { message, search, layout, location } = app;
   const { width } = layout;
+  // They rarely change, and measuring them takes longer than reading the note.
+  const keys = JSON.stringify(hints(app));
+  const lines = useMemo(() => wrapHints(JSON.parse(keys) as Hints, width, search ? 1 : 2), [keys, width, !search]);
   if (message) {
     const mark = message.kind === "done" ? chunk(`${SYMBOL.success} `, theme.done) : message.kind === "error" ? chunk(`${SYMBOL.failure} `, theme.error) : undefined;
     return (
@@ -210,29 +218,26 @@ function Footer({ app, theme }: { app: App; theme: Theme }) {
       </box>
     );
   }
-  const lines = wrapHints(hints(app), width, search ? 1 : 2);
   const last = lines.at(-1) ?? [];
   const room = width - displayWidth(last.map(([keys, word]) => `${keys} ${word}`).join(" · ")) - 3;
   const where = location && (lines.length < 2 && !search ? width : room) >= 8 ? truncate(location, lines.length < 2 && !search ? width : room) : "";
   return (
     <box flexDirection="column" height={2} flexShrink={0}>
       {search ? <SearchField app={app} query={search.query} typing={search.typing} done={search.done} width={width} theme={theme} /> : null}
-      {lines.map((line, i) => (
-        <text
-          key={i}
-          width={width}
-          height={1}
-          wrapMode="none"
-          content={styled(
-            ...line.flatMap(([keys, word], j) => [chunk(`${j > 0 ? " · " : ""}`, theme.dim), chunk(keys, theme.plain), chunk(` ${word}`, theme.dim)]),
-            ...(i === lines.length - 1 && where && (lines.length > 1 || search) ? [chunk(" ".repeat(3 + room - displayWidth(where)) + where, theme.dim)] : []),
-          )}
-        />
-      ))}
+      {lines.map((line, i) => {
+        const atEnd = i === lines.length - 1 && where && (lines.length > 1 || search) ? " ".repeat(3 + room - displayWidth(where)) + where : "";
+        return <HintLine key={i} hints={JSON.stringify(line)} end={atEnd} width={width} theme={theme} />;
+      })}
       {lines.length < 2 && !search && where ? <text width={width} height={1} wrapMode="none" content={styled(chunk(where, theme.dim))} /> : null}
     </box>
   );
 }
+
+/** One line of keys. `hints` is JSON, so that a move, which rarely changes them, doesn't draw them again. */
+const HintLine = memo(function HintLine({ hints, end, width, theme }: { hints: string; end: string; width: number; theme: Theme }) {
+  const parts = (JSON.parse(hints) as Hints).flatMap(([keys, word], i) => [chunk(i > 0 ? " · " : "", theme.dim), chunk(keys, theme.plain), chunk(` ${word}`, theme.dim)]);
+  return <text width={width} height={1} wrapMode="none" content={styled(...parts, ...(end ? [chunk(end, theme.dim)] : []))} />;
+});
 
 type Hints = ReadonlyArray<readonly [string, string]>;
 /** The hints on at most `max` lines. Ones that don't fit are left out, but never the last, which is how to quit. */

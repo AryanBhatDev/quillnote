@@ -185,6 +185,41 @@ describe("the 0.2 list keys", () => {
     await quit(t);
   });
 
+  it("a move rewrites only what changed, also when the list scrolls", async () => {
+    const { t } = await open(many(200), { columns: 120, rows: 40 });
+    await t.press(...Array<string>(60).fill("j"));
+    await t.waitFor("61/200");
+    const before = t.texts();
+    await t.press("j");
+    await t.waitFor("62/200");
+    const rewritten = [...t.texts()].filter(([element, content]) => before.get(element) !== content);
+    // The new row, the row left and the row chosen, the note's details and text, and the two positions.
+    expect(rewritten.length).toBeGreaterThan(0);
+    expect(rewritten.length).toBeLessThanOrEqual(10);
+    const shown = rows(t.screen()).slice(2, -3).map((line) => line.split("│")[1]!.match(/Title (\d+)/)![1]);
+    expect(shown).toEqual(Array.from({ length: 35 }, (_, i) => String(28 + i)));
+    await quit(t);
+  });
+
+  it("lines up ages after emoji, wide and combined characters", async () => {
+    const titles = ["plain", "👨‍👩‍👧 family", "🇮🇳 flag", "❤️ heart", "e\u0301 accent", "日本語", "👍🏽 thumb", "a\tb tab"];
+    const { t } = await open(titles.map((title, i) => note(i + 1, { title })), { columns: 80, rows: 24, env: { NO_COLOR: undefined } });
+    // In the terminal's cells: how wide it makes some emoji differs from what quill counts.
+    const ends = t.spans().slice(2, 2 + titles.length).map(({ spans }) => {
+      let column = 0;
+      for (const { text, width } of spans) {
+        // The age, perhaps with the line after the pane in the same look.
+        const age = /(\d+(mo|[mhdwy])|just now) *(│|$)/.exec(text);
+        if (age) return column + age.index + age[1]!.length;
+        column += width;
+      }
+      return undefined;
+    });
+    expect(ends[0]).toBeGreaterThan(0);
+    expect(new Set(ends), JSON.stringify(ends)).toHaveLength(1);
+    await quit(t);
+  });
+
   it("/ searches titles, tags and texts; Enter keeps the matches and Esc clears them", async () => {
     const { t } = await open([note(1), note(2, { title: "Zebra" }), note(3, { body: "a zebra in the text" }), note(4, { tags: ["zebra"] })]);
     await t.press("/", ..."zebra");

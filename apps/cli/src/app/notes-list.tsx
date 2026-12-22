@@ -1,8 +1,8 @@
 /** @jsxImportSource @opentui/react */
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
-import { displayWidth, timeAgo, truncate } from "../ui/format.js";
+import { timeAgo, truncate } from "../ui/format.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
 
 export interface NotesListProps {
@@ -21,30 +21,38 @@ export interface NotesListProps {
 const AGE = 10;
 
 /**
- * The notes list: only the rows on screen exist, and moving redraws the two
- * that changed. It takes plain values and does nothing else, so that it can be
+ * The notes list: only the rows on screen exist, and moving rewrites the two
+ * that changed, also when the list scrolls. It takes plain values and does nothing else, so that it can be
  * rewritten with OpenTUI Core alone if React turns out too slow (#33).
  */
 export const NotesList = memo(function NotesList({ notes, hits, top, selected, focused, width, height, theme }: NotesListProps) {
   const now = Date.now();
   return (
     <box width={width} height={height} flexDirection="column">
-      {notes.slice(top, top + height).map((note, row) => (
-        <Row
-          key={row}
-          title={note.title}
-          age={timeAgo(note.updatedAt, now)}
-          positions={hits?.[top + row]?.title}
-          state={top + row !== selected ? "rest" : focused ? "focused" : "selected"}
-          width={width}
-          theme={theme}
-        />
-      ))}
+      {Array.from({ length: Math.min(height, notes.length) }, (_, slot) => {
+        // Each note keeps its row's element while it's on screen: scrolling by one moves the elements and rewrites one.
+        const index = top + ((((slot - top) % height) + height) % height);
+        const note = notes[index];
+        return note ? (
+          <Row
+            key={slot}
+            row={index - top}
+            title={note.title}
+            age={timeAgo(note.updatedAt, now)}
+            positions={hits?.[index]?.title}
+            state={index !== selected ? "rest" : focused ? "focused" : "selected"}
+            width={width}
+            theme={theme}
+          />
+        ) : null;
+      })}
     </box>
   );
 });
 
 interface RowProps {
+  /** Where it is on screen, from the top of the list. */
+  row: number;
   title: string;
   age: string;
   positions: readonly number[] | undefined;
@@ -53,24 +61,22 @@ interface RowProps {
   theme: Theme;
 }
 
-const Row = memo(function Row({ title, age, positions, state, width, theme }: RowProps) {
+const Row = memo(function Row({ row, title, age, positions, state, width, theme }: RowProps) {
   const showAge = width >= 24;
-  const room = Math.max(1, width - 2 - (showAge ? AGE : 0));
-  const cut = truncate(title, room);
-  const look = state === "focused" ? theme.focus : state === "selected" ? theme.strong : theme.plain;
-  // A cut title ends in "…", which is never a match.
-  const last = Array.from(cut).length - (cut === title ? 0 : 1);
-  const gap = " ".repeat(Math.max(0, width - 2 - displayWidth(cut) - displayWidth(age)));
+  const content = useMemo(() => {
+    const room = Math.max(1, width - 2 - (showAge ? AGE : 0));
+    const cut = truncate(title, room);
+    const look = state === "focused" ? theme.focus : state === "selected" ? theme.strong : theme.plain;
+    // A cut title ends in "…", which is never a match.
+    const last = Array.from(cut).length - (cut === title ? 0 : 1);
+    return styled(chunk(state === "rest" ? "  " : "› ", look), ...marked(cut, positions?.filter((at) => at < last), look, theme));
+  }, [title, showAge, positions, state, width, theme]);
+  const right = useMemo(() => styled(chunk(age.padStart(AGE), theme.dim)), [age, theme]);
+  // The age has a place of its own: terminals disagree on how wide some emoji are, so spaces after the title can't line it up.
   return (
-    <text
-      width={width}
-      height={1}
-      wrapMode="none"
-      content={styled(
-        chunk(state === "rest" ? "  " : "› ", look),
-        ...marked(cut, positions?.filter((at) => at < last), look, theme),
-        ...(showAge ? [chunk(gap + age, theme.dim)] : []),
-      )}
-    />
+    <box position="absolute" top={row} left={0} width={width} height={1}>
+      <text position="absolute" left={0} width={width - (showAge ? AGE : 0)} height={1} wrapMode="none" content={content} />
+      {showAge ? <text position="absolute" left={width - AGE} width={AGE} height={1} wrapMode="none" content={right} /> : null}
+    </box>
   );
 });

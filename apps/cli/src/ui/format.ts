@@ -82,6 +82,8 @@ function graphemeWidth(grapheme: string): number {
 
 /** Columns the text takes in a terminal (emoji and CJK are two wide). */
 export function displayWidth(text: string): number {
+  // Splitting into graphemes is slow, and most text is plain ASCII, one column each.
+  if (/^[\x20-\x7e]*$/.test(text)) return text.length;
   let width = 0;
   for (const { segment } of segmenter.segment(text)) width += graphemeWidth(segment);
   return width;

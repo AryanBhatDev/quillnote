@@ -7,7 +7,7 @@ import { render } from "ink-testing-library";
 import type { ReactElement } from "react";
 import { run } from "../src/run.js";
 import type { Screen } from "../src/app/screen.js";
-import type { CapturedLine } from "@opentui/core";
+import type { CapturedLine, Renderable } from "@opentui/core";
 import { collect, tempDir, type Result } from "./helpers.js";
 
 /** Raw key sequences a terminal sends. */
@@ -52,6 +52,8 @@ export interface Terminal {
   mounted(): number;
   /** How many times the app has drawn the screen. */
   frames(): number;
+  /** What each text on the app's screen was last given, by the element that shows it. */
+  texts(): Map<unknown, unknown>;
   /** Each row of the app's screen as runs of text with their styles. */
   spans(): CapturedLine[];
   /** How often quill has let go of the keyboard. A key typed then is shown on the screen and lost. */
@@ -134,6 +136,16 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
       return screen();
     },
     frames: () => frames,
+    texts: () => {
+      const found = new Map<unknown, unknown>();
+      const visit = (element: Renderable) => {
+        // Not instanceof: Vitest may load a second copy of OpenTUI.
+        if ("content" in element) found.set(element, element.content);
+        element.getChildren().forEach(visit);
+      };
+      visit(app!.renderer.root);
+      return found;
+    },
     spans: () => app!.captureSpans().lines,
     mounted: () => mounted + (appShown() ? 1 : 0),
     released: () => released,
