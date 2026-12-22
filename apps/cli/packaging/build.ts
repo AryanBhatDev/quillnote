@@ -1,0 +1,124 @@
+import { chmod, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { hostPlatform, packageName, type Platform, PLATFORMS, platform } from "./platforms.js";
+
+const cli = join(import.meta.dirname, "..");
+/** Where the npm packages are put together, one folder each. */
+export const OUT = join(cli, "dist/npm");
+
+/**
+ * How the program is compiled. `bytecode` is the release default. The other
+ * two make a smaller program, but Bun 1.5 calls both experimental, and `aot`
+ * only builds for the platform it runs on.
+ */
+export const MODES = {
+  bytecode: { build: { minify: true, bytecode: true }, compile: {} },
+  trim: { build: { minify: true, bytecode: true }, compile: { trim: true } },
+  aot: { build: { minify: true }, compile: { aot: true } },
+} as const;
+export type Mode = keyof typeof MODES;
+
+/** Compiles the program for `target` into `outfile`. */
+export async function compile(target: Platform, outfile: string, mode: Mode = "bytecode"): Promise<void> {
+  if (mode === "aot" && target.id !== hostPlatform().id) throw new Error(`An aot build for ${target.id} has to run on ${target.id}.`);
+  const { build, compile } = MODES[mode];
+  await Bun.build({
+    entrypoints: [join(cli, "src/bin.ts")],
+    ...build,
+    format: "esm",
+    compile: {
+      target: `bun-${target.id}`,
+      outfile,
+      // quill often runs in someone's project folder; that project's settings aren't for it.
+      autoloadDotenv: false,
+      autoloadBunfig: false,
+      ...compile,
+    } as Bun.CompileBuildOptions,
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [inkWithoutDevtools],
+  });
+  await chmod(outfile, 0o755);
+}
+
+/**
+ * Ink turns on its own debugging when DEV=true, which people set for other
+ * reasons. In a compiled program that prints an error, so take the check out.
+ */
+const inkWithoutDevtools: Bun.BunPlugin = {
+  name: "ink without devtools",
+  setup(build) {
+    build.onLoad({ filter: /\/ink\/build\/(reconciler|ink)\.js$/ }, async ({ path }) => {
+      const source = await readFile(path, "utf8");
+      const contents = source.replaceAll("process.env['DEV'] === 'true'", "false");
+      if (contents === source) throw new Error(`${path} no longer checks DEV the way this build expects.`);
+      return { contents, loader: "js" };
+    });
+  },
+};
+
+/** Puts together the npm packages: `quillnote`, and one per platform. Returns their folders, `quillnote` last. */
+export async function buildPackages(platforms: readonly Platform[], mode: Mode = "bytecode", out = OUT): Promise<string[]> {
+  const source = JSON.parse(await readFile(join(cli, "package.json"), "utf8")) as Record<string, unknown> & { version: string };
+  const { version, description, homepage, bugs, repository, license, author, keywords } = source;
+  const shared = { version, homepage, bugs, repository, license, author };
+  const write = async (name: string, manifest: object) => {
+    const folder = join(out, name);
+    await rm(folder, { recursive: true, force: true });
+    await mkdir(join(folder, "bin"), { recursive: true });
+    await writeFile(join(folder, "package.json"), `${JSON.stringify({ name, ...manifest }, null, 2)}\n`);
+    await copyFile(join(cli, "LICENSE"), join(folder, "LICENSE"));
+    return folder;
+  };
+
+  const folders: string[] = [];
+  for (const target of platforms) {
+    const name = packageName(target);
+    const folder = await write(name, {
+      ...shared,
+      description: `The Quillnote program for ${target.id}. Install quillnote instead; it brings this one.`,
+      os: [target.os],
+      cpu: [target.cpu],
+      ...(target.libc ? { libc: [target.libc] } : {}),
+      files: ["bin/quill"],
+      // Yarn otherwise keeps packages zipped, and a program can't start from there.
+      preferUnplugged: true,
+    });
+    await writeFile(join(folder, "README.md"), `# ${name}\n\nThe [Quillnote](https://www.npmjs.com/package/quillnote) program for ${target.id}. Install \`quillnote\` instead; it brings this package where it's needed.\n`);
+    await compile(target, join(folder, "bin/quill"), mode);
+    folders.push(folder);
+  }
+
+  const main = await write("quillnote", {
+    ...shared,
+    description,
+    keywords,
+    bin: { quill: "bin/quill", note: "bin/quill" },
+    files: ["bin/quill"],
+    // On Windows, npm refuses the install and prints this list, which is the one place it can mention WSL.
+    os: ["darwin", "linux", WINDOWS_HINT],
+    // Always every platform and the exact version, whichever ones were built here.
+    optionalDependencies: Object.fromEntries(PLATFORMS.map((p) => [packageName(p), version])),
+  });
+  await copyFile(join(cli, "README.md"), join(main, "README.md"));
+  await copyFile(join(cli, "bin/quill"), join(main, "bin/quill"));
+  await chmod(join(main, "bin/quill"), 0o755);
+  return [...folders, main];
+}
+
+const WINDOWS_HINT = "on Windows install it inside WSL";
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: {
+      platform: { type: "string", multiple: true },
+      all: { type: "boolean", default: false },
+      mode: { type: "string", default: "bytecode" },
+    },
+  });
+  if (!(values.mode in MODES)) throw new Error(`Unknown mode "${values.mode}". Use one of: ${Object.keys(MODES).join(", ")}.`);
+  const platforms = values.all ? PLATFORMS : values.platform ? values.platform.map(platform) : [hostPlatform()];
+  for (const folder of await buildPackages(platforms, values.mode as Mode)) {
+    console.log(`${folder} (${((await stat(join(folder, "bin/quill"))).size / 1e6).toFixed(1)} MB)`);
+  }
+}

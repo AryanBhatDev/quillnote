@@ -4,6 +4,9 @@
   "private": true,
   "description": "Generated note collections and the benchmark that measures a Quillnote program in a real terminal.",
   "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
   "scripts": {
     "generate": "bun src/generate-cli.ts",
     "bench": "bun src/bench-cli.ts",

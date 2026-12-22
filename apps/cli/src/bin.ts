@@ -1,16 +1,7 @@
-#!/usr/bin/env node
+import type { ReadStream } from "node:tty";
 import { run } from "./run.js";
 
 // The only place that touches `process`: everything else goes through run().
-
-// node:sqlite prints an ExperimentalWarning on Node 22 when it loads (lazily, in the SQLite store).
-// It isn't actionable for quill users, so drop that one warning and pass every other through.
-const emitWarning = process.emitWarning.bind(process);
-process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
-  const message = typeof warning === "string" ? warning : warning.message;
-  if (message.startsWith("SQLite is an experimental feature")) return;
-  return (emitWarning as (...args: unknown[]) => void)(warning, ...rest);
-}) as typeof process.emitWarning;
 
 // When whatever reads quill's output stops early (`quill list | head -1`), the
 // next write fails with EPIPE. That's the reader saying it has enough, not an
@@ -22,6 +13,8 @@ for (const stream of [process.stdout, process.stderr]) {
   });
 }
 
+if (process.stdin.isTTY) keepEarlyKeys(process.stdin);
+
 process.exitCode = await run({
   argv: process.argv.slice(2),
   env: process.env,
@@ -31,3 +24,27 @@ process.exitCode = await run({
   isTTY: Boolean(process.stdout.isTTY),
   cwd: process.cwd(),
 });
+
+/**
+ * Ink calls ref() and then setRawMode(true). In Bun 1.5 ref() already starts
+ * reading, and a key pressed before raw mode is then held back until the next
+ * one: `quill` followed quickly by `j` did nothing. So ref() waits for raw mode.
+ */
+function keepEarlyKeys(stdin: ReadStream): void {
+  const ref = stdin.ref.bind(stdin);
+  const setRawMode = stdin.setRawMode.bind(stdin);
+  let waiting = false;
+  stdin.ref = () => {
+    if (stdin.isRaw) ref();
+    else waiting = true;
+    return stdin;
+  };
+  stdin.setRawMode = (on) => {
+    setRawMode(on);
+    if (on && waiting) {
+      waiting = false;
+      ref();
+    }
+    return stdin;
+  };
+}

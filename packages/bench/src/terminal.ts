@@ -103,9 +103,31 @@ export class Terminal {
   }
 
   /** Sends keys with no effect that could be recognised on every program's screen, and gives them time. */
-  async sendBlind(keys: string): Promise<void> {
+  async sendBlind(keys: string, ms = 100): Promise<void> {
     this.#child.terminal!.write(keys);
-    await this.quiet(100);
+    await this.quiet(ms);
+  }
+
+  resize(columns: number, rows: number): void {
+    this.#screen.resize(columns, rows);
+    this.#child.terminal!.resize(columns, rows);
+  }
+
+  /** Whether the program has the alternate screen open, as full-screen programs do. */
+  fullScreen(): boolean {
+    return this.#screen.buffer.active.type === "alternate";
+  }
+
+  kill(signal: NodeJS.Signals): void {
+    this.#child.kill(signal);
+  }
+
+  /** Waits for the program to end by itself. Resolves to its exit code, or null when a signal ended it. */
+  async exit(): Promise<number | null> {
+    const ended = await Promise.race([this.#child.exited.then(() => true), Bun.sleep(this.#timeout).then(() => false)]);
+    if (!ended) throw new Error(`The program is still running after ${this.#timeout} ms. The screen was:\n${this.screen().join("\n")}`);
+    await this.quiet();
+    return this.#child.signalCode ? null : this.#child.exitCode;
   }
 
   /** Waits until the program has written nothing for `ms`, and shows everything it wrote. */

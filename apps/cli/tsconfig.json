@@ -1,5 +1,5 @@
 {
   "extends": "@quillnote/tsconfig/node.json",
-  "compilerOptions": { "jsx": "react-jsx" },
-  "include": ["src", "test", "tsdown.config.ts", "vitest.config.ts"]
+  "compilerOptions": { "jsx": "react-jsx", "allowImportingTsExtensions": true, "types": ["bun"] },
+  "include": ["src", "test", "packaging", "vitest.config.ts"]
 }

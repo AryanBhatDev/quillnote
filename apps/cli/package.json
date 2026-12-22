@@ -1,6 +1,6 @@
 {
   "name": "quillnote",
-  "version": "0.2.0",
+  "version": "0.3.0-next.0",
   "description": "Take notes from your terminal. Stored as JSON or SQLite, on your machine.",
   "keywords": [
     "notes",
@@ -10,8 +10,7 @@
     "tui",
     "markdown",
     "sqlite",
-    "json",
-    "ink"
+    "json"
   ],
   "homepage": "https://github.com/AryanBhatDev/quillnote#readme",
   "bugs": {
@@ -25,35 +24,30 @@
   "license": "MIT",
   "author": "Aryan Bhat",
   "type": "module",
-  "bin": {
-    "quill": "dist/bin.mjs",
-    "note": "dist/bin.mjs"
-  },
-  "files": [
-    "dist/bin.mjs"
-  ],
   "engines": {
-    "node": ">=22.13"
+    "bun": "1.5.0"
   },
   "scripts": {
-    "build": "tsdown",
-    "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json",
-    "prepack": "tsdown"
-  },
-  "dependencies": {
-    "ink": "^8.0.0",
-    "react": "^19.3.1",
-    "yargs": "^18.0.0"
+    "dev": "bun src/bin.ts",
+    "build": "bun packaging/build.ts",
+    "test": "bun --bun vitest run",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@quillnote/bench": "workspace:*",
     "@quillnote/tsconfig": "workspace:*",
+    "@types/bun": "^1.5.0",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.3",
     "@types/yargs": "^17.0.35",
+    "bun": "1.5.0",
+    "ink": "^8.0.0",
     "ink-testing-library": "^4.0.0",
-    "tsdown": "^0.23.10",
+    "react": "^19.3.1",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.0"
-  }
+    "verdaccio": "^7.2.0",
+    "vitest": "^4.1.0",
+    "yargs": "^18.0.0"
+  },
+  "private": true
 }

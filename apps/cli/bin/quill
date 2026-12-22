@@ -1,0 +1,73 @@
+#!/bin/sh
+# Starts the Quillnote program for this system. npm, pnpm and bun install it
+# next to this package, as quillnote-<system>-<processor>.
+#
+# It's a shell script because Node would add its own start to every launch,
+# and no install script is needed to put the program in place. `exec` hands
+# over the process, so signals, the terminal and the exit code are the program's.
+
+fail() {
+  printf '  ✗ %s\n    %s\n' "$1" "$2" >&2
+  exit 1
+}
+
+system=$(uname -sm)
+case $system in
+  MINGW* | MSYS* | CYGWIN* | Windows*)
+    fail "Quillnote runs on Windows through WSL, not directly." \
+      "Set up WSL (https://learn.microsoft.com/windows/wsl/install), then run npm install -g quillnote inside it."
+    ;;
+  # Under Rosetta, Node and this shell can disagree about the processor, and either program runs.
+  "Darwin arm64") platforms="darwin-arm64 darwin-x64" ;;
+  "Darwin x86_64") platforms="darwin-x64 darwin-arm64" ;;
+  "Linux aarch64" | "Linux arm64") platforms=linux-arm64 ;;
+  "Linux x86_64" | "Linux amd64") platforms=linux-x64 ;;
+  *)
+    fail "Quillnote doesn't run on this system ($system)." \
+      "It needs macOS or Linux on a 64-bit ARM or Intel/AMD processor. On Windows, use WSL."
+    ;;
+esac
+
+# The C library, by its loader. A system can have both: glibc's own and an
+# extra musl on Debian, or the other way round on Alpine.
+case $platforms in
+  linux-*)
+    for loader in /lib/ld-musl-*.so.1; do
+      if [ -e "$loader" ] && { [ -e /etc/alpine-release ] || ! { [ -e /lib64/ld-linux-x86-64.so.2 ] || [ -e /lib/ld-linux-aarch64.so.1 ]; }; }; then
+        platforms=$platforms-musl
+      fi
+      break
+    done
+    ;;
+esac
+
+self=$0
+[ -h "$self" ] && self=$(readlink -f "$self")
+case $self in /*) ;; *) self=$PWD/$self ;; esac
+
+# Every node_modules folder from here up, as Node looks for packages.
+for platform in $platforms; do
+  folder=${self%/bin/*}
+  while :; do
+    program=$folder/node_modules/quillnote-$platform/bin/quill
+    [ -x "$program" ] && break 2
+    [ -n "$folder" ] || break
+    folder=${folder%/*}
+  done
+  program=
+done
+
+[ -n "$program" ] ||
+  fail "The part of Quillnote for this system (quillnote-${platforms%% *}) isn't installed." \
+    "Install it again with npm install -g quillnote, without --omit=optional or --no-optional."
+
+# A minimal Alpine doesn't have these two; Node from Alpine's own packages brings them.
+case $platforms in
+  *-musl)
+    if ! [ -e /usr/lib/libstdc++.so.6 ] && ! "$program" --version >/dev/null 2>&1; then
+      fail "Quillnote needs the libstdc++ and libgcc libraries." "On Alpine, run apk add libstdc++ as root, which installs both."
+    fi
+    ;;
+esac
+
+exec "$program" "$@"

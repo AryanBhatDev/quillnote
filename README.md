@@ -64,7 +64,7 @@ pnpm typecheck
 Run the CLI from source, with a scratch folder so your own notes stay untouched:
 
 ```bash
-NOTE_DIR=/tmp/scratch node apps/cli/dist/bin.mjs
+NOTE_DIR=/tmp/scratch pnpm --filter quillnote dev
 ```
 
 Run the website at `http://localhost:3000`:
