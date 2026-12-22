@@ -402,8 +402,10 @@ export class App {
   /** Saves everything. Gives the notes that couldn't be. */
   async #flush(): Promise<EditSession[]> {
     const sessions = [...this.#sessions.values()];
-    const saved = await Promise.all(sessions.map((session) => session.flush()));
-    return sessions.filter((_, i) => !saved[i]);
+    // Text can still arrive while a save is under way, so again until only what failed is left.
+    do await Promise.all(sessions.map((session) => session.flush()));
+    while (sessions.some((session) => session.unsaved && session.state !== "failed"));
+    return sessions.filter((session) => session.unsaved);
   }
   /** Puts what couldn't be saved into files. When one can't be written the others still are, and every note stays open for another try. */
   async #rescue(sessions: readonly EditSession[]): Promise<{ files: string[]; failure?: unknown }> {
@@ -453,7 +455,8 @@ export class App {
     await this.#task(async () => {
       if (!(await this.host.confirmDelete(note))) return undefined;
       // A save that finds the note gone would put the text into a new one.
-      await this.#sessions.get(note.id)?.idle();
+      const session = this.#sessions.get(note.id);
+      if (session && !(await session.idle())) throw session.problem;
       this.store.remove(note.id);
       this.#sessions.get(note.id)?.discard();
       this.#sessions.delete(note.id);
