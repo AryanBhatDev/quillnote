@@ -4,7 +4,9 @@ Take notes from your terminal. Your notes live in a folder you choose, in a sing
 
 ## Install
 
-Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors. On Windows, install it inside [WSL](https://learn.microsoft.com/windows/wsl/install). On Alpine Linux, install `libstdc++` first (`apk add libstdc++`).
+Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors. On Alpine Linux, install `libstdc++` first (`apk add libstdc++`).
+
+**Windows:** set up [WSL](https://learn.microsoft.com/windows/wsl/install) and run one of these inside it. quill doesn't run on Windows itself: npm refuses to install it there, bun skips it, and pnpm installs it but it can't start.
 
 ```bash
 npm install -g quillnote

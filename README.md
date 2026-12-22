@@ -8,7 +8,9 @@ Take notes from your terminal. Browse and search them in a full-screen view, or 
 
 ## Install
 
-Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors. On Windows, install it inside [WSL](https://learn.microsoft.com/windows/wsl/install).
+Works on macOS 13 or newer and on Linux, on ARM and Intel/AMD processors.
+
+**Windows:** set up [WSL](https://learn.microsoft.com/windows/wsl/install) and run one of these inside it. quill doesn't run on Windows itself: npm refuses to install it there, bun skips it, and pnpm installs it but it can't start.
 
 ```bash
 npm install -g quillnote
