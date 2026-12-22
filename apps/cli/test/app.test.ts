@@ -159,13 +159,26 @@ describe("focus, position and keys", () => {
     expect(await t.waitFor("No notes in this notebook.")).toContain("Choose All notes to see the rest.");
     await t.press("j");
     const screen = await t.waitFor("Text of 2");
-    expect(rows(screen)[0]).toMatch(/Notebooks +3\/4 │ Notes +1\/2/);
+    // With the note of the notebook inside it.
+    expect(rows(screen)[0]).toMatch(/Notebooks +3\/4 │ Notes +1\/3/);
     expect(screen).not.toContain("Title 1");
     await t.press("j");
     await t.waitFor("Text of 5");
     await t.press(KEY.enter, "g");
     await t.press("h", "g");
     await t.waitFor(/Notes +1\/5/);
+    await quit(t);
+  });
+});
+
+describe("titles in the list", () => {
+  it("are cut only when they reach the age beside them", async () => {
+    const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const add = (id: string, title: string, hours: number) => ({ id, title, body: "", tags: [], createdAt: at(hours), updatedAt: at(hours) });
+    const { t } = await open([add("aaaaa1", "Release checklist", 49), add("aaaaa2", "Release checklists of the spring", 50)], { columns: 80, rows: 24 });
+    const screen = await t.waitFor("aaaaa1");
+    expect(screen).toMatch(/Release checklist +2d/);
+    expect(screen).toMatch(/Release checklists \S*… +2d/);
     await quit(t);
   });
 });

@@ -24,7 +24,7 @@ export const notebookCommand: Command = {
     { flags: "--json", description: "Print every notebook as JSON (keys: notebook, notes)" },
   ],
   examples: [
-    { command: "quill notebook", description: "List notebooks, with how many notes each holds" },
+    { command: "quill notebook", description: "List notebooks and how many notes each has" },
     { command: "quill notebook new Work/API", description: "Create API inside Work" },
     { command: 'quill notebook rename Work/API "Public API"', description: "Rename it" },
     { command: "quill notebook move Work/API Archive", description: "Move it, with its notes, into Archive" },

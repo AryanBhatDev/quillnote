@@ -7,14 +7,14 @@ import type { Note } from "../src/note.js";
 import { openDatabase } from "../src/store/open.js";
 import { openNotes } from "../src/store/notes.js";
 import { fakeEditor } from "./edit-scenarios.js";
-import { quill, seed, tempDir } from "./helpers.js";
+import { quill, seed, tempDir, with02Keys } from "./helpers.js";
 import { note } from "./scenarios.js";
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
 const listed = async (dir: string): Promise<Note[]> => {
   const result = await quill(["list", "--json"], { env: { NOTE_DIR: dir } });
   expect(result.stderr).toBe("");
-  return JSON.parse(result.stdout);
+  return with02Keys(JSON.parse(result.stdout));
 };
 
 describe("an upgrade that's killed", () => {

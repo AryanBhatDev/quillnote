@@ -4,6 +4,8 @@ import { note, type Scenario, stored } from "./scenarios.js";
 
 const ANSI = /\u001b\[/;
 const ids = (notes: { id: string }[]) => notes.map((n) => n.id);
+/** The keys added after 0.2, on a note that has never been organized. They follow the old ones. */
+const UNPLACED = { notebook: null, favorite: false, pinned: false, archivedAt: null };
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 const groceries = note({
@@ -117,6 +119,7 @@ export const commandScenarios: Scenario[] = [
       tags: ["home", "errands"],
       createdAt: "2026-01-02T08:00:00.000Z",
       updatedAt: "2026-01-03T10:30:00.000Z",
+      ...UNPLACED,
     }),
   },
   {
@@ -124,7 +127,7 @@ export const commandScenarios: Scenario[] = [
     notes: [ideas, groceries, plans],
     argv: ["list", "--json"],
     code: 0,
-    stdout: json([plans, groceries, ideas]),
+    stdout: json([plans, groceries, ideas].map((n) => ({ ...n, ...UNPLACED }))),
   },
   {
     name: "list --json prints [] when there are no notes",

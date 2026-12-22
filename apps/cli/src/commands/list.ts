@@ -17,9 +17,9 @@ export const listCommand: Command = {
     { flags: "--notebook <notebook>", description: "Only notes in this notebook or one inside it" },
     { flags: "--favorites", description: "Only favorites" },
     { flags: "--pinned", description: "Only pinned notes" },
-    { flags: "--archived", description: "Only archived notes, which are otherwise left out" },
+    { flags: "--archived", description: "Only archived notes. Without it they're left out, except with --json" },
     { flags: "--recent", description: `Only the ${RECENT} notes edited last` },
-    { ...jsonOption("an array of notes"), description: `${jsonOption("an array of notes").description}. Archived notes are included, so a copy is complete` },
+    jsonOption("an array of notes"),
   ],
   examples: [
     { command: "quill list", description: "Show every note" },

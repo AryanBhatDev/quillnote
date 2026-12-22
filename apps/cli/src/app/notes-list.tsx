@@ -2,7 +2,7 @@
 import { memo, useMemo } from "react";
 import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
-import { timeAgo, truncate } from "../ui/format.js";
+import { displayWidth, timeAgo, truncate } from "../ui/format.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
 
 export interface NotesListProps {
@@ -17,8 +17,8 @@ export interface NotesListProps {
   theme: Theme;
 }
 
-/** Room for the longest age ("just now"), after two spaces. */
-const AGE = 10;
+/** Between a title and its age. */
+const SPACE = 2;
 
 /**
  * The notes list: only the rows on screen exist, and moving rewrites the two
@@ -62,21 +62,22 @@ interface RowProps {
 }
 
 const Row = memo(function Row({ row, title, age, positions, state, width, theme }: RowProps) {
-  const showAge = width >= 24;
+  // Each title has all the room its own age leaves.
+  const ageWidth = width >= 24 ? displayWidth(age) + SPACE : 0;
   const content = useMemo(() => {
-    const room = Math.max(1, width - 2 - (showAge ? AGE : 0));
+    const room = Math.max(1, width - 2 - ageWidth);
     const cut = truncate(title, room);
     const look = state === "focused" ? theme.focus : state === "selected" ? theme.strong : theme.plain;
     // A cut title ends in "…", which is never a match.
     const last = Array.from(cut).length - (cut === title ? 0 : 1);
     return styled(chunk(state === "rest" ? "  " : "› ", look), ...marked(cut, positions?.filter((at) => at < last), look, theme));
-  }, [title, showAge, positions, state, width, theme]);
-  const right = useMemo(() => styled(chunk(age.padStart(AGE), theme.dim)), [age, theme]);
+  }, [title, ageWidth, positions, state, width, theme]);
+  const right = useMemo(() => styled(chunk(" ".repeat(SPACE) + age, theme.dim)), [age, theme]);
   // The age has a place of its own: terminals disagree on how wide some emoji are, so spaces after the title can't line it up.
   return (
     <box position="absolute" top={row} left={0} width={width} height={1}>
-      <text position="absolute" left={0} width={width - (showAge ? AGE : 0)} height={1} wrapMode="none" content={content} />
-      {showAge ? <text position="absolute" left={width - AGE} width={AGE} height={1} wrapMode="none" content={right} /> : null}
+      <text position="absolute" left={0} width={width - ageWidth} height={1} wrapMode="none" content={content} />
+      {ageWidth ? <text position="absolute" left={width - ageWidth} width={ageWidth} height={1} wrapMode="none" content={right} /> : null}
     </box>
   );
 });

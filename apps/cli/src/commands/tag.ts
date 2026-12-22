@@ -15,7 +15,7 @@ export const tagCommand: Command = {
     { flags: "--json", description: "Print every tag as JSON (keys: tag, notes)" },
   ],
   examples: [
-    { command: "quill tag", description: "List every tag, with how many notes have it or one under it" },
+    { command: "quill tag", description: "List every tag and how many notes have it" },
     { command: "quill tag k3f9a2 work/api,later", description: "Add two tags to a note" },
     { command: "quill tag k3f9a2 later --remove", description: "Take a tag off" },
   ],

@@ -27,6 +27,10 @@ export function seed(dir: string, notes: readonly Note[]): void {
   store.close();
 }
 
+/** Notes from `--json` with only the keys 0.2 had, to compare with notes from then. */
+export const with02Keys = (notes: readonly Note[]): Note[] =>
+  notes.map(({ id, title, body, tags, createdAt, updatedAt }) => ({ id, title, body, tags, createdAt, updatedAt }));
+
 export interface Result {
   code: number;
   stdout: string;

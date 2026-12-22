@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
 import { openNotes } from "../src/store/notes.js";
-import { quill, seed, tempDir } from "./helpers.js";
+import { quill, seed, tempDir, with02Keys } from "./helpers.js";
 import { note } from "./scenarios.js";
 import { KEY, terminal } from "./terminal.js";
 
@@ -64,7 +64,7 @@ async function from02(file: File) {
 const listed = async (dir: string): Promise<Note[]> => {
   const result = await quill(["list", "--json"], { env: { NOTE_DIR: dir } });
   expect(result.stderr).toBe("");
-  return JSON.parse(result.stdout);
+  return with02Keys(JSON.parse(result.stdout));
 };
 const move = (dir: string) => quill(MOVE, { env: { NOTE_DIR: dir } });
 

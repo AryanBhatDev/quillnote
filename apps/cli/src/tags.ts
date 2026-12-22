@@ -15,14 +15,33 @@ function* withParents(tag: string): Generator<string> {
 
 /** Every tag and every parent of one, each followed by those under it. `notes` is the tags of each note. */
 export function countTags(notes: Iterable<readonly string[]>): TagCount[] {
-  const counts = new Map<string, number>();
+  const counts = new Map<string, { tag: string; notes: number; last: number }>();
+  // What each written tag adds to, worked out once: thousands of notes share a tag.
+  const adds = new Map<string, { notes: number; last: number }[]>();
+  let note = 0;
   for (const tags of notes) {
-    // A note with work and work/api is one note under work.
-    for (const tag of new Set(tags.flatMap((path) => [...withParents(path)]))) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    note++;
+    for (const path of tags) {
+      let entries = adds.get(path);
+      if (!entries) {
+        entries = [...withParents(path)].map((tag) => {
+          let entry = counts.get(tag);
+          if (!entry) counts.set(tag, (entry = { tag, notes: 0, last: 0 }));
+          return entry;
+        });
+        adds.set(path, entries);
+      }
+      for (const entry of entries) {
+        // A note with work and work/api is one note under work.
+        if (entry.last === note) continue;
+        entry.last = note;
+        entry.notes++;
+      }
+    }
   }
   // "/" sorts before everything else here, so work/api comes before work-life.
-  return [...counts]
-    .map(([tag, count]) => ({ tag, notes: count, key: tag.replaceAll("/", "\0") }))
+  return [...counts.values()]
+    .map(({ tag, notes: count }) => ({ tag, count, key: tag.replaceAll("/", "\0") }))
     .sort((a, b) => (a.key < b.key ? -1 : 1))
-    .map(({ tag, notes: count }) => ({ tag, notes: count }));
+    .map(({ tag, count }) => ({ tag, notes: count }));
 }

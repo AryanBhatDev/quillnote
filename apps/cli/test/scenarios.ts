@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
-import { quill, type QuillOptions, type Result, seed, tempDir } from "./helpers.js";
+import { quill, type QuillOptions, type Result, seed, tempDir, with02Keys } from "./helpers.js";
 
 type Quill = (argv: string[], options?: Omit<QuillOptions, "env">) => Promise<Result>;
 
@@ -67,5 +67,5 @@ function match(actual: string, expected: string | RegExp) {
 export async function stored(run: Quill): Promise<Note[]> {
   const result = await run(["list", "--json"]);
   expect(result.code, result.stderr).toBe(0);
-  return JSON.parse(result.stdout) as Note[];
+  return with02Keys(JSON.parse(result.stdout) as Note[]);
 }

@@ -127,7 +127,7 @@ export const checks: Check[] = [
 
       const notes = await quill.json(["list"]);
       assert.deepEqual(notes.map((n: { title: string }) => n.title).sort(), ["Build log", "Buy milk", "First line"]);
-      assert.deepEqual(Object.keys(notes[0]).sort(), ["body", "createdAt", "id", "tags", "title", "updatedAt"]);
+      assert.deepEqual(Object.keys(notes[0]).sort(), ["archivedAt", "body", "createdAt", "favorite", "id", "notebook", "pinned", "tags", "title", "updatedAt"]);
       assert.deepEqual((await quill.json(["list", "--tag", "home"]))[0].tags, ["home", "errands"]);
       const [log] = await quill.json(["find", "二"]);
       assert.equal(log.body, "line one\nzwei – 二 🎉");
