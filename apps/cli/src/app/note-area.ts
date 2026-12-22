@@ -49,6 +49,8 @@ export class NoteArea extends TextareaRenderable {
     // OpenTUI's own new line leaves the selected text where it is.
     if (newline && this.hasSelection()) return this.#edit(undefined, true, () => (this.insertText("\n"), true));
     const inserts = types || newline;
+    // OpenTUI would only drop the selection, and need the key a second time.
+    if ((key.name === "home" || key.name === "end") && !key.shift && this.hasSelection()) this.clearSelection();
     const kind = types ? (key.sequence === " " ? "space" : "word") : plain && (key.name === "backspace" || key.name === "delete") ? key.name : undefined;
     return this.#edit(kind, inserts, () => super.handleKeyPress(key));
   }
