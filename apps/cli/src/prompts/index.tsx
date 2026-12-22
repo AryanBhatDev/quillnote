@@ -6,6 +6,20 @@ export function askForNote(ui: Ui, draft?: NoteDraft): Promise<NoteDraft> {
   return ask<NoteDraft>(ui, "Nothing saved.", ({ done }) => <NoteForm draft={draft} onDone={done} />);
 }
 
+/** Asks before 0.2's notes are moved. Resolves true to move them; Ctrl+C rejects with `Cancelled`. */
+export function confirmMove(ui: Ui, count: number, files: readonly string[]): Promise<boolean> {
+  return ask<boolean>(ui, "Nothing was changed.", ({ done }) => (
+    <Screen>
+      <Confirm
+        question={`Move your ${count} ${count === 1 ? "note" : "notes"} from Quillnote 0.2 to the new format?`}
+        detail={`${files.join(" and ")} will be kept as a backup, so you can go back.`}
+        verb={count === 1 ? "Move the note" : "Move the notes"}
+        onSubmit={done}
+      />
+    </Screen>
+  ));
+}
+
 /** Asks before a delete. Resolves true to delete; Ctrl+C rejects with `Cancelled`. */
 export function confirmDelete(ui: Ui, title: string): Promise<boolean> {
   return ask<boolean>(ui, "Nothing deleted.", ({ done }) => (

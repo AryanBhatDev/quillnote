@@ -209,13 +209,7 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
         if (!row) return undefined;
         if (row.revision !== revision) return { note: create(db, changes), conflict: true };
         const note = updateNote(whole(row), changes, now());
-        unindex(db, row.seq);
-        db.run("UPDATE notes SET title = ?, updated_at = ?, revision = revision + 1 WHERE seq = ?", note.title, note.updatedAt, row.seq);
-        db.run("UPDATE bodies SET body = ? WHERE note_seq = ?", note.body, row.seq);
-        db.run("DELETE FROM note_tags WHERE note_seq = ?", row.seq);
-        addTags(db, row.seq, note.tags);
-        dropUnusedTags(db);
-        index(db, row.seq);
+        replace(db, row.seq, note);
         return { note: { ...note, revision: revision + 1 }, conflict: false };
       }),
 
@@ -243,7 +237,25 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
   };
 }
 
-function insert(db: Db, note: Note): void {
+/** The note with this id, wherever it is, and its key. */
+export function stored(db: Db, id: string): { seq: number; note: Note } | undefined {
+  const row = db.get<Row>(`SELECT ${WHOLE} WHERE notes.id = ?`, id);
+  return row && { seq: row.seq, note: whole(row) };
+}
+
+/** Changes the title, text, tags and time of the last edit. Call it in a transaction. */
+export function replace(db: Db, seq: number, note: Note): void {
+  unindex(db, seq);
+  db.run("UPDATE notes SET title = ?, updated_at = ?, revision = revision + 1 WHERE seq = ?", note.title, note.updatedAt, seq);
+  db.run("UPDATE bodies SET body = ? WHERE note_seq = ?", note.body, seq);
+  db.run("DELETE FROM note_tags WHERE note_seq = ?", seq);
+  addTags(db, seq, note.tags);
+  dropUnusedTags(db);
+  index(db, seq);
+}
+
+/** Adds a whole note as it is. Call it in a transaction. */
+export function insert(db: Db, note: Note): void {
   const { seq } = db.get<{ seq: number }>(
     "INSERT INTO notes (id, title, created_at, updated_at) VALUES (?, ?, ?, ?) RETURNING seq",
     note.id, note.title, note.createdAt, note.updatedAt,
