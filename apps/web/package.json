@@ -14,7 +14,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@rive-app/react-canvas": "^4.43.0",
+    "@rive-app/canvas-advanced": "2.59.0",
     "geist": "^1.10.0",
     "next": "^16.5.1",
     "react": "^19.3.1",
