@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { configPath } from "../config.js";
@@ -14,8 +14,8 @@ import type { OpenNote } from "../store/notes.js";
  */
 
 const PREFIX = "quill-unsaved-";
-/** Where to try, in order. The system empties the temporary folder at times, so it isn't first. */
-const folders = (env: Env) => [...new Set([dirname(configPath(env)), env.TMPDIR || tmpdir(), env.HOME || homedir()])];
+/** Where to try, in order. The system empties the temporary folder at times, and others may use it too, so it's last. */
+const folders = (env: Env) => [...new Set([dirname(configPath(env)), env.HOME || homedir(), env.TMPDIR || tmpdir()])];
 
 /** Writes the note to a new file and returns its path. */
 export async function rescue(env: Env, note: OpenNote): Promise<string> {
@@ -42,8 +42,14 @@ export async function rescued(env: Env): Promise<string[]> {
   const files = await Promise.all(
     folders(env).map(async (folder) => {
       const made = (await readdir(folder).catch(() => [])).filter((name) => name.startsWith(PREFIX));
-      // Another user's can't be read, and isn't for this one.
-      return Promise.all(made.map(async (name) => (await readdir(join(folder, name)).catch(() => [])).filter((file) => file.endsWith(".md")).map((file) => join(folder, name, file))));
+      return Promise.all(
+        made.map(async (name) => {
+          const own = join(folder, name);
+          // In a shared temporary folder, another user's isn't for this one.
+          if ((await stat(own).catch(() => undefined))?.uid !== (process.getuid?.() ?? 0)) return [];
+          return (await readdir(own).catch(() => [])).filter((file) => file.endsWith(".md")).map((file) => join(own, file));
+        }),
+      );
     }),
   );
   return files.flat(2);

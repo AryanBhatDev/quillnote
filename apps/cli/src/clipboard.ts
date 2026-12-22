@@ -1,6 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import type { Env } from "./context.js";
 
+/** Without a locale, as over some SSH connections, macOS's tools would turn every letter outside ASCII into "?". */
+const utf8 = (env: Env, platform: NodeJS.Platform): Env => (platform === "darwin" ? { ...env, LC_ALL: "en_US.UTF-8" } : env);
+
 /** Where the text went: the system clipboard, or the terminal's (OSC 52), when no clipboard tool is around (e.g. over SSH). */
 export type Copied = "system" | "terminal";
 
@@ -28,7 +31,7 @@ function tools(platform: NodeJS.Platform, env: Env): string[][] {
  */
 export async function copyText(text: string, { env, platform = process.platform, write }: CopyOptions): Promise<Copied> {
   for (const [command, ...args] of tools(platform, env)) {
-    if (await pipeTo(command!, args, text, env)) return "system";
+    if (await pipeTo(command!, args, text, utf8(env, platform))) return "system";
   }
   write(osc52(text));
   return "terminal";
@@ -41,7 +44,7 @@ export function readClipboard(env: Env, platform: NodeJS.Platform = process.plat
     : platform === "win32" ? [["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"]]
     : [...(env.WAYLAND_DISPLAY ? [["wl-paste", "--no-newline"]] : []), ...(env.DISPLAY ? [["xclip", "-selection", "clipboard", "-o"], ["xsel", "--clipboard", "--output"]] : [])];
   for (const [command, ...args] of tools) {
-    const { status, stdout } = spawnSync(command!, args, { env, encoding: "utf8", timeout: 2000, maxBuffer: 64_000_000, stdio: ["ignore", "pipe", "ignore"] });
+    const { status, stdout } = spawnSync(command!, args, { env: utf8(env, platform), encoding: "utf8", timeout: 2000, maxBuffer: 64_000_000, stdio: ["ignore", "pipe", "ignore"] });
     if (status === 0) return stdout;
   }
   return undefined;

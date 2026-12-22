@@ -447,3 +447,45 @@ it.each([1, 2, 3, 4, 5, 6])("random edits end up on disk exactly as in a simple 
   await t.result;
   expect(body(dir)).toBe(model.text);
 });
+
+describe("line endings the editor can't hold", () => {
+  const CASES = [
+    ["Windows ones", "one\r\ntwo\r\n", "Xone\r\ntwo\r\n"],
+    ["old Mac ones", "one\rtwo\r", "Xone\rtwo\r"],
+    ["mixed ones", "one\ntwo\r\nthree\rfour", "Xone\ntwo\r\nthree\rfour"],
+  ] as const;
+  it.each(CASES)("%s stay as they were in the lines that weren't edited", async (_, before, after) => {
+    const { t, dir } = await open([note(1, before)]);
+    await t.press("e", "X", KEY.escape);
+    await t.waitFor("tab next pane");
+    await t.press("q");
+    await t.result;
+    expect(body(dir)).toBe(after);
+  });
+
+  it("aren't a change by themselves once an edit is undone", async () => {
+    const { t, dir } = await open([note(1, "one\r\ntwo")]);
+    const [before] = saved(dir);
+    await t.press("e", "X", CTRL.z, KEY.escape);
+    await t.waitFor("tab next pane");
+    await t.press("q");
+    await t.result;
+    expect(saved(dir)).toEqual([before]);
+  });
+
+  it("a new line in a note with Windows ones is one too", async () => {
+    const { t, dir } = await open([note(1, "one\r\ntwo")]);
+    await t.press("e", "a", KEY.enter, KEY.ctrlC);
+    await t.result;
+    expect(body(dir)).toBe("a\r\none\r\ntwo");
+  });
+});
+
+it("pastes what was just cut, also before the clipboard tool is done", async () => {
+  const { t, dir, bin, clipboard } = await open([note(1, "new")]);
+  await writeFile(clipboard, "old");
+  for (const tool of ["pbcopy", "wl-copy"]) await writeFile(join(bin, tool), `#!/bin/sh\n/bin/sleep 0.5\n/bin/cat > '${clipboard}'\n`, { mode: 0o755 });
+  await t.press("e", CTRL.a, CTRL.x, CTRL.v, KEY.ctrlC);
+  await t.result;
+  expect(body(dir)).toBe("new");
+});

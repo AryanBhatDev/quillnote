@@ -104,6 +104,8 @@ export class App {
   readonly #sessions = new Map<string, EditSession>();
   /** The last text copied or cut here, for when the system clipboard can't be read. */
   #clipboard = "";
+  /** How many copies the clipboard tool hasn't finished, so what it would read is older. */
+  #copying = 0;
   /** The user has been told that quitting leaves text that couldn't be saved. */
   #warned = false;
   /** The files written so far for text that couldn't be saved, and what's in them. */
@@ -351,14 +353,15 @@ export class App {
     else this.say({ kind: "info", text: "Select text with shift and the arrows to cut it." });
   }
   paste(): void {
-    const text = this.host.readClipboard() ?? this.#clipboard;
+    const text = (this.#copying > 0 ? undefined : this.host.readClipboard()) ?? this.#clipboard;
     if (text) this.area?.paste(text);
     else this.say({ kind: "info", text: "There's no text to paste." });
   }
   /** Not a task: keys typed meanwhile are text. */
   #toClipboard(text: string, done: string): void {
     this.#clipboard = text;
-    this.host.copy(text).then(
+    this.#copying++;
+    this.host.copy(text).finally(() => this.#copying--).then(
       () => this.say({ kind: "done", text: done }),
       (error: unknown) => this.say({ kind: "error", text: `Couldn't copy: ${String(error)}`, hint: "ctrl+v still pastes it here." }),
     );
@@ -402,8 +405,10 @@ export class App {
   /** Saves everything. Gives the notes that couldn't be. */
   async #flush(): Promise<EditSession[]> {
     const sessions = [...this.#sessions.values()];
-    const saved = await Promise.all(sessions.map((session) => session.flush()));
-    return sessions.filter((_, i) => !saved[i]);
+    // Text can still arrive while a save is under way, so again until only what failed is left.
+    do await Promise.all(sessions.map((session) => session.flush()));
+    while (sessions.some((session) => session.unsaved && session.state !== "failed"));
+    return sessions.filter((session) => session.unsaved);
   }
   /** Puts what couldn't be saved into files. When one can't be written the others still are, and every note stays open for another try. */
   async #rescue(sessions: readonly EditSession[]): Promise<{ files: string[]; failure?: unknown }> {
@@ -453,7 +458,8 @@ export class App {
     await this.#task(async () => {
       if (!(await this.host.confirmDelete(note))) return undefined;
       // A save that finds the note gone would put the text into a new one.
-      await this.#sessions.get(note.id)?.idle();
+      const session = this.#sessions.get(note.id);
+      if (session && !(await session.idle())) throw session.problem;
       this.store.remove(note.id);
       this.#sessions.get(note.id)?.discard();
       this.#sessions.delete(note.id);

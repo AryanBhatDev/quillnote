@@ -1,6 +1,7 @@
 import { QuillError } from "../errors.js";
 import type { OpenNote } from "../store/notes.js";
 import type { Saver } from "../store/saver.js";
+import { lineEndings } from "./line-endings.js";
 
 /** Saved: every key is on disk. Failed: the last try didn't work, and there's text that isn't on disk. */
 export type SaveState = "saved" | "pending" | "failed";
@@ -10,6 +11,8 @@ const PAUSE_MS = 300;
 /** Or, when it never pauses, this long after the first key that isn't saved. */
 const LONGEST_MS = 1500;
 const RETRY_MS = 3000;
+/** A save without an answer for this long counts as failed. Waiting for another program takes 5 s at most. */
+const SLOW_MS = 10_000;
 
 /**
  * One note being edited, until its text is on disk. The text area owns the
@@ -34,6 +37,8 @@ export class EditSession {
   #unsavedSince: number | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #saving: Promise<void> | undefined;
+  /** Resolves when the save under way takes too long. It goes on: another one beside it could save the text twice. */
+  #slow = Promise.withResolvers<void>();
 
   constructor(
     note: OpenNote,
@@ -60,7 +65,8 @@ export class EditSession {
 
   /** The text is now in a text area, which `read` reads. */
   attach(read: () => string): void {
-    this.#read = read;
+    const restore = lineEndings(this.#note.body);
+    this.#read = () => restore(read());
   }
   /** Takes the text back, because the text area is going away. */
   detach(): void {
@@ -83,16 +89,24 @@ export class EditSession {
     this.edited();
   }
 
-  /** Saves now. Resolves to whether everything is on disk. */
-  async flush(): Promise<boolean> {
-    await this.#saving;
-    if (this.#edits > this.#saved) await this.#save();
-    return this.#edits === this.#saved;
+  /** Whether there's text that isn't on disk. */
+  get unsaved(): boolean {
+    return this.#edits > this.#saved;
   }
 
-  /** Waits for a save that's under way, without starting one. */
-  async idle(): Promise<void> {
-    await this.#saving;
+  /** Saves now. Resolves to whether everything is on disk, or to false when that takes too long. */
+  async flush(): Promise<boolean> {
+    if ((await this.idle()) && this.unsaved) {
+      void this.#save();
+      await this.idle();
+    }
+    return !this.unsaved;
+  }
+
+  /** Waits for a save that's under way, without starting one. False when it takes too long. */
+  async idle(): Promise<boolean> {
+    if (this.#saving) await Promise.race([this.#saving, this.#slow.promise]);
+    return this.#saving === undefined;
   }
 
   /** Stops saving: the note was deleted, or its text is kept elsewhere. */
@@ -118,6 +132,11 @@ export class EditSession {
     if (edits === this.#saved) return;
     this.#unsavedSince = undefined;
     const { id, revision, title, tags, body } = this.note;
+    const slow = (this.#slow = Promise.withResolvers<void>());
+    const timer = setTimeout(() => {
+      this.#failed(new QuillError("Saving is taking very long.", "quill is still trying."));
+      slow.resolve();
+    }, SLOW_MS);
     try {
       // An edit that changed nothing, or was undone.
       if (body === this.#onDisk && title === this.#titleOnDisk) return this.#savedUpTo(edits);
@@ -128,12 +147,17 @@ export class EditSession {
       this.#titleOnDisk = title;
       this.#savedUpTo(edits);
     } catch (error) {
-      this.problem = error instanceof QuillError ? error : new QuillError(`Saving failed: ${String(error)}`, "quill keeps trying.");
-      this.state = "failed";
       clearTimeout(this.#timer);
       this.#timer = setTimeout(() => void this.#save(), RETRY_MS);
-      this.onChange(this);
+      this.#failed(error instanceof QuillError ? error : new QuillError(`Saving failed: ${String(error)}`, "quill keeps trying."));
+    } finally {
+      clearTimeout(timer);
     }
+  }
+  #failed(problem: QuillError): void {
+    this.problem = problem;
+    this.state = "failed";
+    this.onChange(this);
   }
   #savedUpTo(edits: number): void {
     this.#saved = edits;

@@ -1,7 +1,8 @@
-import { chmod, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { App, type Host, type TextArea } from "../src/app/app.js";
+import { rescue } from "../src/app/rescue.js";
 import { QuillError } from "../src/errors.js";
 import type { Note, NoteSummary } from "../src/note.js";
 import { openNotes } from "../src/store/notes.js";
@@ -263,4 +264,77 @@ describe.each([[80, 24], [120, 40]] as const)("the reminder of rescue files, %iÃ
     await t.press("j", "q");
     await t.result;
   });
+});
+
+describe("a save that never ends", () => {
+  /** A note with a save that the disk doesn't answer, once it has taken too long. */
+  const stuck = async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const started = await start();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    started.disk.hold = promise;
+    started.edit();
+    started.type("mine");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(started.app.session?.state).toBe("pending");
+    await vi.advanceTimersByTimeAsync(10_000);
+    return { ...started, answer: resolve };
+  };
+
+  it("is said to be unsaved, and saved once if the answer comes after all", async () => {
+    const { app, answer, onDisk } = await stuck();
+    expect(app.session?.state).toBe("failed");
+    expect(app.session?.problem?.message).toContain("long");
+    answer();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(app.session?.state).toBe("saved");
+    expect(onDisk()).toEqual({ n00001: "mine", n00002: "Text of 2", n00003: "Text of 3" });
+  });
+
+  it("doesn't keep the user from quitting, with the text in a file", async () => {
+    const { app, files, quit } = await stuck();
+    await app.quit();
+    expect(quit).not.toHaveBeenCalled();
+    await app.quit();
+    expect(quit).toHaveBeenCalledWith(["/kept/n00001.md"]);
+    expect(files).toEqual([{ id: "n00001", body: "mine" }]);
+  });
+
+  it("doesn't hold up a signal, and keeps the text", async () => {
+    const { app, files } = await stuck();
+    expect(await app.finish()).toEqual({ files: ["/kept/n00001.md"] });
+    expect(files).toEqual([{ id: "n00001", body: "mine" }]);
+  });
+
+  it("keeps its note from being deleted, or the save would bring it back", async () => {
+    const { app, onDisk } = await stuck();
+    app.stopEditing();
+    await app.deleteNote();
+    expect(app.message).toMatchObject({ kind: "error" });
+    expect(onDisk()).toHaveProperty("n00001");
+  });
+});
+
+it("saves what's typed while quill is ending", async () => {
+  const { app, disk, edit, type, onDisk } = await start();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  disk.hold = promise;
+  edit();
+  type("first");
+  const finished = app.finish();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  type("first and more");
+  resolve();
+  expect(await finished).toEqual({ files: [] });
+  expect(onDisk()).toMatchObject({ n00001: "first and more" });
+});
+
+it("puts a rescue file into the home folder before the temporary one, which the system empties", async () => {
+  const [home, temporary] = [await tempDir(), await tempDir()];
+  await writeFile(join(home, "config"), "a file, so no folder can be made in it");
+  const file = await rescue({ HOME: home, TMPDIR: temporary, XDG_CONFIG_HOME: join(home, "config") }, { ...note(1), revision: 1 });
+  expect(file.startsWith(home)).toBe(true);
+  expect((await stat(file)).mode & 0o077).toBe(0);
+  expect((await stat(dirname(file))).mode & 0o077).toBe(0);
 });

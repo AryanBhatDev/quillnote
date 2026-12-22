@@ -23,6 +23,9 @@ export interface Saver {
 export type Request = { job: number; dir: string; note: { id: string; revision: number }; changes: NoteChanges } | { close: true };
 export type Answer = { job: number; saved: SavedAs } | { job: number; failed: { message: string; hint: string } } | { closed: true };
 
+/** How long closing waits for the thread. A save it was asked for has been given up by then. */
+const CLOSE_MS = 5000;
+
 /** Nothing starts until the first save. */
 export function openSaver(dir: string): Saver {
   let worker: Worker | undefined;
@@ -40,16 +43,21 @@ export function openSaver(dir: string): Saver {
       if ("saved" in data) job?.resolve(data.saved);
       else job?.reject(new QuillError(data.failed.message, data.failed.hint));
     };
-    started.onerror = (event) => {
-      event.preventDefault?.();
+    const stopped = (why: string) => {
+      if (worker !== started) return;
       // The next save starts another.
-      if (worker === started) worker = undefined;
+      worker = undefined;
       started.terminate();
       const jobs = [...waiting.values()];
       waiting.clear();
-      for (const job of jobs) job.reject(new QuillError(`Saving stopped: ${event.message}`, "quill keeps trying."));
+      for (const job of jobs) job.reject(new QuillError(`Saving stopped: ${why}`, "quill keeps trying."));
       closed?.();
     };
+    started.onerror = (event) => {
+      event.preventDefault?.();
+      stopped(event.message);
+    };
+    started.addEventListener("close", () => stopped("its thread ended."));
     return started;
   };
 
@@ -64,7 +72,9 @@ export function openSaver(dir: string): Saver {
       if (!worker) return;
       const done = new Promise<void>((resolve) => (closed = resolve));
       worker.postMessage({ close: true } satisfies Request);
+      const timer = setTimeout(() => closed?.(), CLOSE_MS);
       await done;
+      clearTimeout(timer);
       worker?.terminate();
       worker = undefined;
     },
