@@ -106,6 +106,8 @@ export class App {
   #version = 0;
   readonly #listeners = new Set<() => void>();
   #stopSearch: (() => void) | undefined;
+  /** The user chose another note since the last search began. */
+  #moved = false;
   #slowTimer: ReturnType<typeof setTimeout> | undefined;
   /** What the notes have to say, until the search field no longer needs its place. */
   #notice: string | undefined;
@@ -204,7 +206,10 @@ export class App {
       if (next !== this.notebook) this.#chooseNotebook(next);
     } else {
       const next = clamp(this.selected + by, 0, Math.max(0, this.listed.length - 1));
-      if (next !== this.selected) this.#select(next);
+      if (next !== this.selected) {
+        this.#moved = true;
+        this.#select(next);
+      }
     }
     this.#changed();
   }
@@ -231,7 +236,7 @@ export class App {
       return this.#changed();
     }
     this.search = { ...this.search, query, typing: true };
-    this.#runSearch();
+    this.#runSearch(undefined, true);
     this.#changed();
   }
   /** Keeps the matches and gives the keys back to the list. */
@@ -607,7 +612,7 @@ export class App {
     this.notebook = index;
     this.#filter();
     this.#keepOnScreen();
-    if (this.search) this.#searchAgain();
+    if (this.search) this.#searchAgain(undefined, true);
     else this.#select(0);
   }
 
@@ -624,7 +629,7 @@ export class App {
   }
 
   /** Runs the same search on what's there now. A new or edited note that doesn't match it is shown anyway, by ending the search. */
-  #searchAgain(id?: string): void {
+  #searchAgain(id?: string, fresh = false): void {
     const query = this.search?.query ?? "";
     if (!query.trim()) return this.#select(this.#indexOf(id) ?? 0);
     // What's shown meanwhile may hold notes that are gone.
@@ -632,12 +637,16 @@ export class App {
     const hits = this.search?.hits?.filter((hit) => ids.has(hit.note.id)) ?? [];
     this.search = { ...this.search!, hits };
     this.#hitNotes = hits.map((hit) => hit.note);
-    this.#select(this.#indexOf(id) ?? this.selected);
-    this.#runSearch(id);
+    this.#select(this.#indexOf(id) ?? (fresh ? 0 : this.selected));
+    this.#runSearch(id, fresh);
   }
-  /** Searches for the query. If the note `id` is given and isn't among the matches, it's shown by ending the search. */
-  #runSearch(id?: string): void {
+  /**
+   * Searches for the query. If the note `id` is given and isn't among the matches, it's shown by ending the search.
+   * A `fresh` search starts at the best match. Otherwise, or once the user has moved, the selection stays on its note.
+   */
+  #runSearch(id: string | undefined, fresh: boolean): void {
     this.#cancelSearch();
+    this.#moved = false;
     const query = this.search!.query;
     this.#slowTimer = setTimeout(() => {
       this.search = { ...this.search!, slow: true };
@@ -646,13 +655,16 @@ export class App {
     this.#stopSearch = this.host.search(query, this.notebooks[this.notebook - 1]?.seq, ({ hits, more, error, notice }) => {
       this.#cancelSearch();
       this.#notice = notice ?? this.#notice;
+      // The note being edited must stay the selected one, or the next key after the editor would act on another.
+      const shown = this.editing?.id ?? (this.#moved ? undefined : id);
+      const stay = fresh && !this.#moved ? undefined : this.selectedNote?.id;
       this.search = { query, typing: this.search!.typing, hits, more, answered: query, ...(error ? { error } : {}) };
       this.#hitNotes = hits.map((hit) => hit.note);
-      if (id !== undefined && this.#indexOf(id) === undefined) {
+      if (shown !== undefined && this.#indexOf(shown) === undefined) {
         this.search = undefined;
         this.#hitNotes = undefined;
       }
-      this.#select(this.#indexOf(id) ?? 0);
+      this.#select(this.#indexOf(shown ?? stay) ?? (fresh ? 0 : this.selected));
       this.#sayNotice();
       this.#changed();
     });
