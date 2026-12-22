@@ -109,13 +109,16 @@ function moveDb(dir: string, file: string, moved: Moved): boolean {
     // Goes up when another program changes the file.
     const version = () => old.get<{ data_version: number }>("PRAGMA data_version")!.data_version;
     const before = version();
+    const opened = identity(live);
+    // `old` still sees the file it opened when a sync program has put another in its place, so look at both.
+    const unchanged = () => identity(live) === opened && version() === before;
     const sum = sha256(live);
     let backup = backupName(live, (name) => sha256(name) === sum);
     if (!existsSync(backup)) {
       copy(live, backup, sum);
       made = backup;
     }
-    if (version() !== before) return false;
+    if (!unchanged()) return false;
 
     const source: Source = { file, each: () => rowsOf(backup, file), unknown: new Set() };
     withDb(new Db(backup, "immutable"), (db) => {
@@ -127,10 +130,12 @@ function moveDb(dir: string, file: string, moved: Moved): boolean {
     const built = build(dir, live, source, { sha: sum, backup: basename(backup), finished: true });
     temp = built.temp;
 
+    if (!unchanged()) return false;
     // No one can write to the old file from here until it has been replaced. Opening it
-    // again in this program would drop the lock, so nothing below may read it.
+    // again in this program would drop the lock, so nothing below may read it. Afterwards
+    // SQLite refuses to write to a replaced file, so a 0.2 that has it open can't lose a note in it.
     old.exec("BEGIN EXCLUSIVE");
-    if (version() !== before) return false;
+    if (!unchanged()) return false;
     clearBeside(live);
     renameSync(temp, live);
     made = temp = undefined;
@@ -174,6 +179,8 @@ function moveJson(dir: string, file: string, moved: Moved): boolean {
     const built = build(dir, live, source, from);
     try {
       if (sha256(file) !== sum) return false;
+      // A sync program can have brought a notes.db here since.
+      if (statSync(live, { throwIfNoEntry: false })?.size) return false;
       clearBeside(live);
       renameSync(built.temp, live);
       syncToDisk(dir);
@@ -189,6 +196,12 @@ function moveJson(dir: string, file: string, moved: Moved): boolean {
 }
 
 class Changed extends Error {}
+
+/** Changes when a file is written to or another takes its place. Doesn't open it, which could drop a lock. */
+function identity(path: string): string {
+  const { dev, ino, size, mtimeNs } = statSync(path, { bigint: true });
+  return [dev, ino, size, mtimeNs].join(" ");
+}
 
 function add(moved: Moved, { total, updated, renamed, unknown }: Merged, file: Moved["files"][number]): void {
   moved.total += total;

@@ -321,6 +321,20 @@ it("going back with the printed commands keeps notes that are only in the -wal f
   expect((await listed(dir)).map((n) => n.title).sort()).toEqual([...notes.map((n) => n.title), "Only in the wal"].sort());
 });
 
+it("0.2 can't save into the replaced notes.db, even if it opened it before the move", async () => {
+  const { dir, notes } = await from02("notes.db");
+  const old = new Database(join(dir, "notes.db"));
+  try {
+    old.query("SELECT count(*) FROM notes").get();
+    expect((await promisify(execFile)(process.execPath, [fixture("move-notes.ts"), dir])).stdout).toContain("moved 1");
+    // SQLite sees that the file at this path is another one now. 0.2 shows the error, so its user knows.
+    expect(() => old.run("INSERT INTO notes VALUES ('late01', 'Late', '', '[]', '', '')")).toThrow(/readonly|disk I.O error/);
+  } finally {
+    old.close();
+  }
+  expect(byId(await listed(dir))).toEqual(byId(notes));
+});
+
 it("a save 0.2 was killed in the middle of is undone, as 0.2 would", async () => {
   const other = await tempDir();
   const dir = await tempDir();
@@ -491,6 +505,33 @@ describe.each(FILES)("moving %s", (file) => {
     expect(await names(dir)).toEqual([backupOf(file), "notes.db"].sort());
   }, 60_000);
 });
+
+it("a notes.db that a sync program replaces during the move isn't overwritten", async () => {
+  let replaced = 0;
+  for (let round = 0; round < 6; round++) {
+    const dir = await tempDir();
+    const other = await tempDir();
+    await write02(dir, "notes.db", many);
+    await write02(other, "notes.db", [...many, note({ id: "synced", title: "From another computer" })]);
+    const child = spawn(process.execPath, [fixture("move-notes.ts"), dir]);
+    const ended = new Promise((resolve) => child.on("close", resolve));
+    let changes = 0;
+    const syncing: Promise<unknown>[] = [];
+    const watcher = watch(dir, (_, name) => {
+      // While the new database is being built, so well before it's put in place.
+      if (!/^notes\.db\.[0-9a-f]{8}\.moving/.test(String(name)) || changes++ !== round) return;
+      syncing.push(rename(join(other, "notes.db"), join(dir, "notes.db")).then(() => replaced++));
+    });
+    await ended;
+    watcher.close();
+    await Promise.all(syncing);
+    await move(dir);
+    const kept = await names(dir);
+    const all = (await listed(dir)).map((n) => n.id);
+    if (syncing.length > 0) expect(all, `round ${round}: ${kept.join(" ")}`).toContain("synced");
+  }
+  expect(replaced).toBeGreaterThan(0);
+}, 120_000);
 
 // A real, tiny disk. Making one needs no administrator rights on macOS only. Elsewhere,
 // name an empty 60 MB one, such as from docker run --tmpfs /small:size=60m.
