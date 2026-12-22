@@ -26,6 +26,19 @@ describe("first-run setup on a terminal", () => {
     expect(file.notes.map((n: { title: string }) => n.title)).toEqual(["Buy milk"]);
   });
 
+  it("Enter right behind an arrow chooses what the arrow moved to", async () => {
+    const home = await tempDir();
+    const t = await terminal(["new", "Buy milk"], { home });
+
+    await t.waitFor("Where should quill keep your notes?");
+    await t.press(KEY.down + KEY.enter);
+    await t.waitFor("How should quill store your notes?");
+    await t.press(KEY.down + KEY.enter);
+    await t.result;
+
+    expect(await readConfig(home)).toEqual({ dir: join(home, "Documents", "notes"), format: "sqlite" });
+  });
+
   it("a typed path autocompletes folders as you type, and Tab takes the suggestion", async () => {
     const home = await tempDir();
     await mkdir(join(home, "projects", "quill-notes"), { recursive: true });

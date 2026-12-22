@@ -1,10 +1,10 @@
-import { Box, Text, useInput, useWindowSize } from "ink";
+import { Box, Text, useWindowSize } from "ink";
 import { type ReactNode, useReducer, useState } from "react";
 import type { Copied } from "../clipboard.js";
 import type { Note } from "../note.js";
 import type { Store } from "../store/store.js";
 import { displayWidth, formatDate, MAX_TITLE, timeAgo, truncate, wrapLines } from "../ui/format.js";
-import { Accent, Dim, KeyHints, Pointer, TextField, useColorOn } from "../ui/kit/index.js";
+import { Accent, Dim, KeyHints, Pointer, TextField, useColorOn, useKeys } from "../ui/kit/index.js";
 import { DeleteQuestion, failure, type Feedback, Footer, NewNoteBox, type Task, taskKeys, useFeedback } from "./actions.js";
 import type { Hit } from "./fuzzy.js";
 import { commandFor, FOOTER_KEYS, SEARCH_KEYS, searchCommandFor } from "./keys.js";
@@ -84,7 +84,7 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
     }
   };
 
-  useInput(
+  useKeys(
     (input, key) => {
       const command = state.search?.typing ? searchCommandFor(input, key) : commandFor(input, key);
       if (!command) return;

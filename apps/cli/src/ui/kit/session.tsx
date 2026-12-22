@@ -1,5 +1,5 @@
-import { useInput } from "ink";
 import type { ReactElement, ReactNode } from "react";
+import { KeysProvider, useKeys } from "./keys.js";
 import { KitProvider } from "./theme.js";
 
 export interface RenderOptions {
@@ -71,10 +71,12 @@ function mount<T>(
     };
     instance = ui.render(
       <KitProvider color={ui.color}>
-        {screen(
-          (value) => finish(() => resolve(value)),
-          (error) => finish(() => reject(error)),
-        )}
+        <KeysProvider>
+          {screen(
+            (value) => finish(() => resolve(value)),
+            (error) => finish(() => reject(error)),
+          )}
+        </KeysProvider>
       </KitProvider>,
       options,
     );
@@ -82,7 +84,7 @@ function mount<T>(
 }
 
 function CtrlC({ onCancel, children }: { onCancel(): void; children: ReactNode }) {
-  useInput((input, key) => {
+  useKeys((input, key) => {
     if (key.ctrl && input === "c") onCancel();
   });
   return <>{children}</>;
