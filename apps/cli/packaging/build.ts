@@ -78,7 +78,9 @@ const inkWithoutDevtools: Bun.BunPlugin = {
 export async function buildPackages(platforms: readonly Platform[], mode: Mode = "bytecode", out = OUT): Promise<string[]> {
   const source = JSON.parse(await readFile(join(cli, "package.json"), "utf8")) as Record<string, unknown> & { version: string };
   const { version, description, homepage, bugs, repository, license, author, keywords } = source;
-  const shared = { version, homepage, bugs, repository, license, author };
+  // The commit, so that release.ts can tell when a half-finished release continues from another one.
+  const gitHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: cli, encoding: "utf8" }).trim();
+  const shared = { version, homepage, bugs, repository, license, author, gitHead };
   const write = async (name: string, manifest: object) => {
     const folder = join(out, name);
     await rm(folder, { recursive: true, force: true });
