@@ -1,7 +1,9 @@
 import type { Readable } from "node:stream";
 import { UsageError } from "../errors.js";
 import { noteFromText } from "../note.js";
+import type { Notes } from "../store/notes.js";
 import type { Command } from "./command.js";
+import { notebookAt } from "./notebook-path.js";
 import { parseArgs } from "./parse.js";
 
 export const newCommand: Command = {
@@ -10,6 +12,7 @@ export const newCommand: Command = {
   summary: "Save a note",
   options: [
     { flags: "-t, --tags <tags>", description: "Comma-separated tags; can be repeated" },
+    { flags: "-n, --notebook <notebook>", description: "The notebook it goes in, such as Work/API" },
   ],
   examples: [
     { command: 'quill new "Buy milk"', description: "Save a one-line note" },
@@ -20,8 +23,10 @@ export const newCommand: Command = {
 
   async run(ctx, args) {
     const parsed = await parseArgs("new", args, (y) =>
-      y.option("tags", { alias: "t", type: "string", array: true, requiresArg: true, default: [] as string[] }),
+      y.option("tags", { alias: "t", type: "string", array: true, requiresArg: true, default: [] as string[] })
+        .option("notebook", { alias: "n", type: "string", requiresArg: true }),
     );
+    const notebookIn = (store: Notes) => (parsed.notebook === undefined ? null : notebookAt(store, parsed.notebook).seq);
     const text = parsed._.map(String).join(" ");
     const tags = parsed.tags.map(String);
 
@@ -29,8 +34,9 @@ export const newCommand: Command = {
     if (!text.trim() && ctx.interactive) {
       const store = await ctx.store();
       store.check();
+      const notebook = notebookIn(store);
       const draft = await (await import("../prompts/index.js")).askForNote(ctx.ui);
-      const note = store.create({ ...draft, tags });
+      const note = store.create({ ...draft, tags, notebook });
       ctx.stdout.success(`Saved ${note.id}  ${note.title}`);
       return 0;
     }
@@ -45,7 +51,8 @@ export const newCommand: Command = {
       throw new UsageError("A note needs some text.", 'Write it after the command, e.g. quill new "Buy milk"');
     }
 
-    const note = (await ctx.store()).create({ ...input, tags });
+    const store = await ctx.store();
+    const note = store.create({ ...input, tags, notebook: notebookIn(store) });
     ctx.stdout.success(`Saved ${note.id}  ${note.title}`);
     return 0;
   },

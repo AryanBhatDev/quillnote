@@ -183,7 +183,7 @@ interface NotebooksProps {
 }
 
 const Notebooks = memo(function Notebooks({ notebooks, total, selected, top, focused, width, height, theme }: NotebooksProps) {
-  const rows = [{ name: "All notes", depth: 0, count: total }, ...notebooks.map(({ name, depth, noteIds }) => ({ name, depth, count: noteIds.size }))];
+  const rows = [{ name: "All notes", depth: 0, count: total }, ...notebooks.map(({ name, depth, notes }) => ({ name, depth, count: notes }))];
   return (
     <box flexDirection="column" width={width}>
       {rows.slice(top, top + height).map(({ name, depth, count }, row) => {

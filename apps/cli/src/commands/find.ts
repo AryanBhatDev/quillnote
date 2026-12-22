@@ -1,5 +1,5 @@
 import { UsageError } from "../errors.js";
-import type { Note, NoteSummary } from "../note.js";
+import type { Note, NoteSummary, Placement } from "../note.js";
 import type { Command } from "./command.js";
 import { jsonOption, printJsonArray, printRows, withJson } from "./notes-output.js";
 import { parseArgs } from "./parse.js";
@@ -8,7 +8,7 @@ import { parseArgs } from "./parse.js";
 const contains = (note: Note, text: string) =>
   [note.title, note.body, ...note.tags].some((field) => field.toLowerCase().includes(text));
 
-function* matching(notes: Iterable<Note>, text: string): Generator<Note> {
+function* matching(notes: Iterable<Note & Placement>, text: string): Generator<Note & Placement> {
   for (const note of notes) if (contains(note, text)) yield note;
 }
 

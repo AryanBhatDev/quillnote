@@ -1,7 +1,7 @@
 import type { EditResult } from "../editor.js";
 import { Cancelled, QuillError } from "../errors.js";
 import type { Hit } from "../fuzzy.js";
-import type { NoteSummary } from "../note.js";
+import type { ListedNote, NoteSummary } from "../note.js";
 import type { Notebook, Notes, OpenNote } from "../store/notes.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
 import type { Saver } from "../store/saver.js";
@@ -68,7 +68,7 @@ export class App {
   focus: Pane = "notes";
   layout: Layout;
   /** Every note, most recently edited first. */
-  all: readonly NoteSummary[] = [];
+  all: readonly ListedNote[] = [];
   notebooks: readonly Notebook[] = [];
   /** 0 is "All notes"; the notebooks follow. */
   notebook = 0;
@@ -92,8 +92,8 @@ export class App {
   cursor = { line: 1, lines: 1 };
   message: Message | undefined;
 
-  /** The notes in the chosen notebook. */
-  #inNotebook: readonly NoteSummary[] = [];
+  /** The notes in the chosen notebook and those inside it. */
+  #inNotebook: readonly ListedNote[] = [];
   #version = 0;
   readonly #listeners = new Set<() => void>();
   #stopSearch: (() => void) | undefined;
@@ -379,7 +379,7 @@ export class App {
   /** Shows a saved title in the list. The note moves to its new place when it's left, so the list stays still while typing. */
   #retitle({ id, title }: { id: string; title: string }): void {
     if ((this.all.find((note) => note.id === id)?.title ?? title) === title) return;
-    const renamed = (notes: readonly NoteSummary[]) => notes.map((note) => (note.id === id ? { ...note, title } : note));
+    const renamed = <T extends NoteSummary>(notes: readonly T[]) => notes.map((note) => (note.id === id ? { ...note, title } : note));
     this.all = renamed(this.all);
     this.#inNotebook = renamed(this.#inNotebook);
     this.#hitNotes &&= renamed(this.#hitNotes);
@@ -573,8 +573,14 @@ export class App {
     this.#select(this.selected);
   }
   #filter(): void {
-    const notebook = this.notebooks[this.notebook - 1];
-    this.#inNotebook = notebook ? this.all.filter((note) => notebook.noteIds.has(note.id)) : this.all;
+    const index = this.notebook - 1;
+    const notebook = this.notebooks[index];
+    if (!notebook) return void (this.#inNotebook = this.all);
+    // The ones inside it follow it, each at a greater depth.
+    let end = index + 1;
+    while (this.notebooks[end] && this.notebooks[end]!.depth > notebook.depth) end++;
+    const inside = new Set(this.notebooks.slice(index, end).map(({ seq }) => seq));
+    this.#inNotebook = this.all.filter((note) => note.notebook !== null && inside.has(note.notebook.seq));
   }
   #chooseNotebook(index: number): void {
     this.notebook = index;

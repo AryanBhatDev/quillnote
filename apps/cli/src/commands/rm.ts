@@ -49,7 +49,7 @@ export const rmCommand: Command = {
 };
 
 /** The next line typed on stdin, or "" if it ends first. */
-async function readLine(stdin: Readable): Promise<string> {
+export async function readLine(stdin: Readable): Promise<string> {
   const lines = createInterface({ input: stdin, terminal: false });
   try {
     for await (const line of lines) return line;
