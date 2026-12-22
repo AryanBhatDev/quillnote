@@ -72,7 +72,7 @@ describe("quill rm on a terminal", () => {
     const t = await terminal(["rm", id], { home });
 
     const screen = await t.waitFor('Delete "Groceries"?');
-    expect(screen).toContain("It can't be undone.");
+    expect(screen).toContain("You can restore it for 30 days.");
     expect(screen).toContain("  Delete note");
     expect(screen).toContain("› Cancel");
     await t.press(KEY.enter);

@@ -4,6 +4,7 @@ import { countTags, type TagCount } from "../tags.js";
 import { type Db, type Value } from "./driver.js";
 import * as books from "./notebooks.js";
 import type { Notebook, NotebookContents, NotebookRemoved } from "./notebooks.js";
+import * as bin from "./trash.js";
 import { checkpointIfLarge, checkVersion, explain, openDatabase, transaction } from "./open.js";
 
 export type { Notebook, NotebookContents, NotebookRemoved } from "./notebooks.js";
@@ -18,6 +19,8 @@ export interface Filter {
   pinned?: true;
   /** Only archived notes, or only the others. */
   archived?: boolean;
+  /** Only notes in Trash, the last deleted first. Without it, none of them. */
+  trashed?: true;
   /** At most this many, the ones edited last. */
   limit?: number;
 }
@@ -74,15 +77,25 @@ export interface Notes {
   /** Changes these notes' marks: all of them, or it fails. */
   mark(ids: readonly string[], marks: Marks): void;
   /** The notes whose id starts with `prefix`; an exact id is the only match for itself. At most `limit`, and how many there are. */
-  withPrefix(prefix: string, limit: number): { total: number; notes: NoteSummary[] };
-  get(id: string): OpenNote | undefined;
+  withPrefix(prefix: string, limit: number, where?: { trashed: boolean }): { total: number; notes: NoteSummary[] };
+  /** `trashed` looks in Trash instead. */
+  get(id: string, where?: { trashed: boolean }): OpenNote | undefined;
   /** Every note with its text, one at a time. Slow with many notes: it's for exports and exact search. */
   each(filter?: Filter): Iterable<Note & Placement>;
   create(input: NewNote): OpenNote;
   /** Replaces the title, text and tags of the note, if it's still at `revision`. Undefined when the note is gone. */
   update(id: string, revision: number, changes: NoteChanges): Saved | undefined;
-  /** Deletes the note for good. False when there was none. */
-  remove(id: string): boolean;
+  /** Moves these notes to Trash, all or none. One that's already there or gone is left alone. Returns how many moved. */
+  trash(ids: readonly string[]): number;
+  /** Brings notes back from Trash as they were: all of them, or it fails. */
+  restore(ids: readonly string[]): void;
+  /** Deletes for good those of these notes that are in Trash. Ask first. Returns how many. */
+  deleteForever(ids: readonly string[]): number;
+  /**
+   * Deletes for good the notes that have been in Trash for 30 days, for about `ms`
+   * at most, so nobody waits long for the write lock. `more` when some are left.
+   */
+  cleanTrash(ms: number): { deleted: number; more: boolean };
   /** Adds whole notes as they are, ids and timestamps included: all of them or none. */
   import(notes: Iterable<Note>): void;
   close(): void;
@@ -98,6 +111,7 @@ interface Row {
   favorite: number;
   pinned: number;
   archived_at: string | null;
+  trashed_at: string | null;
   revision: number;
   /** A JSON array, or null. */
   tags: string | null;
@@ -108,7 +122,7 @@ interface Row {
 const TAGS = `(SELECT json_group_array(path) FROM (
   SELECT tags.path FROM note_tags JOIN tags ON tags.seq = note_tags.tag_seq
   WHERE note_tags.note_seq = notes.seq ORDER BY note_tags.position)) AS tags`;
-const ROW = "notes.seq, notes.id, notes.title, notes.created_at, notes.updated_at, notes.notebook_seq, notes.favorite, notes.pinned, notes.archived_at";
+const ROW = "notes.seq, notes.id, notes.title, notes.created_at, notes.updated_at, notes.notebook_seq, notes.favorite, notes.pinned, notes.archived_at, notes.trashed_at";
 const SUMMARY = `${ROW}, ${TAGS}`;
 const WHOLE = `${SUMMARY}, notes.revision, bodies.body FROM notes JOIN bodies ON bodies.note_seq = notes.seq`;
 const RECENT = "ORDER BY notes.updated_at DESC, notes.seq";
@@ -118,15 +132,15 @@ const QUERIES = {
   // Every note's tags are read in one go: a query per note takes half the time of the whole list.
   tags: "SELECT note_seq, path FROM note_tags JOIN tags ON tags.seq = tag_seq ORDER BY note_seq, note_tags.position",
   tagsInUse: "SELECT note_seq, path FROM note_tags JOIN tags ON tags.seq = tag_seq JOIN notes ON notes.seq = note_seq WHERE trashed_at IS NULL AND archived_at IS NULL ORDER BY note_seq",
-  get: `SELECT ${WHOLE} WHERE trashed_at IS NULL AND notes.id = ?`,
-  prefix: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL AND id >= ? AND id < ? ${RECENT} LIMIT ?`,
-  prefixCount: "SELECT count(*) AS total FROM notes WHERE trashed_at IS NULL AND id >= ? AND id < ?",
+  get: `SELECT ${WHOLE} WHERE notes.id = ? AND (trashed_at IS NOT NULL) = ?`,
+  prefix: `SELECT ${SUMMARY} FROM notes WHERE id >= ? AND id < ? AND (trashed_at IS NOT NULL) = ? ${RECENT} LIMIT ?`,
+  prefixCount: "SELECT count(*) AS total FROM notes WHERE id >= ? AND id < ? AND (trashed_at IS NOT NULL) = ?",
 } as const;
 
 /** Everything after SELECT and its columns for the notes in `filter`, exported so their plans can be printed. */
-export function matching({ tag, notebook, favorite, pinned, archived, limit }: Filter): { sql: string; values: Value[] } {
+export function matching({ tag, notebook, favorite, pinned, archived, trashed, limit }: Filter): { sql: string; values: Value[] } {
   const values: Value[] = [];
-  let where = "WHERE trashed_at IS NULL";
+  let where = `WHERE trashed_at IS ${trashed ? "NOT NULL" : "NULL"}`;
   if (tag !== undefined) {
     // Everything under work is the range from work/ to work0; see the tags table.
     where += " AND notes.seq IN (SELECT note_seq FROM tags JOIN note_tags ON tag_seq = tags.seq WHERE path = ? OR (path >= ? AND path < ?))";
@@ -140,7 +154,7 @@ export function matching({ tag, notebook, favorite, pinned, archived, limit }: F
   if (pinned) where += " AND pinned = 1";
   if (archived !== undefined) where += ` AND archived_at IS ${archived ? "NOT NULL" : "NULL"}`;
   if (limit !== undefined) values.push(limit);
-  return { sql: `${where} ${RECENT}${limit === undefined ? "" : " LIMIT ?"}`, values };
+  return { sql: `${where} ${trashed ? "ORDER BY notes.trashed_at DESC, notes.seq" : RECENT}${limit === undefined ? "" : " LIMIT ?"}`, values };
 }
 
 const summary = (row: Omit<Row, "body" | "revision">): NoteSummary => ({
@@ -153,11 +167,12 @@ const summary = (row: Omit<Row, "body" | "revision">): NoteSummary => ({
 const whole = (row: Row): Note => ({ ...summary(row), body: row.body });
 
 type Paths = ReturnType<typeof books.readPaths>;
-const placement = (row: Pick<Row, "notebook_seq" | "favorite" | "pinned" | "archived_at">, paths: Paths): Placement => ({
+const placement = (row: Pick<Row, "notebook_seq" | "favorite" | "pinned" | "archived_at" | "trashed_at">, paths: Paths): Placement => ({
   notebook: row.notebook_seq === null ? null : (paths.get(row.notebook_seq) ?? null),
   favorite: row.favorite === 1,
   pinned: row.pinned === 1,
   archivedAt: row.archived_at,
+  ...(row.trashed_at === null ? {} : { trashedAt: row.trashed_at }),
 });
 
 /** Runs several reads that all see the notes as they were at the first one. Unlike `transaction`, it never waits for a program that's writing. */
@@ -193,7 +208,7 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
   });
 
   const taken = (db: Db) => ({ has: (id: string) => db.get("SELECT 1 FROM notes WHERE id = ?", id) !== undefined });
-  const find = (db: Db, id: string) => db.get<Row>(QUERIES.get, id);
+  const find = (db: Db, id: string, trashed = false) => db.get<Row>(QUERIES.get, id, Number(trashed));
   /** The same note with where it's kept. */
   const placed = (db: Db, row: Row, note: Note, revision: number): OpenNote => ({ ...note, ...placement(row, row.notebook_seq === null ? new Map() : books.readPaths(db)), revision });
   const create = (db: Db, input: NewNote): OpenNote => {
@@ -237,7 +252,7 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
         return db.get<{ n: number }>(`SELECT count(*) AS n FROM (SELECT 1 FROM notes ${sql})`, ...values)!.n;
       }),
 
-    hasTag: (tag) => read(false, (db) => db.get("SELECT 1 FROM tags WHERE path = ?", tag) !== undefined),
+    hasTag: (tag) => read(false, (db) => db.get("SELECT 1 FROM tags JOIN note_tags ON tag_seq = tags.seq JOIN notes ON notes.seq = note_seq WHERE path = ? AND trashed_at IS NULL LIMIT 1", tag) !== undefined),
 
     tags: () => read([], (db) => countTags(tagsByNote(db, QUERIES.tagsInUse).values())),
 
@@ -263,21 +278,21 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
         if (archived === false) change(ids, "UPDATE notes SET archived_at = NULL")(db);
       }),
 
-    withPrefix: (prefix, limit) =>
+    withPrefix: (prefix, limit, { trashed } = { trashed: false }) =>
       read({ total: 0, notes: [] }, (db) => {
-        const exact = find(db, prefix);
+        const exact = find(db, prefix, trashed);
         if (exact) return { total: 1, notes: [summary(exact)] };
         // No id has a character after U+10FFFF, so this range is everything that starts with the prefix.
-        const range = [prefix, `${prefix}\u{10FFFF}`] as const;
+        const range = [prefix, `${prefix}\u{10FFFF}`, Number(trashed)] as const;
         return {
           total: db.get<{ total: number }>(QUERIES.prefixCount, ...range)!.total,
           notes: db.all<Row>(QUERIES.prefix, ...range, limit).map(summary),
         };
       }),
 
-    get: (id) =>
+    get: (id, { trashed } = { trashed: false }) =>
       read(undefined, (db) => {
-        const row = find(db, id);
+        const row = find(db, id, trashed);
         return row && placed(db, row, whole(row), row.revision);
       }),
 
@@ -309,16 +324,30 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
         return { note: placed(db, row, note, revision + 1), conflict: false };
       }),
 
-    remove(id) {
-      if (!read(false, (db) => find(db, id) !== undefined)) return false;
+    trash: (ids) => {
+      // Nothing to write isn't a reason to make a database.
+      if (!read(false, () => true)) return 0;
+      return write((db) => bin.trash(db, ids, now()));
+    },
+    restore: (ids) => write((db) => bin.restore(db, ids)),
+    deleteForever: (ids) =>
+      write((db) => {
+        let deleted = 0;
+        for (const id of ids) {
+          // Checked under the lock: another program may have restored it since the question.
+          const row = db.get<{ seq: number }>("SELECT seq FROM notes WHERE id = ? AND trashed_at IS NOT NULL", id);
+          if (row) erase(db, row.seq), deleted++;
+        }
+        return deleted;
+      }),
+    cleanTrash(ms) {
+      if (!read(false, (db) => db.get("SELECT 1 FROM notes WHERE trashed_at IS NOT NULL LIMIT 1") !== undefined)) return { deleted: 0, more: false };
       return write((db) => {
-        const row = db.get<{ seq: number }>("SELECT seq FROM notes WHERE id = ?", id);
-        if (!row) return false;
-        unindex(db, row.seq);
-        const tags = tagsOf(db, row.seq);
-        db.run("DELETE FROM notes WHERE seq = ?", row.seq);
-        dropUnused(db, tags);
-        return true;
+        const seqs = bin.expired(db, now());
+        const start = performance.now();
+        let deleted = 0;
+        while (deleted < seqs.length && (deleted === 0 || performance.now() - start < ms)) erase(db, seqs[deleted++]!);
+        return { deleted, more: deleted < seqs.length };
       });
     },
 
@@ -334,7 +363,15 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
   };
 }
 
-/** The note with this id, wherever it is, and its key. */
+/** Deletes a note and everything about it. */
+function erase(db: Db, seq: number): void {
+  unindex(db, seq);
+  const tags = tagsOf(db, seq);
+  db.run("DELETE FROM notes WHERE seq = ?", seq);
+  dropUnused(db, tags);
+}
+
+/** The note with this id, in Trash or not, and its key. */
 export function stored(db: Db, id: string): { seq: number; note: Note } | undefined {
   const row = db.get<Row>(`SELECT ${WHOLE} WHERE notes.id = ?`, id);
   return row && { seq: row.seq, note: whole(row) };

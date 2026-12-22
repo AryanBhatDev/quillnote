@@ -5,6 +5,7 @@ import type { ListedNote, NoteSummary } from "../note.js";
 import type { Notebook, Notes, OpenNote } from "../store/notes.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
 import type { Saver } from "../store/saver.js";
+import { counted, deleteForever } from "../store/trash.js";
 import type { Context } from "./commands.js";
 import { EditSession } from "./edit-session.js";
 import { clamp, type Layout, layoutFor, type Pane, PANES, scrollTop } from "./layout.js";
@@ -20,6 +21,8 @@ export interface Draft {
 export interface Host {
   askForNote(draft: Draft | undefined): Promise<Draft>;
   confirmDelete(note: NoteSummary): Promise<boolean>;
+  /** For what can't be undone. */
+  confirmForever(question: string): Promise<boolean>;
   edit(note: OpenNote): Promise<EditResult>;
   copy(text: string): Promise<unknown>;
   /** The system clipboard's text, when it can be read. */
@@ -45,7 +48,7 @@ export interface TextArea {
 }
 
 /** What the footer shows instead of the keys: an outcome, a problem with what to do about it, or files, whose paths are shown whole. */
-export type Message = { kind: "done" | "info"; text: string } | { kind: "error"; text: string; hint: string } | { kind: "files"; text: string; files: readonly string[] };
+export type Message = { kind: "done" | "info"; text: string; /** Until the next key, because it says what to press. */ stays?: true } | { kind: "error"; text: string; hint: string } | { kind: "files"; text: string; files: readonly string[] };
 
 export interface Search {
   query: string;
@@ -72,7 +75,9 @@ export class App {
   /** Every note, most recently edited first. */
   all: readonly ListedNote[] = [];
   notebooks: readonly Notebook[] = [];
-  /** 0 is "All notes"; the notebooks follow. */
+  /** How many notes are in Trash. */
+  trashed = 0;
+  /** 0 is "All notes"; the notebooks follow, and then Trash. */
   notebook = 0;
   notebooksTop = 0;
   /** Index into `listed`. */
@@ -98,7 +103,9 @@ export class App {
   /** Commands run from the palette or help, the last one first. */
   recent: readonly string[] = [];
 
-  /** The notes in the chosen notebook and those inside it. */
+  /** Notes deleted since quill opened, the last one at the end. */
+  #deleted: string[] = [];
+  /** The notes in the chosen notebook and those inside it, or in Trash. */
   #inNotebook: readonly ListedNote[] = [];
   #version = 0;
   readonly #listeners = new Set<() => void>();
@@ -141,6 +148,12 @@ export class App {
   }
   #hitNotes: readonly NoteSummary[] | undefined;
 
+  get inTrash(): boolean {
+    return this.notebook === this.notebooks.length + 1;
+  }
+  get canUndoDelete(): boolean {
+    return this.#deleted.length > 0;
+  }
   get selectedNote(): NoteSummary | undefined {
     return this.listed[this.selected];
   }
@@ -203,7 +216,7 @@ export class App {
     if (this.overlay) return this.overlay.move(by), this.#changed();
     if (this.focus === "note") return this.scrollNote(by);
     if (this.focus === "notebooks") {
-      const next = clamp(this.notebook + by, 0, this.notebooks.length);
+      const next = clamp(this.notebook + by, 0, this.notebooks.length + 1);
       if (next !== this.notebook) this.#chooseNotebook(next);
     } else {
       const next = clamp(this.selected + by, 0, Math.max(0, this.listed.length - 1));
@@ -498,20 +511,98 @@ export class App {
     });
   }
 
+  /** Moves the selected note to Trash, with what was typed last. */
   async deleteNote(): Promise<void> {
     const note = this.selectedNote;
-    if (!note) return;
+    if (!note || this.inTrash) return;
     await this.#task(async () => {
       if (!(await this.host.confirmDelete(note))) return undefined;
-      // A save that finds the note gone would put the text into a new one.
       const session = this.#sessions.get(note.id);
-      if (session && !(await session.idle())) throw session.problem;
-      this.store.remove(note.id);
-      this.#sessions.get(note.id)?.discard();
-      this.#sessions.delete(note.id);
+      let file: string | undefined;
+      if (session) {
+        // Trash has to hold the newest text. A save still under way that found the note gone would put it into a new one.
+        if (!(await session.flush()) && !(await session.idle())) throw session.problem;
+        if (session.unsaved) {
+          file = await this.host.rescue(session.note);
+          if (!(await session.idle())) throw session.problem;
+        }
+      }
+      // From here on nothing waits, so no save can start in between.
+      const { id } = session ?? note;
+      this.store.trash([id]);
+      session?.discard();
+      this.#sessions.delete(id);
+      this.#deleted.push(id);
       this.#show();
-      return { kind: "done", text: `Deleted ${named(note)}` };
+      const moved = `Moved ${named(session?.note ?? note)} to Trash`;
+      if (file !== undefined) return { kind: "files", text: `${moved}. Its last changes couldn't be saved, so they're in this file:`, files: [file] };
+      if (session?.copied?.why === "changed") return { kind: "info", text: `${moved}. ${session.copied.from} has another program's changes and is still here.`, stays: true };
+      return { kind: "done", text: `${moved}. ctrl+z brings it back.`, stays: true };
     });
+  }
+  /** Brings back the note deleted last, then the one before it. */
+  async undoDelete(): Promise<void> {
+    const id = this.#deleted.at(-1);
+    if (id === undefined) return;
+    await this.#task(async () => this.#restore(id, true));
+  }
+  /** Brings back the selected note in Trash, and stays there for the next one. */
+  async restoreNote(): Promise<void> {
+    const id = this.inTrash ? this.selectedNote?.id : undefined;
+    if (id !== undefined) await this.#task(async () => this.#restore(id, false));
+  }
+  #restore(id: string, show: boolean): Message {
+    try {
+      this.store.restore([id]);
+    } catch (error) {
+      // Another program may have deleted it for good; otherwise the list and the undo are as they were.
+      if (error instanceof QuillError && !this.store.get(id, { trashed: true })) this.#forget([id]), this.#show();
+      throw error;
+    }
+    this.#forget([id]);
+    this.#show(show ? id : undefined);
+    const note = this.store.get(id);
+    const place = note?.notebook ? `to ${note.notebook.path}` : "outside any notebook";
+    return { kind: "done", text: `Restored ${note ? named(note) : id} ${place}`, stays: true };
+  }
+  #forget(ids: readonly string[]): void {
+    const gone = new Set(ids);
+    this.#deleted = this.#deleted.filter((id) => !gone.has(id));
+  }
+
+  /** Shows Trash in the list. */
+  openTrash(): void {
+    this.#chooseNotebook(this.notebooks.length + 1);
+    this.focusOn("notes");
+  }
+  /** Deletes the selected note in Trash for good. */
+  async deleteForever(): Promise<void> {
+    const note = this.inTrash ? this.selectedNote : undefined;
+    if (note) await this.#eraseAfter(`Delete "${note.title}" forever?`, [note]);
+  }
+  async emptyTrash(): Promise<void> {
+    const notes = this.store.list({ trashed: true });
+    await this.#eraseAfter(`Delete ${counted(notes.length)} in Trash forever?`, notes);
+  }
+  /** Only what the question was about goes, whatever is put in Trash meanwhile. */
+  async #eraseAfter(question: string, notes: readonly NoteSummary[]): Promise<void> {
+    await this.#task(async () => {
+      if (!(await this.host.confirmForever(question))) return undefined;
+      const ids = notes.map(({ id }) => id);
+      try {
+        return { kind: "done", text: `Deleted ${counted(await deleteForever(this.store, ids))} forever` };
+      } finally {
+        this.#forget(ids);
+        this.#show();
+      }
+    });
+  }
+  /** Notes whose 30 days were over have been removed. */
+  trashCleaned(): void {
+    if (this.#busy) return;
+    if (this.inTrash) this.#show(this.selectedNote?.id);
+    else this.trashed = this.store.count({ trashed: true });
+    this.#changed();
   }
 
   /** Copies the whole text, however much is on screen, or the title when there's no text. */
@@ -563,7 +654,7 @@ export class App {
     clearTimeout(this.#messageTimer);
     this.message = message;
     // A problem stays until the next key, so it can be read.
-    if (message && (message.kind === "done" || message.kind === "info")) this.#messageTimer = setTimeout(() => this.say(undefined), MESSAGE_MS);
+    if (message && (message.kind === "done" || message.kind === "info") && !message.stays) this.#messageTimer = setTimeout(() => this.say(undefined), MESSAGE_MS);
     this.#changed();
   }
 
@@ -609,7 +700,7 @@ export class App {
     const session = this.#sessions.get(id);
     if (session) return session.note;
     try {
-      return this.store.get(id) ?? new QuillError(`The note ${id} was deleted by another program.`, "Press q, then run quill again to refresh the list.");
+      return this.store.get(id, { trashed: this.inTrash }) ?? new QuillError(`The note ${id} was deleted by another program.`, "Press q, then run quill again to refresh the list.");
     } catch (error) {
       if (error instanceof QuillError) return error;
       throw error;
@@ -618,13 +709,18 @@ export class App {
 
   #load(): void {
     const chosen = this.notebooks[this.notebook - 1]?.seq;
+    const { inTrash } = this;
     this.all = this.store.list();
     this.notebooks = this.store.notebooks();
     this.notebook = this.notebooks.findIndex((notebook) => notebook.seq === chosen) + 1;
+    this.trashed = this.store.count({ trashed: true });
+    if (inTrash) this.notebook = this.notebooks.length + 1;
     this.#filter();
     this.#select(this.selected);
   }
   #filter(): void {
+    // Read when it's shown, not at the start. The date that matters here is when each was deleted.
+    if (this.inTrash) return void (this.#inNotebook = this.store.list({ trashed: true }).map((note) => ({ ...note, updatedAt: note.trashedAt ?? note.updatedAt })));
     const index = this.notebook - 1;
     const notebook = this.notebooks[index];
     if (!notebook) return void (this.#inNotebook = this.all);
@@ -636,6 +732,11 @@ export class App {
   }
   #chooseNotebook(index: number): void {
     this.notebook = index;
+    if (this.inTrash && this.search) {
+      // A search is over the other notes.
+      this.#stopSearch?.();
+      this.#stopSearch = this.search = this.#hitNotes = undefined;
+    }
     this.#filter();
     this.#keepOnScreen();
     if (this.search) this.#searchAgain();
@@ -700,7 +801,7 @@ export class App {
   #keepOnScreen(): void {
     const rows = this.layout.height;
     this.top = scrollTop(this.top, this.selected, rows, this.listed.length);
-    this.notebooksTop = scrollTop(this.notebooksTop, this.notebook, rows, this.notebooks.length + 1);
+    this.notebooksTop = scrollTop(this.notebooksTop, this.notebook, rows, this.notebooks.length + 2);
     this.scroll = Math.min(this.scroll, this.maxScroll);
   }
 }

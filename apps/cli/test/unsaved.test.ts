@@ -29,6 +29,7 @@ async function start(count = 3) {
       const { note, conflict } = saveOrCopy(store, from, changes);
       return { id: note.id, revision: note.revision, updatedAt: note.updatedAt, ...(conflict ? { conflict } : {}) };
     },
+    clean: async () => 0,
     close: async () => {},
   };
   const files: { id: string; body: string }[] = [];
@@ -37,6 +38,7 @@ async function start(count = 3) {
   const host: Host = {
     askForNote: () => Promise.reject(new Error("not asked")),
     confirmDelete: async (_: NoteSummary) => true,
+    confirmForever: async () => true,
     edit: () => Promise.reject(new Error("not asked")),
     copy: async (text) => void copied.push(text),
     readClipboard: () => undefined,

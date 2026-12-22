@@ -5,11 +5,12 @@ import { MARGIN, MAX_TITLE, truncate } from "../ui/format.js";
 import type { Command } from "./command.js";
 import { parseArgs } from "./parse.js";
 import { idArgument, resolveNote } from "./resolve.js";
+import { cleanUp } from "./trash.js";
 
 export const rmCommand: Command = {
   name: "rm",
   usage: "rm <id>",
-  summary: "Delete a note",
+  summary: "Move a note to Trash, where it stays for 30 days",
   options: [{ flags: "-y, --yes", description: "Delete without asking first (needed in scripts)" }],
   examples: [
     { command: "quill rm k3f9a2", description: "Delete a note after confirming" },
@@ -34,7 +35,7 @@ export const rmCommand: Command = {
       }
     } else if (!parsed.yes) {
       // Output on a terminal but answers piped in (e.g. `yes | quill rm k3f9a2`): read a plain y/N line.
-      ctx.stdout.raw(`${MARGIN}Delete "${truncate(note.title, MAX_TITLE)}"? It can't be undone. (y/N) `);
+      ctx.stdout.raw(`${MARGIN}Delete "${truncate(note.title, MAX_TITLE)}"? You can restore it for 30 days. (y/N) `);
       const answer = (await readLine(ctx.stdin)).trim().toLowerCase();
       if (answer !== "y" && answer !== "yes") {
         ctx.stdout.line("Nothing deleted.");
@@ -42,8 +43,10 @@ export const rmCommand: Command = {
       }
     }
 
-    store.remove(note.id);
+    store.trash([note.id]);
     ctx.stdout.success(`Deleted ${note.id}  ${note.title}`);
+    ctx.stdout.line(ctx.stdout.style.dim(`It's in Trash for 30 days. Run quill trash restore ${note.id} to bring it back.`));
+    cleanUp(store);
     return 0;
   },
 };

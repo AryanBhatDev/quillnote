@@ -11,6 +11,7 @@ import { notebookCommand } from "./notebook.js";
 import { rmCommand } from "./rm.js";
 import { showCommand } from "./show.js";
 import { tagCommand } from "./tag.js";
+import { trashCommand } from "./trash.js";
 
 /** Every subcommand, in the order help lists them. */
 export const commands: Command[] = [
@@ -20,6 +21,7 @@ export const commands: Command[] = [
   showCommand,
   editCommand,
   rmCommand,
+  trashCommand,
   moveCommand,
   tagCommand,
   favoriteCommand,

@@ -70,7 +70,7 @@ export function DeleteQuestion({ note, onAnswer }: { note: NoteSummary; onAnswer
   return (
     <Confirm
       question={`Delete "${truncate(note.title, MAX_TITLE)}"?`}
-      detail="It can't be undone."
+      detail="It goes to Trash. You can restore it for 30 days."
       verb="Delete note"
       onSubmit={onAnswer}
     />

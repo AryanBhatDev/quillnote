@@ -33,6 +33,8 @@ export interface Placement {
   pinned: boolean;
   /** ISO-8601; null when it isn't archived. */
   archivedAt: string | null;
+  /** ISO-8601; only on a note in Trash. */
+  trashedAt?: string;
 }
 
 /** A note as `Notes.list` gives it. */

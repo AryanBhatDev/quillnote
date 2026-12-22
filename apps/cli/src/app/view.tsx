@@ -51,7 +51,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
         {layout.panes.map(({ pane, width }, i) => (
           <Fragment key={pane}>
             {i > 0 ? <Line height={1} theme={theme} /> : null}
-            <PaneName name={NAMES[pane]} status={pane === "note" ? status(app) : ""} failed={app.session?.state === "failed"} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
+            <PaneName name={(pane === "notes" && app.inTrash ? "Trash" : NAMES[pane])} status={pane === "note" ? status(app) : ""} failed={app.session?.state === "failed"} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
           </Fragment>
         ))}
       </box>
@@ -62,7 +62,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
             {i > 0 ? <Line height={layout.height} theme={theme} /> : null}
             <box width={width} height={layout.height} flexShrink={0} overflow="hidden">
               {pane === "notebooks" ? (
-                <Notebooks notebooks={app.notebooks} total={app.all.length} selected={app.notebook} top={app.notebooksTop} focused={focus === pane} width={width} height={layout.height} theme={theme} />
+                <Notebooks notebooks={app.notebooks} total={app.all.length} trashed={app.trashed} selected={app.notebook} top={app.notebooksTop} focused={focus === pane} width={width} height={layout.height} theme={theme} />
               ) : pane === "notes" ? (
                 app.listed.length > 0 ? (
                   <NotesList notes={app.listed} hits={app.search?.hits} top={app.top} selected={app.selected} focused={focus === pane} width={width} height={layout.height} theme={theme} />
@@ -137,7 +137,7 @@ const editorKey = (session: EditSession) => keys.get(session) ?? (keys.set(sessi
 
 /** Where the pane is: which of how many, or for a note, the last line on screen. */
 function position(app: App, pane: Pane): string {
-  if (pane === "notebooks") return of(app.notebook + 1, app.notebooks.length + 1);
+  if (pane === "notebooks") return of(app.notebook + 1, app.notebooks.length + 2);
   if (pane === "notes") return of(app.selected + 1, app.listed.length);
   if (app.editing) return of(app.cursor.line, app.cursor.lines);
   return app.opened && app.noteLines > 0 ? of(Math.min(app.noteLines, app.scroll + app.noteRows), app.noteLines) : "";
@@ -176,6 +176,7 @@ const Rule = memo(function Rule({ layout, heavy, theme, joint }: { layout: Layou
 interface NotebooksProps {
   notebooks: readonly Notebook[];
   total: number;
+  trashed: number;
   selected: number;
   top: number;
   focused: boolean;
@@ -184,8 +185,8 @@ interface NotebooksProps {
   theme: Theme;
 }
 
-const Notebooks = memo(function Notebooks({ notebooks, total, selected, top, focused, width, height, theme }: NotebooksProps) {
-  const rows = [{ name: "All notes", depth: 0, count: total }, ...notebooks.map(({ name, depth, notes }) => ({ name, depth, count: notes }))];
+const Notebooks = memo(function Notebooks({ notebooks, total, trashed, selected, top, focused, width, height, theme }: NotebooksProps) {
+  const rows = [{ name: "All notes", depth: 0, count: total }, ...notebooks.map(({ name, depth, notes }) => ({ name, depth, count: notes })), { name: "Trash", depth: 0, count: trashed }];
   return (
     <box flexDirection="column" width={width}>
       {rows.slice(top, top + height).map(({ name, depth, count }, row) => {
@@ -211,8 +212,9 @@ function Empty({ lines: [what, next], width, theme }: { lines: readonly [string,
   return <text width={width} wrapMode="word" content={styled(chunk(`${what}\n`, theme.plain), chunk(next, theme.dim))} />;
 }
 
-function noNotes({ search, all }: App): readonly [string, string] {
+function noNotes({ search, all, inTrash }: App): readonly [string, string] {
   if (search?.query.trim()) return search.done ? [`No notes match "${truncate(search.query.trim(), 40)}".`, "Press esc to clear the search."] : ["Searching…", "Press esc to stop."];
+  if (inTrash) return ["Trash is empty.", "Notes you delete stay here for 30 days."];
   if (all.length === 0) return ["No notes yet.", "Press n to write one."];
   return ["No notes in this notebook.", "Choose All notes to see the rest."];
 }

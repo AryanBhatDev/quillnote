@@ -266,13 +266,23 @@ describe("going back to 0.2 and returning", () => {
     expect(stdout).toContain("1 note differed from the one here with the same id");
   });
 
-  it("never deletes: notes deleted on either side come back, after asking", async () => {
+  it("never deletes: a note deleted in 0.2 comes back, and one deleted here stays in Trash", async () => {
     const { after } = await roundTrip(old, (dir) => {
       const store = openNotes(dir);
-      store.remove("aaaaa1");
+      store.trash(["aaaaa1"]);
       store.close();
     }, ([one]) => [one!]);
-    expect(byId(after)).toEqual(old);
+    expect(after).toEqual([old[1]]);
+  });
+
+  it("brings back a note deleted here and then edited in 0.2", async () => {
+    const { after } = await roundTrip(old, (dir) => {
+      const store = openNotes(dir);
+      store.trash(["aaaaa1"]);
+      store.close();
+    }, ([one, two]) => [{ ...one!, body: "edited there", updatedAt: later }, two!]);
+    expect(after).toHaveLength(2);
+    expect(after.find((n) => n.id === "aaaaa1")?.body).toBe("edited there");
   });
 
   it("moves a notes.json that 0.2 wrote beside a notes.db this version made", async () => {

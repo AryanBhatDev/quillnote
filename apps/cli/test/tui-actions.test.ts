@@ -29,7 +29,7 @@ describe("d in the TUI", () => {
 
     await t.press("d");
     const question = await t.waitFor('Delete "Standup notes"?');
-    expect(question).toContain("It can't be undone.");
+    expect(question).toContain("You can restore it for 30 days.");
     expect(question).toContain("Delete note");
     await t.press(KEY.up, KEY.enter);
 

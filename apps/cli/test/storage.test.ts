@@ -52,8 +52,8 @@ describe("the notes database", () => {
     const second = notes.create({ title: "Two", body: "two" });
     notes.update(first.id, 1, { title: "One again", body: "東京", tags: ["b", "a"] });
     expect(notes.get(first.id)).toMatchObject({ body: "東京", tags: ["b", "a"], revision: 2 });
-    expect(notes.remove(second.id)).toBe(true);
-    expect(notes.remove(second.id)).toBe(false);
+    expect(notes.trash([second.id])).toBe(1);
+    expect(notes.trash([second.id])).toBe(0);
     notes.close();
     expectSound(dir);
   });
@@ -196,7 +196,7 @@ describe("upgrading the database", () => {
     const newer = "was written by a newer version of quill";
     expect(() => older.create({ title: "Late" })).toThrow(newer);
     expect(() => older.update(id, revision, { title: "Late", body: "", tags: [] })).toThrow(newer);
-    expect(() => older.remove(id)).toThrow(newer);
+    expect(() => older.trash([id])).toThrow(newer);
     expect(older.list().map((n) => n.title)).toEqual(["Kept"]);
     older.close();
   });

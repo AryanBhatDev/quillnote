@@ -34,6 +34,7 @@ CREATE UNIQUE INDEX notebooks_by_name ON notebooks (coalesce(parent_seq, 0), nam
 -- revision goes up by one on each save, and a save says which one it started from.
 -- Timestamps are ISO-8601 text, kept exactly as 0.2 wrote them.
 -- trashed_at is when the note went to Trash; the row stays whole, so restoring is one update.
+-- trashed_passed is what trash_clock said then.
 CREATE TABLE notes (
   seq INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
@@ -45,13 +46,22 @@ CREATE TABLE notes (
   favorite INTEGER NOT NULL DEFAULT 0,
   pinned INTEGER NOT NULL DEFAULT 0,
   archived_at TEXT,
-  trashed_at TEXT
+  trashed_at TEXT,
+  trashed_passed INTEGER
 ) STRICT;
 CREATE INDEX notes_recent ON notes (updated_at DESC, seq) WHERE trashed_at IS NULL;
 CREATE INDEX notes_in_notebook ON notes (notebook_seq, updated_at DESC) WHERE trashed_at IS NULL;
 CREATE INDEX notes_in_trash ON notes (trashed_at) WHERE trashed_at IS NOT NULL;
 -- For [[Title]]: finding a note by its title.
 CREATE INDEX notes_by_title ON notes (title COLLATE NOCASE);
+
+-- How much time quill has seen go by, in milliseconds, and when it last looked. Trash
+-- isn't emptied by the date alone, because the computer's clock can be wrong (trash.ts).
+CREATE TABLE trash_clock (
+  one INTEGER PRIMARY KEY CHECK (one = 1),
+  seen_at INTEGER NOT NULL,
+  passed INTEGER NOT NULL
+) STRICT;
 
 -- The Markdown, apart from the note so lists never read it.
 CREATE TABLE bodies (

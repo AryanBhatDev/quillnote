@@ -44,15 +44,23 @@ export interface Command {
 
 const needsNote = (app: App) => (app.selectedNote ? undefined : "No note is selected.");
 
+const inTrash = (app: App) => (app.inTrash ? "Restore the note first, with r." : needsNote(app));
+const onlyInTrash = (app: App) => needsNote(app) ?? (app.inTrash ? undefined : "Only for a note in Trash.");
+
 const needsScroll = (app: App) => (app.maxScroll > 0 ? undefined : "There's nothing to scroll.");
 
 /** In the footer's order. */
 export const COMMANDS: readonly Command[] = [
   { id: "note.new", title: "New note", description: "Writes a new note, starting with its title.", also: "create add", keys: panes("n"), hint: "new", leavesEditor: true, run: (app) => app.newNote() },
-  { id: "note.edit", title: "Edit note", description: "Opens the note in quill's own editor, which saves by itself.", also: "write change", keys: { ...panes("e"), notes: ["e", "return"], preview: ["e", "return"] }, hint: "edit", unavailable: needsNote, run: (app) => app.startEditing() },
-  { id: "note.delete", title: "Delete note", description: "Deletes the note, after asking.", also: "remove trash", keys: panes("d"), hint: "delete", unavailable: needsNote, leavesEditor: true, run: (app) => app.deleteNote() },
+  { id: "note.edit", title: "Edit note", description: "Opens the note in quill's own editor, which saves by itself.", also: "write change", keys: { ...panes("e"), notes: ["e", "return"], preview: ["e", "return"] }, hint: "edit", unavailable: inTrash, run: (app) => app.startEditing() },
+  { id: "note.delete", title: "Delete note", description: "Moves the note to Trash, after asking. It stays there for 30 days.", also: "remove trash", keys: panes("d"), hint: "delete", passes: true, unavailable: (app) => (app.inTrash ? "The note is in Trash already." : needsNote(app)), leavesEditor: true, run: (app) => app.deleteNote() },
+  { id: "trash.restore", title: "Restore note", description: "Takes the note out of Trash and puts it back where it was.", also: "undelete recover trash", keys: panes("r"), hint: "restore", unavailable: onlyInTrash, run: (app) => app.restoreNote() },
+  { id: "trash.delete", title: "Delete forever", description: "Deletes a note in Trash for good, after asking.", also: "erase remove trash", keys: panes("d"), hint: "delete forever", unavailable: onlyInTrash, run: (app) => app.deleteForever() },
+  { id: "note.undoDelete", title: "Undo delete", description: "Brings back the note you deleted last.", also: "restore undelete", keys: panes("ctrl+z"), unavailable: (app) => (app.canUndoDelete ? undefined : "No note has been deleted since quill opened."), leavesEditor: true, run: (app) => app.undoDelete() },
+  { id: "trash.open", title: "Show Trash", description: "Lists the notes deleted in the last 30 days.", also: "deleted bin", keys: {}, leavesEditor: true, run: (app) => app.openTrash() },
+  { id: "trash.empty", title: "Empty Trash", description: "Deletes every note in Trash for good, after asking.", also: "erase clear bin", keys: {}, unavailable: (app) => (app.trashed > 0 ? undefined : "Trash is empty."), leavesEditor: true, run: (app) => app.emptyTrash() },
   { id: "note.copy", title: "Copy note text", description: "Copies the note's whole text to the clipboard.", also: "clipboard yank", keys: panes("y"), hint: "copy", unavailable: needsNote, leavesEditor: true, run: (app) => app.copyNote() },
-  { id: "search.start", title: "Search notes", description: "Shows only the notes that match what you type.", also: "find filter", keys: panes("/"), hint: "search", leavesEditor: true, run: (app) => app.startSearch() },
+  { id: "search.start", title: "Search notes", description: "Shows only the notes that match what you type.", also: "find filter", keys: panes("/"), hint: "search", unavailable: (app) => (app.inTrash ? "Notes in Trash can't be searched." : undefined), leavesEditor: true, run: (app) => app.startSearch() },
   { id: "move.up", title: "Move up", description: "Goes to the row above, or scrolls the note up.", keys: { ...panes("up", "k"), search: ["up"], ...overlays("up") }, hint: "move", run: (app) => app.move(-1) },
   { id: "move.down", title: "Move down", description: "Goes to the row below, or scrolls the note down.", keys: { ...panes("down", "j"), search: ["down"], ...overlays("down") }, hint: "move", run: (app) => app.move(1) },
   { id: "note.scrollDown", title: "Scroll the note down", description: "Scrolls the note without leaving the list.", keys: panes("J", "shift+down"), hint: (app) => scrolls(app), unavailable: needsScroll, run: (app) => app.scrollNote(1) },
@@ -79,7 +87,7 @@ export const COMMANDS: readonly Command[] = [
   { id: "move.pageUp", title: "Page up", description: "Moves up by a whole screen.", keys: { ...panes("pageup"), search: ["pageup"], ...overlays("pageup") }, run: (app) => app.page(-1) },
   { id: "move.first", title: "Go to the top", description: "Goes to the first row or line.", also: "first start home", keys: panes("g", "home"), run: (app) => app.move(-Infinity) },
   { id: "move.last", title: "Go to the bottom", description: "Goes to the last row or line.", also: "last end", keys: panes("G", "end"), run: (app) => app.move(Infinity) },
-  { id: "note.editOutside", title: "Edit note in your own editor", description: "Opens the note in the program that EDITOR names.", also: "external vim", keys: panes("E"), hint: "your editor", unavailable: needsNote, leavesEditor: true, run: (app) => app.editOutside() },
+  { id: "note.editOutside", title: "Edit note in your own editor", description: "Opens the note in the program that EDITOR names.", also: "external vim", keys: panes("E"), hint: "your editor", unavailable: inTrash, leavesEditor: true, run: (app) => app.editOutside() },
   { id: "editor.copy", title: "Copy the selected text", description: "Copies what's selected to the clipboard.", keys: writing("ctrl+c"), hint: "copy", passes: true, unavailable: (app) => (app.selecting ? undefined : "No text is selected."), run: (app) => void app.copySelection() },
   { id: "quit", title: "Quit", description: "Saves everything and closes quill.", also: "exit close leave", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], ...writing("ctrl+c"), ...overlays("ctrl+c") }, hint: (app) => (!app.overlay && app.selecting ? undefined : "quit"), run: (app) => app.quit() },
 ];

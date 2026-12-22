@@ -163,7 +163,7 @@ export function Browser({ notes, store, location, copy, resume, onQuit, onEdit }
             onAnswer={(yes) =>
               yes
                 ? write("Deleting…", async () => {
-                    store.remove(task.note.id);
+                    store.trash([task.note.id]);
                     return { done: `Deleted ${task.note.id}  ${truncate(task.note.title, MAX_TITLE)}` };
                   })
                 : setTask(undefined)

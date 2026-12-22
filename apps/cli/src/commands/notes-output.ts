@@ -24,6 +24,7 @@ const ordered = (n: Note & Placement) => ({
   favorite: n.favorite,
   pinned: n.pinned,
   archivedAt: n.archivedAt,
+  ...(n.trashedAt === undefined ? {} : { trashedAt: n.trashedAt }),
 });
 
 /** `--json` output: pretty-printed, no margin and never coloured, ready for jq. */

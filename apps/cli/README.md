@@ -61,6 +61,8 @@ There's no save key: quill saves a moment after you stop typing, and at least ev
 
 **If another program changes or deletes the note while you're editing it,** neither text is lost. Yours goes into a new note, and quill tells you its id.
 
+**A deleted note stays in Trash for 30 days,** with its notebook, tags, links and history. In the app, `Ctrl+Z` brings back the last one, and Trash is at the end of the notebooks: `r` restores a note there and `d` deletes it forever. In scripts, `quill trash delete <id>` and `quill trash empty` need `--yes`. So that a wrong clock can't empty Trash, at most a week counts between two times quill runs: if you use it rarely, notes stay longer.
+
 **If a note can't be saved,** for example because the disk is full, quill says why and keeps trying. You can go on typing or look at other notes meanwhile. If you quit before it works, your text goes into a file named after the note, in a new `quill-unsaved-…` folder next to quill's settings (or in the temporary folder or your home folder, if that can't be written either). quill prints the path, and shows it each time you open your notes until you move or delete the file.
 
 ## Commands
@@ -78,8 +80,10 @@ quill list --tag work                 # only notes tagged work
 quill find milk                       # notes with "milk" in the title, body or tags
 quill show k3f9a2                     # print a whole note
 quill edit k3f                        # open it in your editor
-quill rm k3f9a2                       # delete, after asking
-quill rm k3f9a2 --yes                 # delete without asking
+quill rm k3f9a2                       # move to Trash, after asking
+quill rm k3f9a2 --yes                 # the same without asking
+quill trash                           # list deleted notes
+quill trash restore k3f9a2            # bring one back
 
 quill notebook new Work               # create a notebook
 quill notebook new Work/API           # and one inside it
@@ -136,7 +140,7 @@ quill config --format json
 cp -n notes.0.2-backup.db notes.db
 ```
 
-If there are several backups, use the one quill named when it last moved your notes. 0.2 won't show notes you wrote in the new version. They're in `notes.new.db`. When you upgrade again, quill asks again and brings both together. If a note was changed on both sides, you get both versions. A note you deleted on only one side comes back.
+If there are several backups, use the one quill named when it last moved your notes. 0.2 won't show notes you wrote in the new version. They're in `notes.new.db`. When you upgrade again, quill asks again and brings both together. If a note was changed on both sides, you get both versions. A note you deleted in 0.2 comes back. One you deleted in the new version stays in Trash, unless you edited it in 0.2 since.
 
 ## For scripts
 
