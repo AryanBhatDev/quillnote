@@ -260,6 +260,8 @@ export function marker(terms: readonly Term[]) {
   const patterns = terms.map(pattern);
   return {
     title: (title: string): Range[] => join(places(title, patterns, 20)),
+    /** Every match in the text, up to `most` of each term. */
+    text: (text: string, most: number): Range[] => join(places(text, patterns, most)),
     /** The part of the text with the most of the terms, or its start when none are in it. `elsewhere` has the terms the title or tags show already. */
     excerpt(body: string, elsewhere: (term: Term) => boolean): Excerpt {
       const enough = Math.max(1, terms.filter((term) => !elsewhere(term)).length);

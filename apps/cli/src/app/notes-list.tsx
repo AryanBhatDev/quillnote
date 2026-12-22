@@ -1,9 +1,10 @@
 /** @jsxImportSource @opentui/react */
 import { memo, useMemo } from "react";
-import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
+import type { Hit } from "../store/search.js";
+import type { Range } from "../store/search-text.js";
 import { timeAgo, truncate } from "../ui/format.js";
-import { chunk, marked, styled, type Theme } from "./theme.js";
+import { chunk, marked, styled, type Theme, within } from "./theme.js";
 
 export interface NotesListProps {
   notes: readonly NoteSummary[];
@@ -39,7 +40,7 @@ export const NotesList = memo(function NotesList({ notes, hits, top, selected, f
             row={index - top}
             title={note.title}
             age={timeAgo(note.updatedAt, now)}
-            positions={hits?.[index]?.title}
+            matches={hits?.[index]?.title}
             state={index !== selected ? "rest" : focused ? "focused" : "selected"}
             width={width}
             theme={theme}
@@ -55,22 +56,20 @@ interface RowProps {
   row: number;
   title: string;
   age: string;
-  positions: readonly number[] | undefined;
+  matches: readonly Range[] | undefined;
   state: "rest" | "selected" | "focused";
   width: number;
   theme: Theme;
 }
 
-const Row = memo(function Row({ row, title, age, positions, state, width, theme }: RowProps) {
+const Row = memo(function Row({ row, title, age, matches, state, width, theme }: RowProps) {
   const showAge = width >= 24;
   const content = useMemo(() => {
     const room = Math.max(1, width - 2 - (showAge ? AGE : 0));
     const cut = truncate(title, room);
     const look = state === "focused" ? theme.focus : state === "selected" ? theme.strong : theme.plain;
-    // A cut title ends in "…", which is never a match.
-    const last = Array.from(cut).length - (cut === title ? 0 : 1);
-    return styled(chunk(state === "rest" ? "  " : "› ", look), ...marked(cut, positions?.filter((at) => at < last), look, theme));
-  }, [title, showAge, positions, state, width, theme]);
+    return styled(chunk(state === "rest" ? "  " : "› ", look), ...marked(cut, within(matches, title, cut), look, theme));
+  }, [title, showAge, matches, state, width, theme]);
   const right = useMemo(() => styled(chunk(age.padStart(AGE), theme.dim)), [age, theme]);
   // The age has a place of its own: terminals disagree on how wide some emoji are, so spaces after the title can't line it up.
   return (

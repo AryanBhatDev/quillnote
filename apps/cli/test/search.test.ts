@@ -7,6 +7,7 @@ import { openDatabase } from "../src/store/open.js";
 import { openNotes } from "../src/store/notes.js";
 import { SEARCH_MADE_BY } from "../src/store/schema.js";
 import type { Range } from "../src/store/search-text.js";
+import { openSearcher, type Results } from "../src/store/searcher.js";
 import { quill, seed, tempDir } from "./helpers.js";
 
 let made = 0;
@@ -157,20 +158,20 @@ describe("quill find --ranked", () => {
   });
 });
 
-describe("a damaged search index", () => {
-  /** Writes nonsense over every page of the index in the file. */
-  async function damage(dir: string) {
-    const db = openDatabase(dir, false)!;
-    const { page_size } = db.get<{ page_size: number }>("PRAGMA page_size")!;
-    const roots = db.all<{ rootpage: number }>("SELECT rootpage FROM sqlite_schema WHERE name GLOB 'search*_*' AND name NOT LIKE '%state' AND rootpage > 0 ORDER BY name");
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    db.close();
-    const file = openSync(join(dir, "notes.db"), "r+");
-    for (const { rootpage } of roots) writeSync(file, Buffer.alloc(page_size, 0xa5), 0, page_size, (rootpage - 1) * page_size);
-    closeSync(file);
-  }
-  const REBUILT = "The search index was damaged, so quill made it again from your notes. The notes are fine.";
+/** Writes nonsense over every page of the index in the file. */
+async function damage(dir: string) {
+  const db = openDatabase(dir, false)!;
+  const { page_size } = db.get<{ page_size: number }>("PRAGMA page_size")!;
+  const roots = db.all<{ rootpage: number }>("SELECT rootpage FROM sqlite_schema WHERE name GLOB 'search*_*' AND name NOT LIKE '%state' AND rootpage > 0 ORDER BY name");
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.close();
+  const file = openSync(join(dir, "notes.db"), "r+");
+  for (const { rootpage } of roots) writeSync(file, Buffer.alloc(page_size, 0xa5), 0, page_size, (rootpage - 1) * page_size);
+  closeSync(file);
+}
+const REBUILT = "The search index was damaged, so quill made it again from your notes. The notes are fine.";
 
+describe("a damaged search index", () => {
   it("doesn't stop a save, which makes the index again", async () => {
     const { dir, store } = await withNotes(note("Alpha", "first words"), note("Beta", "second words"));
     store.close();
@@ -275,4 +276,47 @@ it("finds a note that a version of quill with another index saved in between", a
   const there = openNotes(dir);
   expect(there.search("words")).toHaveLength(2);
   there.close();
+});
+
+describe("searching on another thread", () => {
+  const ask = (searcher: ReturnType<typeof openSearcher>, query: string, notebook?: number) => new Promise<Results>((found) => void searcher.search(query, notebook, found));
+
+  it("answers only the newest search, and never one that was cancelled", async () => {
+    const { dir, store } = await withNotes(note("Alpha", "first words"), note("Beta", "second words"));
+    store.close();
+    const searcher = openSearcher(dir);
+    const answers: string[] = [];
+    for (const query of ["a", "al", "alp", "b", "be"]) searcher.search(query, undefined, ({ hits }) => answers.push(`${query}: ${hits.map((hit) => hit.note.title).join()}`));
+    expect((await ask(searcher, "alpha")).hits.map((hit) => hit.note.title)).toEqual(["Alpha"]);
+    expect(answers).toEqual([]);
+    searcher.search("beta", undefined, () => answers.push("cancelled"))();
+    await ask(searcher, "first");
+    expect(answers).toEqual([]);
+    await searcher.close();
+  });
+
+  it("sees what was saved a moment ago, and starts before there are any notes", async () => {
+    const dir = await tempDir();
+    const searcher = openSearcher(dir);
+    searcher.warm();
+    expect(await ask(searcher, "milk")).toEqual({ hits: [], more: false });
+    const store = openNotes(dir);
+    store.create({ title: "Milk", body: "" });
+    expect((await ask(searcher, "milk")).hits).toHaveLength(1);
+    expect((await ask(searcher, "mlik")).hits).toHaveLength(1);
+    store.close();
+    await searcher.close();
+  });
+
+  it("makes a damaged index again, and says so with the first answer even if that came from warming up", async () => {
+    const { dir, store } = await withNotes(note("Alpha", "first words"));
+    store.close();
+    await damage(dir);
+    const searcher = openSearcher(dir);
+    searcher.warm();
+    const first = await ask(searcher, "words");
+    expect([first.hits.length, first.notice]).toEqual([1, REBUILT]);
+    expect((await ask(searcher, "words")).notice).toBeUndefined();
+    await searcher.close();
+  });
 });

@@ -7,6 +7,7 @@ import type { Context } from "../context.js";
 import { editAndSave } from "../editor.js";
 import { ExitCode } from "../errors.js";
 import type { Ui } from "../ui/kit/index.js";
+import { openSearcher } from "../store/searcher.js";
 import { App } from "./app.js";
 import { type OpenScreen, openScreen } from "./screen.js";
 import { theme } from "./theme.js";
@@ -21,6 +22,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
   const store = await ctx.store();
   store.check();
   const location = await folder(ctx);
+  const searcher = openSearcher((await resolveConfig(ctx.env, ctx.cwd)).dir);
   const screen = await open();
   const { renderer } = screen;
   const { promise: left, resolve: leave, reject: fail } = Promise.withResolvers<number>();
@@ -48,6 +50,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
         // The stream would go on reading, and take the editor's keys.
         edit: (note) => lend(() => editAndSave(store, note, { env: ctx.env, suspend: () => void ctx.stdin.pause() })),
         copy: (text) => copyText(text, { env: ctx.env, write: (sequence) => ctx.stdout.raw(sequence) }),
+        search: searcher.search,
         quit: () => leave(ExitCode.ok),
       },
       location,
@@ -55,6 +58,8 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
     );
     renderer.on("render:error", ({ error }: { error: Error }) => fail(error));
     renderer.on("handler:error", ({ error }: { error: Error }) => fail(error));
+    // Once the notes are on screen, so it delays neither them nor the first search.
+    renderer.once("frame", () => setTimeout(searcher.warm, 0));
     root = createRoot(renderer);
     root.render(
       <Crash onError={fail}>
@@ -66,6 +71,8 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
     app?.close();
     root?.unmount();
     await screen.close();
+    // Last, as it waits for a search that has begun.
+    await searcher.close();
   }
 }
 
