@@ -10,6 +10,7 @@ import { insert, replace, stored } from "./notes.js";
 import {
   connect, DB_FILE, explain, finishMove, JSON_FILE_0_2, kindOf, openLive, sha256, syncToDisk, transaction, upgrade,
 } from "./open.js";
+import { setAside } from "./search.js";
 import { STEPS } from "./schema.js";
 
 /**
@@ -163,7 +164,7 @@ function moveJson(dir: string, file: string, moved: Moved): boolean {
   const db = openLive(dir, false);
   if (db) {
     try {
-      result = transaction(db, () => {
+      result = mergeIn(db, () => {
         const merged = merge(db, source, from);
         compare(db, source, merged);
         if (sha256(file) !== sum) throw new Changed();
@@ -253,7 +254,7 @@ function build(dir: string, live: string, source: Source, from: From): { temp: s
       db.exec("PRAGMA synchronous = OFF; PRAGMA foreign_keys = ON;");
       upgrade(db, temp, STEPS);
       before = count(db);
-      result = transaction(db, () => merge(db, source, from));
+      result = mergeIn(db, () => merge(db, source, from));
       db.exec("PRAGMA journal_mode = WAL");
     } finally {
       db.close();
@@ -299,6 +300,17 @@ function putAway(dir: string, aside: string | undefined, moved: Moved): void {
   renameSync(aside, moved.included);
   for (const end of ["-wal", "-shm"]) if (existsSync(aside + end)) renameSync(aside + end, moved.included + end);
   syncToDisk(dir);
+}
+
+/** Runs `work` in a transaction. If the search index is damaged, the notes go in without it, and the next search makes it again. */
+function mergeIn<T>(db: Db, work: () => T): T {
+  try {
+    return transaction(db, work);
+  } catch (error) {
+    if (failureOf(error) !== "damaged") throw error;
+    transaction(db, () => setAside(db));
+    return transaction(db, work);
+  }
 }
 
 /** Adds the source's notes to `db`. Call it in a transaction, then compare(). */

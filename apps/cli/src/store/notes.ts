@@ -2,7 +2,7 @@ import { createNote, type NewNote, type Note, type NoteChanges, type NoteSummary
 import { QuillError } from "../errors.js";
 import { type Db, failureOf } from "./driver.js";
 import { checkpointIfLarge, checkVersion, explain, openDatabase, transaction } from "./open.js";
-import { dropOld, type Hit, highlighter, lookUp, mayContain, needsRebuild, NoIndex, readTitles, rebuild, reindex, setAside, type Text, type Titles } from "./search.js";
+import { dropOld, generationOf, type Hit, highlighter, lookUp, mayContain, needsRebuild, NoIndex, readTitles, rebuild, reindex, setAside, type Text, type Titles } from "./search.js";
 
 /** A notebook, in the order and at the depth it's shown. */
 export interface Notebook {
@@ -49,9 +49,9 @@ export interface Notes {
   /**
    * The best matches for what someone typed, at most `limit`. Terms match whole
    * words and beginnings, in the title, text or tags, whatever the accents; then come
-   * titles spelled almost like it. Any text is allowed. lookUp in search.ts has the order.
+   * titles spelled almost like it. `notebook` is the seq of the only one to look in. Any text is allowed. lookUp in search.ts has the order.
    */
-  search(query: string, limit?: number): Hit[];
+  search(query: string, limit?: number, notebook?: number): Hit[];
   /** The notes with exactly this text somewhere in the title, text or a tag, even inside a word. Case is ignored. */
   containing(text: string): Iterable<Note>;
   /** Something the user should know, once: that the search index was damaged, and what became of it. */
@@ -144,29 +144,41 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
       checkVersion(open, dir);
       return work(open);
     });
+    const used = generationOf(open);
     let result: T;
     try {
       result = save();
     } catch (error) {
       if (failureOf(error) !== "damaged") throw error;
       // Perhaps only the index is. If the notes are, this fails too.
-      repair(open);
+      repair(open, used);
       result = save();
     }
     checkpointIfLarge(open, dir);
     return result;
   });
 
-  /** Makes the search index again. When that isn't possible, saves and exact search go on without it. */
-  const repair = (open: Db): boolean => {
-    let why = "The search index was damaged";
+  /**
+   * Makes the search index again, unless another program has since `used`, the one that
+   * didn't work. When that isn't possible, saves and exact search go on without it.
+   */
+  const repair = (open: Db, used: number): boolean => {
+    let why = "The search index was damaged, so quill made it again from your notes.";
     try {
-      transaction(open, () => {
-        if (needsRebuild(open)) why = "The search index was made by another version of quill";
+      const wanted = transaction(open, () => {
+        if (needsRebuild(open)) why = "The search index came from another version of quill, so it was made again.";
+        else if (generationOf(open) !== used) return false;
         setAside(open);
+        return true;
       });
-      transaction(open, () => rebuild(open));
-      notice = `${why}, so quill made it again from your notes. The notes are fine.`;
+      // Every program that found the damage waits here, and only the first has anything to do.
+      const made = wanted && transaction(open, () => {
+        if (!needsRebuild(open)) return false;
+        rebuild(open);
+        return true;
+      });
+      if (!made) return true;
+      notice = `${why} The notes are fine.`;
       try {
         transaction(open, () => dropOld(open));
       } catch {
@@ -175,19 +187,23 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
       checkpointIfLarge(open, dir);
       return true;
     } catch {
-      notice = `The search index in ${dir} is damaged and couldn't be made again, so search may miss notes. Nothing is missing from the notes themselves.`;
+      notice = "The search index is damaged and couldn't be made again. Search may miss notes, but nothing is missing from the notes themselves.";
       return false;
     }
   };
   /** Runs a search, making the index again first if it has to be. Throws NoIndex when there's no usable one. */
   const withIndex = <T>(open: Db, work: () => T): T => {
-    if (needsRebuild(open) && !repair(open)) throw new NoIndex();
+    const used = generationOf(open);
+    if (needsRebuild(open) && !repair(open, used)) throw new NoIndex();
+    // Another program may replace the index meanwhile; in a snapshot the old one stays readable.
+    const search = () => snapshot(open, work);
+    const now = generationOf(open);
     try {
-      return work();
+      return search();
     } catch (error) {
       if (failureOf(error) !== "damaged") throw error;
-      if (!repair(open)) throw new NoIndex();
-      return work();
+      if (!repair(open, now)) throw new NoIndex();
+      return search();
     }
   };
   const currentTitles = (open: Db): Titles => {
@@ -267,11 +283,11 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
       }
     },
 
-    search: (query, limit = 50) =>
+    search: (query, limit = 50, notebook) =>
       read([], (db) => {
         let found;
         try {
-          found = withIndex(db, () => lookUp(db, query, limit, () => currentTitles(db)));
+          found = withIndex(db, () => lookUp(db, query, limit, () => currentTitles(db), notebook));
         } catch (error) {
           if (error instanceof NoIndex) throw new QuillError("Search doesn't work, because its index is damaged and can't be made again here.", "Your notes are fine. quill find <text> still finds exact text.");
           throw error;
@@ -340,12 +356,15 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
       });
     },
 
-    import: (notes) =>
+    import: (notes) => {
+      // Kept, because a damaged index makes `write` start over, and `notes` may only be readable once.
+      const all = Array.isArray(notes) ? (notes as readonly Note[]) : [...notes];
       write((db) => {
         renames++;
         const known = new Set<string>();
-        for (const note of notes) insert(db, note, known);
-      }),
+        for (const note of all) insert(db, note, known);
+      });
+    },
 
     close() {
       db?.close();

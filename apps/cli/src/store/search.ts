@@ -49,7 +49,11 @@ export interface Text {
 export function reindex(db: Db, seq: number, before: Text | undefined, after: Text | undefined, known = new Set<string>()): void {
   const state = stateOf(db);
   // An index that has to be made again would only fail, or get worse.
-  if (!inUse(state)) return;
+  if (!inUse(state)) {
+    // Another version of quill made it, and could use it again without knowing what changed here.
+    if (state.made_by !== "") setAside(db);
+    return;
+  }
   if (before && after && before.title === after.title && before.body === after.body) return;
   const { search, words } = searchNames(state.generation);
   const old = before && { title: indexed(before.title), body: indexed(before.body) };
@@ -65,6 +69,9 @@ export function reindex(db: Db, seq: number, before: Text | undefined, after: Te
 }
 
 export const needsRebuild = (db: Db): boolean => !inUse(stateOf(db));
+
+/** Changes each time the index is made again. */
+export const generationOf = (db: Db): number => stateOf(db).generation;
 
 /** From now on saves leave the index alone, until it's made again. Call it in a transaction. */
 export const setAside = (db: Db) => db.run("UPDATE search_state SET made_by = ''");
@@ -102,6 +109,7 @@ export function dropOld(db: Db): void {
 
 const RECENT = "ORDER BY notes.updated_at DESC, notes.seq";
 const matching = (search: string) => `notes.seq IN (SELECT rowid FROM ${search} WHERE ${search} MATCH ?)`;
+const INSIDE = "AND notebook_seq = ?";
 const TAGGED = "notes.seq IN (SELECT note_seq FROM note_tags WHERE tag_seq IN (SELECT value FROM json_each(?)))";
 
 /** The words in titles, kept between searches: only near spellings need them. */
@@ -144,8 +152,9 @@ export interface Found {
  * 3. every term is in the note, at least one of them as a tag, newest first;
  * 4. every term is in the title or text, best first, or newest first when there are many;
  * 5. the title is spelled almost like it, closest first.
+ * With `notebook`, only notes directly in it.
  */
-export function lookUp(db: Db, query: string, limit: number, titles: () => Titles): Found[] {
+export function lookUp(db: Db, query: string, limit: number, titles: () => Titles, notebook?: number): Found[] {
   const terms = parseQuery(query);
   const found = new Map<number, Found>();
   const add = (rows: Array<{ seq: number }>, match: Hit["match"] = "text") => {
@@ -153,8 +162,10 @@ export function lookUp(db: Db, query: string, limit: number, titles: () => Title
   };
   const typed = query.trim();
   if (typed === "") return [];
+  const inside = notebook === undefined ? "" : INSIDE;
+  const place = notebook === undefined ? [] : [notebook];
   const select = (where: string, ...values: Value[]) =>
-    db.all<{ seq: number }>(`SELECT seq FROM notes WHERE trashed_at IS NULL AND ${where} ${RECENT} LIMIT ?`, ...values, limit);
+    db.all<{ seq: number }>(`SELECT seq FROM notes WHERE trashed_at IS NULL AND ${where} ${inside} ${RECENT} LIMIT ?`, ...values, ...place, limit);
 
   add(select("title = ? COLLATE NOCASE", typed));
   if (terms.length === 0) {
@@ -179,14 +190,17 @@ export function lookUp(db: Db, query: string, limit: number, titles: () => Title
   if (found.size < limit) {
     // Up to `found.size` of these are already there.
     const most = Math.max(RANKED, limit + found.size);
-    const newest = db.all<{ seq: number }>(`SELECT seq FROM notes WHERE trashed_at IS NULL AND ${matching(search)} ${RECENT} LIMIT ?`, all, most);
+    const newest = db.all<{ seq: number }>(`SELECT seq FROM notes WHERE trashed_at IS NULL AND ${matching(search)} ${inside} ${RECENT} LIMIT ?`, all, ...place, most);
     add(newest.length < 2 || newest.length >= RANKED
       ? newest
       : db.all<{ seq: number }>(
-          `SELECT notes.seq FROM ${search} CROSS JOIN notes ON notes.seq = ${search}.rowid WHERE ${search} MATCH ? AND trashed_at IS NULL
-           ORDER BY bm25(${search}, 5, 1), notes.updated_at DESC, notes.seq LIMIT ?`, all, limit + found.size));
+          `SELECT notes.seq FROM ${search} CROSS JOIN notes ON notes.seq = ${search}.rowid WHERE ${search} MATCH ? AND trashed_at IS NULL ${inside}
+           ORDER BY bm25(${search}, 5, 1), notes.updated_at DESC, notes.seq LIMIT ?`, all, ...place, limit + found.size));
   }
-  if (found.size < limit) addNear(terms, titles(), found, limit);
+  if (found.size < limit) {
+    const seqs = notebook === undefined ? undefined : new Set(db.all<{ seq: number }>("SELECT seq FROM notes WHERE notebook_seq = ?", notebook).map(({ seq }) => seq));
+    addNear(terms, titles(), found, limit, seqs);
+  }
   return [...found.values()];
 }
 
@@ -197,7 +211,7 @@ function tagsWith(db: Db, terms: readonly Term[]): number[][] {
 }
 
 /** Adds the notes whose titles have a word close to every term. */
-function addNear(terms: readonly Term[], titles: Titles, found: Map<number, Found>, limit: number): void {
+function addNear(terms: readonly Term[], titles: Titles, found: Map<number, Found>, limit: number, only: ReadonlySet<number> | undefined): void {
   let near: Map<number, { slips: number; words: string[] }> | undefined;
   const all = new Set(terms.flatMap((term) => term.words));
   // A single character is either there or not; there's nothing near it.
@@ -221,7 +235,7 @@ function addNear(terms: readonly Term[], titles: Titles, found: Map<number, Foun
   for (const [place, { words }] of best) {
     if (found.size >= limit) return;
     const { seq } = titles.notes[place]!;
-    if (!found.has(seq)) found.set(seq, { seq, match: "near", words });
+    if (!found.has(seq) && (!only || only.has(seq))) found.set(seq, { seq, match: "near", words });
   }
 }
 

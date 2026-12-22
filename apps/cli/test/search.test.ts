@@ -1,10 +1,11 @@
 import { closeSync, openSync, writeSync } from "node:fs";
-import { chmod } from "node:fs/promises";
+import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
 import { openDatabase } from "../src/store/open.js";
 import { openNotes } from "../src/store/notes.js";
+import { SEARCH_MADE_BY } from "../src/store/schema.js";
 import type { Range } from "../src/store/search-text.js";
 import { quill, seed, tempDir } from "./helpers.js";
 
@@ -215,4 +216,63 @@ describe("a damaged search index", () => {
     const second = await quill(["find", "irst"], { env });
     expect([second.code, second.stderr]).toEqual([0, ""]);
   });
+
+  it("is made again once when several programs find the damage together", async () => {
+    const { dir, store } = await withNotes(...Array.from({ length: 4000 }, (_, i) => note(`Note ${i}`, `words of ${i} `.repeat(20))));
+    store.close();
+    await damage(dir);
+    const run = () => {
+      const child = Bun.spawn([process.execPath, join(import.meta.dirname, "../src/bin.ts"), "find", "--ranked", "words", "--json"], { env: { ...process.env, HOME: dir, NOTE_DIR: dir }, stdout: "pipe", stderr: "pipe" });
+      return Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    };
+    for (const [out, err, code] of await Promise.all([run(), run(), run(), run()])) {
+      expect([code, err.replace(REBUILT, "").trim()]).toEqual([0, ""]);
+      expect(JSON.parse(out).length).toBeGreaterThan(0);
+    }
+    const db = openDatabase(dir, false)!;
+    expect(db.get("SELECT generation FROM search_state")).toEqual({ generation: 2 });
+    db.close();
+  }, 60_000);
+
+  it("loses none of the notes being added, even ones that can only be read once", async () => {
+    const { dir, store } = await withNotes(note("Alpha", "first words"));
+    store.close();
+    await damage(dir);
+    const after = openNotes(dir);
+    const more = [note("Beta", "second words"), note("Gamma", "third words")];
+    after.import((function* () { yield* more; })());
+    expect(after.list().map(({ title }) => title)).toEqual(["Alpha", "Beta", "Gamma"]);
+    expect(after.search("words")).toHaveLength(3);
+    after.close();
+  });
+
+  it("doesn't stop notes from 0.2 being moved in", async () => {
+    const { dir, store } = await withNotes(note("Alpha", "first words"));
+    store.close();
+    await damage(dir);
+    await writeFile(join(dir, "notes.json"), JSON.stringify({ version: 1, notes: [note("Beta", "second words")] }));
+    const env = { NOTE_DIR: dir };
+    const moved = await quill(["migrate", "--to", "sqlite"], { env });
+    expect([moved.code, moved.stderr]).toEqual([0, expect.not.stringContaining("readable")]);
+    expect(JSON.parse((await quill(["find", "--ranked", "words", "--json"], { env })).stdout)).toHaveLength(2);
+  });
+});
+
+it("finds a note that a version of quill with another index saved in between", async () => {
+  const { dir, store } = await withNotes(note("Alpha", "first words"));
+  store.close();
+  const as = (from: string, to: string) => {
+    const db = openDatabase(dir, false)!;
+    db.run("UPDATE search_state SET made_by = ? WHERE made_by = ?", to, from);
+    db.close();
+  };
+  // To this version, the index is now another's; then that other version opens the notes again.
+  as(SEARCH_MADE_BY, "another");
+  const here = openNotes(dir);
+  here.create({ title: "Beta", body: "second words" });
+  here.close();
+  as("another", SEARCH_MADE_BY);
+  const there = openNotes(dir);
+  expect(there.search("words")).toHaveLength(2);
+  there.close();
 });
