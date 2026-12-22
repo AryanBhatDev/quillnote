@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Format, isPermissionError } from "../config.js";
 import { QuillError } from "../errors.js";
@@ -198,10 +198,22 @@ function notMoved(file: string): QuillError {
   );
 }
 
+/** Whether the disk has no room for the 32 KB SQLite needs beside the database. */
+function isFull(dir: string): boolean {
+  try {
+    const { bavail, bsize } = statfsSync(dir);
+    return bavail * bsize < 32_768;
+  } catch {
+    return false;
+  }
+}
+
 /** Turns a storage failure into something the user can act on; anything else is returned as it is. */
 export function explain(error: unknown, dir: string): unknown {
   const path = join(dir, DB_FILE);
-  const failure = failureOf(error);
+  let failure = failureOf(error);
+  // With no room for the small file beside the database that programs share, SQLite says it can't open it.
+  if (failure === "not-writable" && isFull(dir)) failure = "full";
   if (failure === "not-writable" || isPermissionError(error)) {
     return new QuillError(`Can't write to ${dir}.`, "Pick a folder you can write to with quill config --dir <folder>, or fix its permissions.");
   }
