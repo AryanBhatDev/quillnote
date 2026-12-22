@@ -3,7 +3,7 @@ import { Cancelled, QuillError } from "../errors.js";
 import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
 import type { Notebook, Notes, OpenNote } from "../store/notes.js";
-import { MAX_TITLE, truncate } from "../ui/format.js";
+import { displayWidth, MAX_TITLE, truncate } from "../ui/format.js";
 import type { Saver } from "../store/saver.js";
 import type { Context } from "./commands.js";
 import { EditSession } from "./edit-session.js";
@@ -421,6 +421,17 @@ export class App {
       return undefined;
     });
     if (files) this.host.quit(files);
+  }
+
+  /** Says where text is that couldn't be saved at an earlier time. */
+  remindOf(files: readonly string[]): void {
+    const [file] = files;
+    if (!file || this.#listeners.size === 0) return;
+    const room = this.layout.width - 2;
+    const text = files.length === 1 ? "Unsaved changes are in this file until you delete it:" : `Unsaved changes are in ${files.length} files until you delete them. The first:`;
+    // The path has to be there whole, over both lines if it takes them.
+    if (displayWidth(file) <= room) this.say({ kind: "error", text, hint: file });
+    else this.say({ kind: "error", text: `Unsaved: ${file.slice(0, room - 9)}`, hint: file.slice(room - 9) });
   }
 
   say(message: Message | undefined): void {

@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Terminal } from "@quillnote/bench/terminal";
 import { describe, expect, it } from "vitest";
+import { openNotes } from "../src/store/notes.js";
 import { seed, tempDir } from "./helpers.js";
 
 const src = join(import.meta.dirname, "../src/bin.ts");
@@ -29,6 +30,7 @@ async function start(program = src) {
   const read = async (name: string) => (await readFile(join(home, name), "utf8")).trim();
   return {
     t,
+    dir,
     signal: async (signal: NodeJS.Signals) => void process.kill(Number(await read("pid")), signal),
     /** Waits for the shell to have the terminal back, and checks that it's as it was. */
     async ended(): Promise<{ code: string; screen: string }> {
@@ -62,6 +64,37 @@ describe("the terminal is given back as it was", () => {
     const { code, screen } = await ended();
     expect(code).toBe("1");
     expect(screen).toBe("✗ Something went wrong: boom\n    Run the command again with --debug to see the details.\nTHE SHELL");
+  });
+});
+
+describe("text typed just before quill ends is on disk", () => {
+  const typed = async (program?: string) => {
+    const quill = await start(program);
+    await quill.t.send("the editor", "e", (screen) => screen.some((row) => row.includes("esc done")));
+    await quill.t.sendBlind("typed ", 0);
+    return quill;
+  };
+  const body = (dir: string) => {
+    const store = openNotes(dir);
+    try {
+      return store.get("n00000")?.body;
+    } finally {
+      store.close();
+    }
+  };
+
+  it.each([["a crash", "\x07", "1"], ["nobody reading the output (EPIPE)", "\x0e", "1"], ["a terminal that's gone (EIO)", "\x0f", "1"]])("after %s", async (_, key, code) => {
+    const { t, dir, ended } = await typed(join(import.meta.dirname, "fixtures/crash-typing.ts"));
+    await t.sendBlind(key, 0);
+    expect((await ended()).code).toBe(code);
+    expect(body(dir)).toBe("typed about Alpha");
+  });
+
+  it.each(["SIGTERM", "SIGHUP"] as const)("after %s", async (name) => {
+    const { dir, signal, ended } = await typed();
+    await signal(name);
+    await ended();
+    expect(body(dir)).toBe("typed about Alpha");
   });
 });
 

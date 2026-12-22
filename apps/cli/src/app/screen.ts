@@ -62,6 +62,9 @@ export const openScreen: OpenScreen = async () => {
   // Without these, Bun would print the error on the app's screen and leave the terminal in raw mode.
   process.on("uncaughtException", reject);
   process.on("unhandledRejection", reject);
+  // bin.ts exits at once when nobody reads the output any more. Here there may be text to save first.
+  const outputs = [process.stdout, process.stderr].map((stream) => ({ stream, before: stream.listeners("error") as ((error: Error) => void)[] }));
+  for (const { stream } of outputs) stream.removeAllListeners("error").on("error", reject);
 
   return {
     renderer,
@@ -78,6 +81,10 @@ export const openScreen: OpenScreen = async () => {
       for (const remove of handlers) remove();
       process.off("uncaughtException", reject);
       process.off("unhandledRejection", reject);
+      for (const { stream, before } of outputs) {
+        stream.off("error", reject);
+        for (const listener of before) stream.on("error", listener);
+      }
     },
   };
 };

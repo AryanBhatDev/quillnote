@@ -1,4 +1,4 @@
-import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
@@ -18,14 +18,14 @@ const note = (n: number, body = `Text of ${n}`): Note => {
 };
 
 /** quill with these notes, and clipboard tools that only touch a file of the test's own. */
-async function open(notes: readonly Note[], { columns = 100, rows = 30, env = {} }: { columns?: number; rows?: number; env?: Record<string, string> } = {}) {
+async function open(notes: readonly Note[], { columns = 100, rows = 30, env = {}, home }: { columns?: number; rows?: number; env?: Record<string, string>; home?: string } = {}) {
   const dir = await tempDir();
   seed(dir, notes);
   const bin = await tempDir();
   const clipboard = join(bin, "clipboard");
   for (const tool of ["pbcopy", "wl-copy", "xclip", "xsel"]) await writeFile(join(bin, tool), `#!/bin/sh\n/bin/cat > '${clipboard}'\n`, { mode: 0o755 });
   for (const tool of ["pbpaste", "wl-paste"]) await writeFile(join(bin, tool), `#!/bin/sh\n/bin/cat '${clipboard}'\n`, { mode: 0o755 });
-  const t = await terminal([], { columns, rows, env: { NOTE_DIR: dir, PATH: bin, WAYLAND_DISPLAY: "w", TMPDIR: bin, ...env } });
+  const t = await terminal([], { columns, rows, ...(home ? { home } : {}), env: { NOTE_DIR: dir, PATH: bin, WAYLAND_DISPLAY: "w", TMPDIR: bin, ...env } });
   await t.waitFor("q quit");
   return { t, dir, bin, clipboard };
 }
@@ -166,7 +166,8 @@ describe("when saving goes wrong", () => {
   });
 
   it("puts the text into a file when the user quits anyway", async () => {
-    const { t, dir } = await open([note(1)]);
+    const home = await tempDir();
+    const { t, dir } = await open([note(1)], { home });
     const files = (await readdir(dir)).map((name) => join(dir, name));
     await t.press("e");
     for (const file of files) await chmod(file, 0o444);
@@ -177,7 +178,27 @@ describe("when saving goes wrong", () => {
       await t.press(KEY.ctrlC);
       const { stderr } = await t.result;
       expect(stderr).toContain("Your last changes couldn't be saved to the note.");
-      expect(await readFile(/in (\/.*\.md)\./.exec(stderr)![1]!, "utf8")).toContain("kept Text of 1");
+      const file = /in (\/.*\.md)\./.exec(stderr)![1]!;
+      expect(await readFile(file, "utf8")).toContain("kept Text of 1");
+      // Every start says so, until the file is gone.
+      const again = { columns: 80, rows: 24, home, env: { NOTE_DIR: dir } };
+      for (let start = 0; start < 2; start++) {
+        const next = await terminal([], again);
+        await next.waitFor("Unsaved changes are in this file until you delete it:");
+        expect(next.screen()).toContain(file.replace(home, "~"));
+        await next.press("j");
+        await next.waitFor("q quit");
+        await next.press("q");
+        await next.result;
+      }
+      expect(await readFile(file, "utf8")).toContain("kept Text of 1");
+      await rm(file);
+      const last = await terminal([], again);
+      await last.waitFor("q quit");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(last.screen()).not.toContain("Unsaved");
+      await last.press("q");
+      await last.result;
     } finally {
       await chmod(dir, 0o755);
     }

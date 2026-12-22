@@ -1,17 +1,15 @@
 /** @jsxImportSource @opentui/react */
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { sep } from "node:path";
 import { createRoot } from "@opentui/react";
 import { copyText, readClipboard } from "../clipboard.js";
 import { resolveConfig } from "../config.js";
 import type { Context } from "../context.js";
-import { editAndSave, toEditorText } from "../editor.js";
+import { editAndSave } from "../editor.js";
 import { ExitCode } from "../errors.js";
-import type { OpenNote } from "../store/notes.js";
 import { openSaver } from "../store/saver.js";
 import type { Ui } from "../ui/kit/index.js";
 import { App } from "./app.js";
+import { rescue, rescued } from "./rescue.js";
 import { type OpenScreen, openScreen } from "./screen.js";
 import { theme } from "./theme.js";
 import { AppView, Crash } from "./view.js";
@@ -56,7 +54,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
         edit: (note) => lend(() => editAndSave(store, note, { env: ctx.env, suspend: () => void ctx.stdin.pause() })),
         copy: (text) => copyText(text, { env: ctx.env, write: (sequence) => ctx.stdout.raw(sequence) }),
         readClipboard: () => readClipboard(ctx.env),
-        rescue: (note) => rescue(ctx, note),
+        rescue: (note) => rescue(ctx.env, note),
         quit: (files) => {
           kept.push(...files);
           leave(ExitCode.ok);
@@ -73,6 +71,8 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
         <AppView app={app} theme={theme(ctx.ui.color)} onReady={screen.ready} onError={fail} />
       </Crash>,
     );
+    const opened = app;
+    void rescued(ctx.env).then((files) => opened.remindOf(files.map((file) => shown(ctx, file))));
     return await Promise.race([left, screen.ended]);
   } finally {
     // First, because the text area has the newest text.
@@ -86,18 +86,8 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
   }
 }
 
-/** The notes folder for the footer, with the home folder as `~`. */
+/** A path for the screen, with the home folder as `~`. */
 function shown(ctx: Context, dir: string): string {
   const home = ctx.env.HOME ?? ctx.env.USERPROFILE;
   return home && (dir === home || dir.startsWith(home + sep)) ? `~${dir.slice(home.length)}` : dir;
-}
-
-/** Writes a note that can't be saved to a file of its own, away from the notes, which may be on a full or read-only disk. */
-async function rescue(ctx: Context, note: OpenNote): Promise<string> {
-  const write = async (folder: string) => {
-    const file = join(await mkdtemp(join(folder, "quill-unsaved-")), `${note.id}.md`);
-    await writeFile(file, toEditorText(note), { mode: 0o600, flush: true });
-    return file;
-  };
-  return write(ctx.env.TMPDIR || tmpdir()).catch(() => write(ctx.env.HOME || homedir()));
 }
