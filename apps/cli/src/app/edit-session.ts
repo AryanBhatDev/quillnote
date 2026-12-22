@@ -1,0 +1,129 @@
+import { QuillError } from "../errors.js";
+import type { OpenNote } from "../store/notes.js";
+import type { Saver } from "../store/saver.js";
+
+/** Saved: every key is on disk. Failed: the last try didn't work, and there's text that isn't on disk. */
+export type SaveState = "saved" | "pending" | "failed";
+
+/** A save starts when typing has paused this long. */
+const PAUSE_MS = 300;
+/** Or, when it never pauses, this long after the first key that isn't saved. */
+const LONGEST_MS = 1500;
+const RETRY_MS = 3000;
+
+/**
+ * One note being edited, until its text is on disk. The text area owns the
+ * text: this only counts edits, and asks for the text when it's time to save.
+ */
+export class EditSession {
+  state: SaveState = "saved";
+  /** Why the last save failed. */
+  problem: QuillError | undefined;
+  /** Set when another program changed or deleted the note, so this text went into a new one. */
+  copied: { from: string; why: "changed" | "deleted" } | undefined;
+
+  #note: OpenNote;
+  /** The text as last saved, so undoing back to it writes nothing. */
+  #onDisk: string;
+  #read: (() => string) | undefined;
+  #edits = 0;
+  #saved = 0;
+  #unsavedSince: number | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #saving: Promise<void> | undefined;
+
+  constructor(
+    note: OpenNote,
+    private readonly saver: Saver,
+    private readonly onChange: (session: EditSession) => void,
+  ) {
+    this.#note = note;
+    this.#onDisk = note.body;
+  }
+
+  get id(): string {
+    return this.#note.id;
+  }
+  /** The note with the text as it is now. While it's in the text area this copies all of it. */
+  get note(): OpenNote {
+    if (this.#read && this.#edits > 0) this.#note = { ...this.#note, body: this.#read() };
+    return this.#note;
+  }
+  /** The note's details, without copying its text. */
+  get details(): Omit<OpenNote, "body"> {
+    return this.#note;
+  }
+
+  /** The text is now in a text area, which `read` reads. */
+  attach(read: () => string): void {
+    this.#read = read;
+  }
+  /** Takes the text back, because the text area is going away. */
+  detach(): void {
+    void this.note;
+    this.#read = undefined;
+  }
+
+  /** Call it on every edit. It does the same small work however long the note is. */
+  edited(): void {
+    this.#edits++;
+    this.#schedule();
+    if (this.state !== "saved") return;
+    this.state = "pending";
+    this.onChange(this);
+  }
+
+  /** Saves now. Resolves to whether everything is on disk. */
+  async flush(): Promise<boolean> {
+    await this.#saving;
+    if (this.#edits > this.#saved) await this.#save();
+    return this.#edits === this.#saved;
+  }
+
+  /** Stops saving: the note was deleted, or its text is kept elsewhere. */
+  discard(): void {
+    clearTimeout(this.#timer);
+    this.#saved = this.#edits;
+  }
+
+  #schedule(): void {
+    const now = performance.now();
+    this.#unsavedSince ??= now;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.#save(), Math.max(0, Math.min(PAUSE_MS, this.#unsavedSince + LONGEST_MS - now)));
+  }
+
+  /** One save at a time. Edits made meanwhile are saved after it. */
+  #save(): Promise<void> {
+    clearTimeout(this.#timer);
+    return (this.#saving ??= this.#saveOnce().finally(() => (this.#saving = undefined)));
+  }
+  async #saveOnce(): Promise<void> {
+    const edits = this.#edits;
+    if (edits === this.#saved) return;
+    this.#unsavedSince = undefined;
+    const { id, revision, title, tags, body } = this.note;
+    try {
+      // An edit that changed nothing, or was undone.
+      if (body === this.#onDisk) return this.#savedUpTo(edits);
+      const { conflict, ...saved } = await this.saver.save({ id, revision }, { title, tags, body });
+      this.#note = { ...this.#note, ...saved };
+      if (conflict) this.copied = { from: id, why: conflict };
+      this.#onDisk = body;
+      this.#savedUpTo(edits);
+    } catch (error) {
+      this.problem = error instanceof QuillError ? error : new QuillError(`Saving failed: ${String(error)}`, "quill keeps trying.");
+      this.state = "failed";
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => void this.#save(), RETRY_MS);
+      this.onChange(this);
+    }
+  }
+  #savedUpTo(edits: number): void {
+    this.#saved = edits;
+    this.problem = undefined;
+    this.state = this.#edits === edits ? "saved" : "pending";
+    if (this.state === "pending") this.#schedule();
+    this.onChange(this);
+  }
+}

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { Env } from "./context.js";
 
 /** Where the text went: the system clipboard, or the terminal's (OSC 52), when no clipboard tool is around (e.g. over SSH). */
@@ -32,6 +32,19 @@ export async function copyText(text: string, { env, platform = process.platform,
   }
   write(osc52(text));
   return "terminal";
+}
+
+/** What's on the system clipboard, or undefined when no tool here can read it. Waits for the tool, so what's typed next stays after it. */
+export function readClipboard(env: Env, platform: NodeJS.Platform = process.platform): string | undefined {
+  const tools: string[][] =
+    platform === "darwin" ? [["pbpaste"]]
+    : platform === "win32" ? [["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"]]
+    : [...(env.WAYLAND_DISPLAY ? [["wl-paste", "--no-newline"]] : []), ...(env.DISPLAY ? [["xclip", "-selection", "clipboard", "-o"], ["xsel", "--clipboard", "--output"]] : [])];
+  for (const [command, ...args] of tools) {
+    const { status, stdout } = spawnSync(command!, args, { env, encoding: "utf8", timeout: 2000, maxBuffer: 64_000_000, stdio: ["ignore", "pipe", "ignore"] });
+    if (status === 0) return stdout;
+  }
+  return undefined;
 }
 
 /** The OSC 52 "set clipboard" sequence for text. */

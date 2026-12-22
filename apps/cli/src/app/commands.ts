@@ -4,7 +4,7 @@ import type { App } from "./app.js";
  * What the keys go to: a pane, or something that takes them over, such as a
  * text field. A new one starts with no keys, so it can't set off what's under it.
  */
-export type Context = "notebooks" | "notes" | "preview" | "search";
+export type Context = "notebooks" | "notes" | "preview" | "search" | "editor";
 type Keys = Partial<Record<Context, readonly string[]>>;
 
 /** The same keys in every pane. */
@@ -32,7 +32,7 @@ const needsNote = (app: App) => (app.selectedNote ? undefined : "No note is sele
 /** In the footer's order. */
 export const COMMANDS: readonly Command[] = [
   { id: "note.new", title: "New note", keys: panes("n"), hint: "new", run: (app) => app.newNote() },
-  { id: "note.edit", title: "Edit note in your editor", keys: panes("e"), hint: "edit", unavailable: needsNote, run: (app) => app.editNote() },
+  { id: "note.edit", title: "Edit note", keys: { ...panes("e"), notes: ["e", "return"], preview: ["e", "return"] }, hint: "edit", unavailable: needsNote, run: (app) => app.startEditing() },
   { id: "note.delete", title: "Delete note", keys: panes("d"), hint: "delete", unavailable: needsNote, run: (app) => app.deleteNote() },
   { id: "note.copy", title: "Copy note text", keys: panes("y"), hint: "copy", unavailable: needsNote, run: (app) => app.copyNote() },
   { id: "search.start", title: "Search notes", keys: panes("/"), hint: "search", run: (app) => app.startSearch() },
@@ -41,7 +41,12 @@ export const COMMANDS: readonly Command[] = [
   { id: "note.scrollDown", title: "Scroll the note down", keys: panes("J", "shift+down"), hint: (app) => scrolls(app), run: (app) => app.scrollNote(1) },
   { id: "note.scrollUp", title: "Scroll the note up", keys: panes("K", "shift+up"), hint: (app) => scrolls(app), run: (app) => app.scrollNote(-1) },
   { id: "search.finish", title: "Keep the matches", keys: { search: ["return"] }, hint: "done", run: (app) => app.finishSearch() },
-  { id: "pane.open", title: "Open", keys: { notebooks: ["return"], notes: ["return"] }, hint: "open", run: (app) => app.focusBy(1) },
+  { id: "pane.open", title: "Open", keys: { notebooks: ["return"] }, hint: "open", run: (app) => app.focusBy(1) },
+  { id: "editor.leave", title: "Stop editing", keys: { editor: ["escape"] }, hint: "done", run: (app) => app.stopEditing() },
+  { id: "editor.undo", title: "Undo", keys: { editor: ["ctrl+z"] }, hint: "undo", run: (app) => app.undo() },
+  { id: "editor.redo", title: "Redo", keys: { editor: ["ctrl+y"] }, hint: "redo", run: (app) => app.redo() },
+  { id: "editor.cut", title: "Cut", keys: { editor: ["ctrl+x"] }, hint: "cut", run: (app) => app.cut() },
+  { id: "editor.paste", title: "Paste", keys: { editor: ["ctrl+v"] }, hint: "paste", run: (app) => app.paste() },
   { id: "pane.next", title: "Next pane", keys: panes("tab"), hint: "next pane", run: (app) => app.focusBy(1, { around: true }) },
   { id: "pane.previous", title: "Previous pane", keys: panes("shift+tab"), run: (app) => app.focusBy(-1, { around: true }) },
   { id: "pane.right", title: "Pane to the right", keys: panes("right", "l"), run: (app) => app.focusBy(1) },
@@ -51,7 +56,9 @@ export const COMMANDS: readonly Command[] = [
   { id: "move.pageUp", title: "Page up", keys: { ...panes("pageup"), search: ["pageup"] }, run: (app) => app.page(-1) },
   { id: "move.first", title: "Go to the top", keys: panes("g", "home"), run: (app) => app.move(-Infinity) },
   { id: "move.last", title: "Go to the bottom", keys: panes("G", "end"), run: (app) => app.move(Infinity) },
-  { id: "quit", title: "Quit", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"] }, hint: "quit", run: (app) => app.quit() },
+  { id: "note.editOutside", title: "Edit note in your own editor", keys: panes("E"), hint: "your editor", unavailable: needsNote, run: (app) => app.editOutside() },
+  // In the editor, ctrl+c copies when text is selected.
+  { id: "quit", title: "Quit", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], editor: ["ctrl+c"] }, hint: "quit", run: (app) => (app.context === "editor" && app.copySelection() ? undefined : app.quit()) },
 ];
 
 const scrolls = (app: App) => (app.focus !== "note" && app.maxScroll > 0 ? "scroll" : undefined);

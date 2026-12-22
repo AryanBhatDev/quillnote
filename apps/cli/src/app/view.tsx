@@ -1,17 +1,26 @@
 /** @jsxImportSource @opentui/react */
-import type { TextRenderable } from "@opentui/core";
-import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
-import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { RGBA, type TextRenderable } from "@opentui/core";
+import { extend, flushSync, useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
+import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { QuillError } from "../errors.js";
 import type { Hit } from "../fuzzy.js";
 import type { Notebook, OpenNote } from "../store/notes.js";
 import { displayWidth, formatDate, padEnd, SYMBOL, truncate } from "../ui/format.js";
-import type { App } from "./app.js";
+import { type App, copiedText, type Message } from "./app.js";
+import type { EditSession } from "./edit-session.js";
 import { hints, press } from "./commands.js";
 import { keyName } from "./keys.js";
 import { GAP, type Layout, MARGIN, type Pane } from "./layout.js";
+import { NoteArea } from "./note-area.js";
 import { NotesList } from "./notes-list.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
+
+declare module "@opentui/react" {
+  interface OpenTUIComponents {
+    "note-area": typeof NoteArea;
+  }
+}
+extend({ "note-area": NoteArea });
 
 /** The whole screen: pane names over a rule, the panes, a rule, and the footer. The rule is heavy where the keys go. */
 export function AppView({ app, theme, onReady, onError }: { app: App; theme: Theme; onReady(): void; onError(error: unknown): void }) {
@@ -20,7 +29,10 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
   useLayoutEffect(() => app.resize(columns, rows), [app, columns, rows]);
   useKeyboard((event) => {
     try {
+      const { context } = app;
       if (press(app, keyName(event))) event.preventDefault();
+      // The next key may already be here, and has to find the text area there or gone.
+      if (app.context !== context) flushSync(() => {});
     } catch (error) {
       // OpenTUI would only log it.
       onError(error);
@@ -35,7 +47,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
         {layout.panes.map(({ pane, width }, i) => (
           <Fragment key={pane}>
             {i > 0 ? <Line height={1} theme={theme} /> : null}
-            <PaneName name={NAMES[pane]} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
+            <PaneName name={NAMES[pane]} status={pane === "note" ? status(app) : ""} failed={app.session?.state === "failed"} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
           </Fragment>
         ))}
       </box>
@@ -53,6 +65,8 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
                 ) : (
                   <Empty lines={noNotes(app)} width={width} theme={theme} />
                 )
+              ) : app.editing ? (
+                <NoteEditor key={editorKey(app.editing)} app={app} session={app.editing} details={app.editing.details} width={width} height={layout.height} theme={theme} />
               ) : app.opened ? (
                 <NoteText app={app} opened={app.opened} hit={app.hit} scroll={app.scroll} width={width} height={layout.height} theme={theme} />
               ) : (
@@ -73,17 +87,32 @@ const NAMES: Record<Pane, string> = { notebooks: "Notebooks", notes: "Notes", no
 const number = new Intl.NumberFormat("en-US");
 const of = (at: number, count: number) => (count === 0 ? "0" : `${number.format(at)}/${number.format(count)}`);
 
+/** Whether the note's text is on disk. Nothing, for a note that's only being read. */
+function status({ session }: App): string {
+  if (!session) return "";
+  if (session.state === "failed") return "not saved";
+  if (session.state === "pending") return "saving…";
+  return session.copied ? "saved as a new note" : "saved";
+}
+
+/** A new text area for each edit, but not when a conflict gives the text another id. */
+const keys = new WeakMap<EditSession, number>();
+let nextKey = 0;
+const editorKey = (session: EditSession) => keys.get(session) ?? (keys.set(session, ++nextKey), nextKey);
+
 /** Where the pane is: which of how many, or for a note, the last line on screen. */
 function position(app: App, pane: Pane): string {
   if (pane === "notebooks") return of(app.notebook + 1, app.notebooks.length + 1);
   if (pane === "notes") return of(app.selected + 1, app.listed.length);
+  if (app.editing) return of(app.cursor.line, app.cursor.lines);
   return app.opened && app.noteLines > 0 ? of(Math.min(app.noteLines, app.scroll + app.noteRows), app.noteLines) : "";
 }
 
-const PaneName = memo(function PaneName({ name, position, focused, width, theme }: { name: string; position: string; focused: boolean; width: number; theme: Theme }) {
+const PaneName = memo(function PaneName({ name, status, failed, position, focused, width, theme }: { name: string; status: string; failed: boolean; position: string; focused: boolean; width: number; theme: Theme }) {
   const shown = truncate(name, Math.max(1, width - displayWidth(position) - 1));
-  const gap = " ".repeat(Math.max(0, width - displayWidth(shown) - displayWidth(position)));
-  return <text width={width} height={1} wrapMode="none" content={styled(chunk(shown, focused ? theme.focus : theme.dim), chunk(gap + position, focused ? theme.plain : theme.dim))} />;
+  const state = status ? truncate(` · ${status}`, Math.max(0, width - displayWidth(shown) - displayWidth(position) - 1)) : "";
+  const gap = " ".repeat(Math.max(0, width - displayWidth(shown + state) - displayWidth(position)));
+  return <text width={width} height={1} wrapMode="none" content={styled(chunk(shown, focused ? theme.focus : theme.dim), chunk(state, failed ? theme.error : theme.dim), chunk(gap + position, focused ? theme.plain : theme.dim))} />;
 });
 
 /** The line between two panes. */
@@ -184,14 +213,9 @@ const NoteText = memo(function NoteText({ app, opened, hit, scroll, width, heigh
   }, [app, scroll, opened, width]);
 
   if (opened instanceof QuillError) return <Empty lines={[opened.message, opened.hint]} width={width} theme={theme} />;
-  const date = formatDate(opened.updatedAt);
-  const tags = opened.tags.map((tag) => `#${tag}`);
-  const whole = [opened.id, date, ...tags].join(" · ");
-  // When there isn't room for everything, the time goes first.
-  const details = displayWidth(whole) <= width ? whole : truncate([opened.id, date.slice(0, 10), ...tags].join(" · "), width);
   return (
     <box flexDirection="column" width={width} height={height}>
-      <text width={width} height={1} flexShrink={0} wrapMode="none" content={styled(chunk(details, theme.dim))} />
+      <Details note={opened} width={width} theme={theme} />
       <box height={1} flexShrink={0} />
       {body ? (
         <text ref={text} width={width} height={Math.max(1, height - 2)} wrapMode="word" content={hit?.body.length ? styled(...marked(body, hit.body, theme.plain, theme)) : body} />
@@ -202,9 +226,46 @@ const NoteText = memo(function NoteText({ app, opened, hit, scroll, width, heigh
   );
 });
 
+/** The line over the text. When there isn't room for everything, the time goes first. */
+function Details({ note: { id, updatedAt, tags }, width, theme }: { note: Omit<OpenNote, "body">; width: number; theme: Theme }) {
+  const date = formatDate(updatedAt);
+  const names = tags.map((tag) => `#${tag}`);
+  const whole = [id, date, ...names].join(" · ");
+  const details = displayWidth(whole) <= width ? whole : truncate([id, date.slice(0, 10), ...names].join(" · "), width);
+  return <text width={width} height={1} flexShrink={0} wrapMode="none" content={styled(chunk(details, theme.dim))} />;
+}
+
+/** The note in the editor. The text area owns the text: nothing here reads it or draws again when it's typed in. */
+const NoteEditor = memo(function NoteEditor({ app, session, details, width, height, theme }: { app: App; session: EditSession; details: Omit<OpenNote, "body">; width: number; height: number; theme: Theme }) {
+  const area = useRef<NoteArea>(null);
+  const [text] = useState(() => session.note.body);
+  useLayoutEffect(() => {
+    const mounted = area.current;
+    if (!mounted) return;
+    app.attach(mounted);
+    mounted.focus();
+    mounted.onCursorChange = ({ line }) => app.cursorAt(line + 1, mounted.lineCount);
+    app.cursorAt(1, mounted.lineCount);
+    return () => app.detach(mounted);
+  }, [app]);
+  return (
+    <box flexDirection="column" width={width} height={height}>
+      <Details note={details} width={width} theme={theme} />
+      <box height={1} flexShrink={0} />
+      <note-area ref={area} initialValue={text} width={width} height={Math.max(1, height - 2)} wrapMode="word" textColor={FOREGROUND} focusedTextColor={FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" />
+    </box>
+  );
+});
+/** The terminal's own text colour, so it can be read on a light background too. */
+const FOREGROUND = RGBA.defaultForeground();
+
 /** Two lines: what just happened, or the search and the keys that work now, with the notes folder where there's room. */
 function Footer({ app, theme }: { app: App; theme: Theme }) {
-  const { message, search, layout, location } = app;
+  const { search, layout, location, editing } = app;
+  // These stay while they're true.
+  const message: Message | undefined =
+    app.message ??
+    (editing?.problem ? { kind: "error", text: `Not saved: ${editing.problem.message}`, hint: editing.problem.hint } : editing?.copied ? { kind: "error", ...copiedText(editing.copied, editing.id) } : undefined);
   const { width } = layout;
   // They rarely change, and measuring them takes longer than reading the note.
   const keys = JSON.stringify(hints(app));
