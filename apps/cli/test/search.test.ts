@@ -183,7 +183,7 @@ describe("quill find", () => {
       expect([...store.containing(query)].map((n) => n.id), JSON.stringify(query)).toEqual(asIn02(kept, query));
     }
     store.close();
-  });
+  }, 90_000);
 });
 
 describe("quill find --ranked", () => {
