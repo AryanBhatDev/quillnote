@@ -195,7 +195,7 @@ CREATE TABLE moved_notes (
   PRIMARY KEY (id, digest)
 ) STRICT, WITHOUT ROWID;
 
--- Which search tables are in use, and what made them. See SEARCH_TABLES and search.ts.
+-- Which search tables are in use, and what made them. See searchTables and search.ts.
 -- made_by is empty while the index is known to be damaged: saves then leave it alone.
 CREATE TABLE search_state (
   only INTEGER PRIMARY KEY CHECK (only = 1),

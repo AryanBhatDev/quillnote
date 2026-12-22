@@ -55,7 +55,8 @@ export function indexed(text: string): string {
     let out = "";
     // The character before, when it's waiting for a second one to make a pair.
     let first = "";
-    for (const char of plain(run)) {
+    // SQLite stores half an emoji as U+FFFD. Taking a note out of the index needs the same words that went in.
+    for (const char of plain(run.replace(/\p{Cs}/gu, "\ufffd"))) {
       const made = write(char);
       const paired = made.length === 3 && made[0] === " ";
       if (first) out += paired ? ` ${first}${char} ` : ` ${first} `;

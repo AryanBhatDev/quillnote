@@ -3,9 +3,10 @@ import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
-import { openDatabase } from "../src/store/open.js";
+import { openDatabase, transaction } from "../src/store/open.js";
+import { generationOf, rebuild } from "../src/store/search.js";
 import { openNotes } from "../src/store/notes.js";
-import { SEARCH_MADE_BY } from "../src/store/schema.js";
+import { SEARCH_MADE_BY, searchNames } from "../src/store/schema.js";
 import type { Range } from "../src/store/search-text.js";
 import { openSearcher, type Results } from "../src/store/searcher.js";
 import { quill, seed, tempDir } from "./helpers.js";
@@ -115,6 +116,46 @@ describe("ranked search", () => {
     other.close();
     expect([titles("other"), titles("dalmation")]).toEqual([[], ["Dalmatian"]]);
   });
+});
+
+describe("the index", () => {
+  it("is the same as one made again, whatever was created, edited, deleted, imported or in conflict", async () => {
+    let state = 11;
+    const random = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
+    // Half an emoji is stored as U+FFFD, so the index must have that too.
+    const bits = ["alpha", "beta", "al", "É", "e\u0301", " ", " ", "\n", "京", "東京", "か\u3099", "한", "ᆫ", "🍰", "👩‍💻", "ß", "½", "ि", "\u200d", "\ue000", "\ud83c", "\udc00", "\0", "x".repeat(60)];
+    const text = (n: number) => Array.from({ length: n }, () => bits[random(bits.length)]).join("");
+    const { dir, store } = await withNotes();
+    const other = openNotes(dir);
+    for (let i = 0; i < 500; i++) {
+      const one = random(2) ? store : other;
+      const list = one.list();
+      const input = { title: `t${text(random(4))}`, body: text(random(40)), tags: [] };
+      const picked = list[random(Math.max(1, list.length))];
+      const kind = random(10);
+      if (kind < 3 || !picked) one.create(input);
+      else if (kind < 6) one.update(picked.id, one.get(picked.id)!.revision, input);
+      else if (kind < 8) one.remove(picked.id);
+      else if (kind < 9) expect(one.update(picked.id, 0, input)?.conflict).toBe(true);
+      else one.import([note(input.title, input.body), note("Imported", text(9))]);
+    }
+    expect([store.notice(), other.notice()]).toEqual([undefined, undefined]);
+    store.close();
+    other.close();
+    const db = openDatabase(dir, false)!;
+    const terms = () => {
+      const { search } = searchNames(generationOf(db));
+      db.exec(`CREATE VIRTUAL TABLE temp.${search}_terms USING fts5vocab(main, ${search}, instance)`);
+      return db.all<object>(`SELECT * FROM temp.${search}_terms ORDER BY term, doc, col, offset`).map((term) => JSON.stringify(term));
+    };
+    const kept = terms();
+    transaction(db, () => rebuild(db));
+    const again = terms();
+    db.close();
+    expect(kept.length).toBeGreaterThan(100);
+    expect(kept.length).toBe(again.length);
+    expect(kept.findIndex((term, i) => term !== again[i])).toBe(-1);
+  }, 60_000);
 });
 
 describe("quill find", () => {

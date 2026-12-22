@@ -267,8 +267,8 @@ const JOINING = [0x3099, 0x309a, ...Array.from({ length: 27 }, (_, i) => 0x11a8 
  * down, as with punctuation, or letters that are in most words.
  */
 export function mayContain(db: Db, text: string): number[] | undefined {
-  // Loose parts of Korean syllables and Japanese voice marks, which the index has joined to their letter.
-  if (/[\u1100-\u11ff\u3099\u309a\uff9e\uff9f]/.test(text)) return undefined;
+  // Loose parts of Korean syllables and Japanese voice marks, which the index has joined to their letter, and half an emoji.
+  if (/[\u1100-\u11ff\u3099\u309a\uff9e\uff9f\p{Cs}]/u.test(text)) return undefined;
   const { search, words } = searchNames(stateOf(db).generation);
   const { words: parts, open } = openEnded(wordsOf(indexed(text)));
   const wordsWith = (part: string) => db.all<{ word: string }>(`SELECT word FROM ${words} WHERE instr(word, ?)`, part).map(({ word }) => word);
