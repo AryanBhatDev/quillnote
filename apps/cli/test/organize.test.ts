@@ -281,3 +281,27 @@ describe("favorites, pins, archive and recent", () => {
     expect([recent.length, recent[0], recent.at(-1)]).toEqual([20, "Note 24", "Note 5"]);
   });
 });
+
+it("counts are right with 10,000 notes, 4,000 tags and 200 notebooks", async () => {
+  // Note i has the tag gA/tB, where A is i % 40 and B is i % 4000, so each tag has 2 or 3 notes and each parent 250.
+  const notes = Array.from({ length: 10_000 }, (_, i) => note(i.toString(36).padStart(6, "0"), `Note ${i}`, 1, [`g${i % 40}/t${i % 4000}`, `g${i % 40}`]));
+  const { dir, ok } = await start(notes);
+  const store = openNotes(dir);
+  for (let top = 0; top < 10; top++) {
+    const parent = store.createNotebook(`Top ${top}`, null);
+    for (let child = 0; child < 19; child++) {
+      const seq = store.createNotebook(`Child ${child}`, parent);
+      store.moveNotes(notes.slice((top * 19 + child) * 50, (top * 19 + child + 1) * 50).map((n) => n.id), seq);
+    }
+  }
+  // The first 100 notes are all of Top 0/Child 0 and Child 1. Three of them are in each of g0 to g19, two in each of the rest.
+  store.mark(notes.slice(0, 100).map((n) => n.id), { archived: true });
+  store.close();
+
+  const tags = new Map(JSON.parse(await ok("tag", "--json")).map((t: { tag: string; notes: number }) => [t.tag, t.notes]));
+  expect(tags.size).toBe(4040);
+  expect([tags.get("g0"), tags.get("g39"), tags.get("g0/t0"), tags.get("g39/t3999")]).toEqual([247, 248, 2, 2]);
+  const books = new Map(JSON.parse(await ok("notebook", "--json")).map((n: { notebook: string; notes: number }) => [n.notebook, n.notes]));
+  expect(books.size).toBe(200);
+  expect([books.get("Top 0"), books.get("Top 0/Child 1"), books.get("Top 0/Child 2"), books.get("Top 9")]).toEqual([850, 0, 50, 950]);
+});
