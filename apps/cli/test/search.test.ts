@@ -1,0 +1,184 @@
+import { closeSync, openSync, writeSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { Note } from "../src/note.js";
+import { openDatabase } from "../src/store/open.js";
+import { openNotes } from "../src/store/notes.js";
+import type { Range } from "../src/store/search-text.js";
+import { quill, seed, tempDir } from "./helpers.js";
+
+let made = 0;
+/** Notes made later in a test are older. */
+const note = (title: string, body = "", tags: string[] = []): Note => {
+  const time = new Date(Date.UTC(2026, 5, 1) - made++ * 60_000).toISOString();
+  return { id: made.toString(36).padStart(6, "0"), title, body, tags, createdAt: time, updatedAt: time };
+};
+
+async function withNotes(...notes: Note[]) {
+  const dir = await tempDir();
+  seed(dir, notes);
+  const store = openNotes(dir);
+  return { dir, store, titles: (query: string) => store.search(query).map((hit) => hit.note.title) };
+}
+const marked = (text: string, ranges: Range[]) => ranges.map(([start, end]) => text.slice(start, end));
+
+describe("ranked search", () => {
+  it("matches whole words and beginnings in any order, but not the middle of a word in the text", async () => {
+    const { titles } = await withNotes(note("One", "Buy oat milk tomorrow"), note("Two", "buttermilk pancakes"), note("Three", "milkshake"));
+    expect(titles("milk")).toEqual(expect.arrayContaining(["One", "Three"]));
+    expect(titles("milk")).toHaveLength(2);
+    expect(titles("tom oat")).toEqual(["One"]);
+    expect(titles('"oat milk"')).toEqual(["One"]);
+    expect(titles('"milk oat"')).toEqual([]);
+    expect(titles("  ")).toEqual([]);
+  });
+
+  it("puts the exact title first, then titles, tags, text, and near spellings last", async () => {
+    const { store } = await withNotes(
+      note("Gardner"), note("Shopping", "the garden centre"), note("Untitled", "", ["garden"]), note("Garden plans"), note("Garden"),
+    );
+    expect(store.search("garden").map((h) => [h.note.title, h.match])).toEqual([
+      ["Garden", "text"], ["Garden plans", "text"], ["Untitled", "text"], ["Shopping", "text"], ["Gardner", "near"],
+    ]);
+    expect(store.search("garden")[2]!.tags).toEqual(["garden"]);
+  });
+
+  it("ranks a note that is about the word above one that mentions it, and lists very common words newest first", async () => {
+    const long = "filler ".repeat(300);
+    const { titles } = await withNotes(
+      note("Mentions", `${long} kiln ${long}`), note("About", "kiln kiln kiln"),
+      ...Array.from({ length: 600 }, (_, i) => note(`N${i}`, i % 2 ? "common" : "common common common")),
+    );
+    expect(titles("kiln")).toEqual(["About", "Mentions"]);
+    expect(titles("common").slice(0, 3)).toEqual(["N0", "N1", "N2"]);
+  });
+
+  it("finds terms split between tags, title and text", async () => {
+    const { titles } = await withNotes(note("Lisbon", "book flights", ["travel/europe"]), note("Porto", "book", ["food"]));
+    expect(titles("europe flights")).toEqual(["Lisbon"]);
+    expect(titles("lisbon travel book")).toEqual(["Lisbon"]);
+  });
+
+  it.each(["grcries", "grocreies", "grocceries", "groseries", "ocerie"])("finds Groceries when someone types %s", async (typed) => {
+    const { store } = await withNotes(note("Weekly Groceries"), note("Greece"), note("Meeting"));
+    const hits = store.search(typed);
+    expect(hits.map((h) => h.note.title)).toEqual(["Weekly Groceries"]);
+    expect(marked(hits[0]!.note.title, hits[0]!.title)).toEqual(["Groceries"]);
+  });
+
+  it.each([
+    ["cafe", "Un café noir", "café"], ["CAFÉ", "a cafe", "cafe"], ["cafe", "un cafe\u0301 noir", "cafe\u0301"],
+    ["strasse", "Die Straße dort", "Straße"], ["タワー", "東京タワーに行く", "タワー"], ["东京", "我住在东京都", "东京"],
+    ["국어", "한국어를 배운다", "국어"], ["abc", "ＡＢＣ社", "ＡＢＣ"], ["🍰", "cake🍰time", "🍰"], ["👩‍💻", "a 👩‍💻 b", "👩‍💻"], ["日記", "𠮷野の日記", "日記"],
+    ["𠮷", "𠮷野の日記", "𠮷"], ["foo_bar()", "call foo_bar() now", "foo_bar"], ["foo-b", "x foo-bar", "foo-b"], ["हिन्दी", "यह हिन्दी है", "हिन्दी"],
+    ["שלום", "אמר שָׁלוֹם לך", "שָׁלוֹם"], ["€", "costs 5€", "€"], ["don't", "I don't know", "don't"], ["ไทย", "ภาษาไทยง่าย", "ไทย"],
+  ])("finds %s in “%s” and marks it", async (typed, body, expected) => {
+    const { store } = await withNotes(note("A", body), note("B", "something else"));
+    const hits = store.search(typed);
+    expect(hits.map((h) => h.note.title)).toEqual(["A"]);
+    expect(marked(hits[0]!.excerpt.text, hits[0]!.excerpt.matches)).toEqual([expected]);
+  });
+
+  it("takes any text without an error, and never reads it as FTS5 syntax", async () => {
+    const { store, titles } = await withNotes(note("A", "alpha beta near"), note("C++ -> *"));
+    const odd = ['"', '""', '"alpha', "'", "*", "alpha*", "(", ")", "()", "alpha AND", "AND", "OR", "NOT alpha", "NEAR(alpha beta, 2)", "title:alpha", "{title}: a",
+      "^alpha", "-alpha", "+", ":", ";--", "\\", "%", "_", "\0", "a\0b", "\ud83c", "\udf70x", "\u200b", "\u0301", "\ue000", "${}", "“alpha", "x".repeat(100_000), "a ".repeat(50_000), "\n\t", "＂", "[[", "#"];
+    for (const text of odd) {
+      expect(() => store.search(text), JSON.stringify(text.slice(0, 20))).not.toThrow();
+      expect(() => [...store.containing(text)], JSON.stringify(text.slice(0, 20))).not.toThrow();
+    }
+    expect(titles('"alpha')).toEqual(["A"]);
+    expect(titles("alpha OR")).toEqual([]);
+    expect(titles("->")).toEqual(["C++ -> *"]);
+  });
+
+  it("shows the part of a long text where the terms are together, on one line", async () => {
+    const body = `alpha ${"padding words ".repeat(3_000)}\n\nthe alpha\nand   beta part 👩‍👩‍👧 ${"more text ".repeat(50)}`;
+    const { store } = await withNotes(note("A", body));
+    const { text, matches } = store.search("beta alpha")[0]!.excerpt;
+    expect(marked(text, matches)).toEqual(["alpha", "beta"]);
+    expect(text).toMatch(/^….*the alpha and beta part 👩‍👩‍👧 .*…$/u);
+    expect(text.length).toBeLessThanOrEqual(125);
+  });
+
+  it("follows edits, deletes and another program's changes", async () => {
+    const { dir, store, titles } = await withNotes(note("Alpha", "first words"), note("Beta", "other"));
+    const [alpha, beta] = store.list();
+    store.update(alpha!.id, 1, { title: "Gamma", body: "first thing", tags: [] });
+    expect([titles("words"), titles("alpha"), titles("thing"), titles("gamam")]).toEqual([[], [], ["Gamma"], ["Gamma"]]);
+    const other = openNotes(dir);
+    other.remove(beta!.id);
+    other.create({ title: "Dalmatian" });
+    other.close();
+    expect([titles("other"), titles("dalmation")]).toEqual([[], ["Dalmatian"]]);
+  });
+});
+
+describe("quill find", () => {
+  /** What 0.2 did: every note, one by one. */
+  const asIn02 = (notes: Note[], text: string) =>
+    notes.filter((n) => [n.title, n.body, ...n.tags].some((f) => f.toLowerCase().includes(text.toLowerCase()))).map((n) => n.id);
+
+  it("finds exactly what 0.2 found, whatever the text", async () => {
+    let state = 7;
+    const random = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
+    const bits = ["a", "b", "ab", "A", "é", "e", "e\u0301", "É", " ", " ", "\n", "-", "_", ".", "(", "\"", "京", "都", "カ", "が", "か\u3099", "한", "하", "ᆫ", "국", "🍰", "👩‍💻", "👩", "İ", "i", "ı", "ß", "ss", "Σ", "ς", "σ",
+      "ﬁ", "f", "½", "1", "2", "Ａ", "्", "ह", "ि", "ไ", "ท", "\u200d", "\ufe0f", "☕", "€", "→", "ﾊﾟ", "𝐇", "h", "𠮷", "ش", "َ", "’", "—", "0", "K", "\ue000", "Ǆ", "æ", "\ud83c"];
+    const text = (n: number) => Array.from({ length: n }, () => bits[random(bits.length)]).join("");
+    const notes = Array.from({ length: 300 }, () => note(text(1 + random(6)), text(random(40)), random(4) ? [] : [text(3)]));
+    const dir = await tempDir();
+    seed(dir, notes);
+    const store = openNotes(dir);
+    // As stored: SQLite can't keep half an emoji.
+    const kept = [...store.each()];
+    for (let i = 0; i < 4_000; i++) {
+      const from = notes[random(notes.length)]!;
+      const start = random(from.body.length + 1);
+      const query = (i % 4 ? from.body.slice(start, start + 1 + random(5)) : text(1 + random(3))).trim();
+      if (!query) continue;
+      expect([...store.containing(query)].map((n) => n.id), JSON.stringify(query)).toEqual(asIn02(kept, query));
+    }
+    store.close();
+  });
+});
+
+describe("a damaged search index", () => {
+  /** Writes nonsense over every page of the index in the file. */
+  async function damage(dir: string) {
+    const db = openDatabase(dir, false)!;
+    const { page_size } = db.get<{ page_size: number }>("PRAGMA page_size")!;
+    const roots = db.all<{ rootpage: number }>("SELECT rootpage FROM sqlite_schema WHERE name GLOB 'search*_*' AND name NOT LIKE '%state' AND rootpage > 0 ORDER BY name");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+    const file = openSync(join(dir, "notes.db"), "r+");
+    for (const { rootpage } of roots) writeSync(file, Buffer.alloc(page_size, 0xa5), 0, page_size, (rootpage - 1) * page_size);
+    closeSync(file);
+  }
+  const REBUILT = "The search index was damaged, so quill made it again from your notes. The notes are fine.";
+
+  it("doesn't stop a save, which makes the index again", async () => {
+    const { dir, store } = await withNotes(note("Alpha", "first words"), note("Beta", "second words"));
+    store.close();
+    await damage(dir);
+    const after = openNotes(dir);
+    expect(after.list()).toHaveLength(2);
+    const saved = after.create({ title: "Gamma", body: "third words" });
+    expect(after.notice()).toBe(REBUILT);
+    expect(after.notice()).toBeUndefined();
+    expect(after.get(saved.id)?.body).toBe("third words");
+    expect(after.search("words")).toHaveLength(3);
+    expect(after.list()).toHaveLength(3);
+    after.close();
+  });
+
+  it("is made again by a search, and says so without spoiling the output", async () => {
+    const { dir, store } = await withNotes(note("Alpha", "first words"), note("Beta", "second"));
+    store.close();
+    await damage(dir);
+    const env = { NOTE_DIR: dir };
+    const first = await quill(["find", "irst", "--json"], { env });
+    expect([first.code, JSON.parse(first.stdout).length, first.stderr]).toEqual([0, 1, `  ${REBUILT}\n`]);
+    const second = await quill(["find", "irst"], { env });
+    expect([second.code, second.stderr]).toEqual([0, ""]);
+  });
+});

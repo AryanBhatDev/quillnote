@@ -1,6 +1,8 @@
 import { createNote, type NewNote, type Note, type NoteChanges, type NoteSummary, updateNote } from "../note.js";
-import { type Db, type Value } from "./driver.js";
+import { QuillError } from "../errors.js";
+import { type Db, failureOf } from "./driver.js";
 import { checkpointIfLarge, checkVersion, explain, openDatabase, transaction } from "./open.js";
+import { dropOld, type Hit, highlighter, lookUp, mayContain, needsRebuild, NoIndex, readTitles, rebuild, reindex, setAside, type Text, type Titles } from "./search.js";
 
 /** A whole note, with the revision a later save has to start from. */
 export interface OpenNote extends Note {
@@ -32,6 +34,16 @@ export interface Notes {
   get(id: string): OpenNote | undefined;
   /** Every note with its text, one at a time. Slow with many notes: it's for exports and exact search. */
   each(filter?: { tag?: string }): Iterable<Note>;
+  /**
+   * The best matches for what someone typed, at most `limit`. Terms match whole
+   * words and beginnings, in the title, text or tags, whatever the accents; then come
+   * titles spelled almost like it. Any text is allowed. lookUp in search.ts has the order.
+   */
+  search(query: string, limit?: number): Hit[];
+  /** The notes with exactly this text somewhere in the title, text or a tag, even inside a word. Case is ignored. */
+  containing(text: string): Iterable<Note>;
+  /** Something the user should know, once: that the search index was damaged, and what became of it. */
+  notice(): string | undefined;
   create(input: NewNote): OpenNote;
   /** Replaces the title, text and tags of the note, if it's still at `revision`. Undefined when the note is gone. */
   update(id: string, revision: number, changes: NoteChanges): Saved | undefined;
@@ -71,6 +83,7 @@ export const QUERIES = {
   eachTagged: `SELECT ${WHOLE} WHERE trashed_at IS NULL ${TAGGED} ${RECENT}`,
   get: `SELECT ${WHOLE} WHERE trashed_at IS NULL AND notes.id = ?`,
   prefix: `SELECT ${SUMMARY} FROM notes WHERE trashed_at IS NULL AND id >= ? AND id < ? ${RECENT} LIMIT ?`,
+  some: `SELECT ${WHOLE} WHERE trashed_at IS NULL AND notes.seq IN (SELECT value FROM json_each(?)) ${RECENT}`,
   prefixCount: "SELECT count(*) AS total FROM notes WHERE trashed_at IS NULL AND id >= ? AND id < ?",
 } as const;
 
@@ -85,6 +98,10 @@ const whole = (row: Row): Note => ({ ...summary(row), body: row.body });
 
 export function openNotes(dir: string, now: () => Date = () => new Date()): Notes {
   let db: Db | undefined;
+  let notice: string | undefined;
+  /** Titles as of a version of the database, which other programs' saves change, and of our own `saves`. */
+  let titles: (Titles & { version: string }) | undefined;
+  let saves = 0;
 
   const attempt = <T>(work: () => T): T => {
     try {
@@ -97,13 +114,62 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
   const read = <T>(empty: T, work: (db: Db) => T): T => attempt(() => ((db ??= openDatabase(dir, false)) ? work(db) : empty));
   const write = <T>(work: (db: Db) => T): T => attempt(() => {
     const open = (db ??= openDatabase(dir, true)!);
-    const result = transaction(open, () => {
+    const save = () => transaction(open, () => {
       checkVersion(open, dir);
       return work(open);
     });
+    let result: T;
+    try {
+      result = save();
+    } catch (error) {
+      if (failureOf(error) !== "damaged") throw error;
+      // Perhaps only the index is. If the notes are, this fails too.
+      repair(open);
+      result = save();
+    }
+    saves++;
     checkpointIfLarge(open, dir);
     return result;
   });
+
+  /** Makes the search index again. When that isn't possible, saves and exact search go on without it. */
+  const repair = (open: Db): boolean => {
+    let why = "The search index was damaged";
+    try {
+      transaction(open, () => {
+        if (needsRebuild(open)) why = "The search index was made by another version of quill";
+        setAside(open);
+      });
+      transaction(open, () => rebuild(open));
+      notice = `${why}, so quill made it again from your notes. The notes are fine.`;
+      try {
+        transaction(open, () => dropOld(open));
+      } catch {
+        // It's only taking up room.
+      }
+      checkpointIfLarge(open, dir);
+      return true;
+    } catch {
+      notice = `The search index in ${dir} is damaged and couldn't be made again, so search may miss notes. Nothing is missing from the notes themselves.`;
+      return false;
+    }
+  };
+  /** Runs a search, making the index again first if it has to be. Throws NoIndex when there's no usable one. */
+  const withIndex = <T>(open: Db, work: () => T): T => {
+    if (needsRebuild(open) && !repair(open)) throw new NoIndex();
+    try {
+      return work();
+    } catch (error) {
+      if (failureOf(error) !== "damaged") throw error;
+      if (!repair(open)) throw new NoIndex();
+      return work();
+    }
+  };
+  const currentTitles = (open: Db): Titles => {
+    const version = `${open.get<{ data_version: number }>("PRAGMA data_version")!.data_version} ${saves}`;
+    if (titles?.version !== version) titles = { ...readTitles(open), version };
+    return titles;
+  };
 
   const taken = (db: Db) => ({ has: (id: string) => db.get("SELECT 1 FROM notes WHERE id = ?", id) !== undefined });
   const find = (db: Db, id: string) => db.get<Row>(QUERIES.get, id);
@@ -148,6 +214,53 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
       }
     },
 
+    search: (query, limit = 50) =>
+      read([], (db) => {
+        let found;
+        try {
+          found = withIndex(db, () => lookUp(db, query, limit, () => currentTitles(db)));
+        } catch (error) {
+          if (error instanceof NoIndex) throw new QuillError("Search doesn't work, because its index is damaged and can't be made again here.", "Your notes are fine. quill find <text> still finds exact text.");
+          throw error;
+        }
+        const highlight = highlighter(query);
+        const hits: Hit[] = [];
+        for (const one of found) {
+          const row = db.get<Row>(`SELECT ${WHOLE} WHERE trashed_at IS NULL AND notes.seq = ?`, one.seq);
+          if (row) hits.push(highlight(summary(row), row.body, one));
+        }
+        return hits;
+      }),
+
+    *containing(text) {
+      const wanted = text.toLowerCase();
+      const has = (note: Note) => [note.title, note.body, ...note.tags].some((field) => field.toLowerCase().includes(wanted));
+      const seqs = read([], (db) => {
+        try {
+          return withIndex(db, () => mayContain(db, wanted));
+        } catch (error) {
+          // Reading every note needs no index.
+          if (error instanceof NoIndex) return undefined;
+          throw error;
+        }
+      });
+      try {
+        const rows = !db ? [] : seqs ? db.each<Row>(QUERIES.some, JSON.stringify(seqs)) : db.each<Row>(QUERIES.each);
+        for (const row of rows) {
+          const note = whole(row);
+          if (has(note)) yield note;
+        }
+      } catch (error) {
+        throw explain(error, dir);
+      }
+    },
+
+    notice() {
+      const said = notice;
+      notice = undefined;
+      return said;
+    },
+
     create: (input) => write((db) => create(db, input)),
 
     update: (id, revision, changes) =>
@@ -163,9 +276,9 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
     remove(id) {
       if (!read(false, (db) => find(db, id) !== undefined)) return false;
       return write((db) => {
-        const row = db.get<{ seq: number }>("SELECT seq FROM notes WHERE id = ?", id);
+        const row = db.get<Text & { seq: number }>("SELECT seq, title, body FROM notes JOIN bodies ON note_seq = seq WHERE id = ?", id);
         if (!row) return false;
-        unindex(db, row.seq);
+        reindex(db, row.seq, row, undefined);
         db.run("DELETE FROM notes WHERE seq = ?", row.seq);
         dropUnusedTags(db);
         return true;
@@ -174,7 +287,8 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
 
     import: (notes) =>
       write((db) => {
-        for (const note of notes) insert(db, note);
+        const known = new Set<string>();
+        for (const note of notes) insert(db, note, known);
       }),
 
     close() {
@@ -192,24 +306,24 @@ export function stored(db: Db, id: string): { seq: number; note: Note } | undefi
 
 /** Changes the title, text, tags and time of the last edit. Call it in a transaction. */
 export function replace(db: Db, seq: number, note: Note): void {
-  unindex(db, seq);
+  const before = db.get<Text>("SELECT title, body FROM notes JOIN bodies ON note_seq = seq WHERE seq = ?", seq);
   db.run("UPDATE notes SET title = ?, updated_at = ?, revision = revision + 1 WHERE seq = ?", note.title, note.updatedAt, seq);
   db.run("UPDATE bodies SET body = ? WHERE note_seq = ?", note.body, seq);
   db.run("DELETE FROM note_tags WHERE note_seq = ?", seq);
   addTags(db, seq, note.tags);
   dropUnusedTags(db);
-  index(db, seq);
+  reindex(db, seq, before, note);
 }
 
-/** Adds a whole note as it is. Call it in a transaction. */
-export function insert(db: Db, note: Note): void {
+/** Adds a whole note as it is. Call it in a transaction, and with one `known` for many notes (see reindex). */
+export function insert(db: Db, note: Note, known?: Set<string>): void {
   const { seq } = db.get<{ seq: number }>(
     "INSERT INTO notes (id, title, created_at, updated_at) VALUES (?, ?, ?, ?) RETURNING seq",
     note.id, note.title, note.createdAt, note.updatedAt,
   )!;
   db.run("INSERT INTO bodies (note_seq, body) VALUES (?, ?)", seq, note.body);
   addTags(db, seq, note.tags);
-  index(db, seq);
+  reindex(db, seq, undefined, note, known);
 }
 
 function addTags(db: Db, seq: number, tags: readonly string[]): void {
@@ -221,11 +335,3 @@ function addTags(db: Db, seq: number, tags: readonly string[]): void {
 
 const dropUnusedTags = (db: Db) =>
   db.run("DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM note_tags WHERE tag_seq = tags.seq)");
-
-/** Adds the note's current title and text to the search index. Call it after changing them. */
-const index = (db: Db, seq: Value) =>
-  db.run("INSERT INTO search (rowid, title, body) SELECT rowid, title, body FROM search_text WHERE rowid = ?", seq);
-
-/** Takes the note out of the search index. It needs the text that was indexed, so call it before any change. */
-const unindex = (db: Db, seq: Value) =>
-  db.run("INSERT INTO search (search, rowid, title, body) SELECT 'delete', rowid, title, body FROM search_text WHERE rowid = ?", seq);

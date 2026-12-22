@@ -1,16 +1,8 @@
 import { UsageError } from "../errors.js";
-import type { Note, NoteSummary } from "../note.js";
+import type { NoteSummary } from "../note.js";
 import type { Command } from "./command.js";
 import { jsonOption, printJsonArray, printRows, withJson } from "./notes-output.js";
 import { parseArgs } from "./parse.js";
-
-/** Exact, case-insensitive substring match across title, body and tags. */
-const contains = (note: Note, text: string) =>
-  [note.title, note.body, ...note.tags].some((field) => field.toLowerCase().includes(text));
-
-function* matching(notes: Iterable<Note>, text: string): Generator<Note> {
-  for (const note of notes) if (contains(note, text)) yield note;
-}
 
 export const findCommand: Command = {
   name: "find",
@@ -27,7 +19,7 @@ export const findCommand: Command = {
     const text = parsed._.map(String).join(" ").trim();
     if (!text) throw new UsageError("What should quill look for?", "Give some text, e.g. quill find milk");
 
-    const matches = matching((await ctx.store()).each(), text.toLowerCase());
+    const matches = (await ctx.store()).containing(text);
     if (parsed.json) {
       await printJsonArray(ctx.stdout, matches);
       return 0;
