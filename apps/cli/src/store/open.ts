@@ -1,0 +1,167 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { isPermissionError } from "../config.js";
+import { QuillError } from "../errors.js";
+import { Db, failureOf } from "./driver.js";
+import { APPLICATION_ID, STEPS, type Step } from "./schema.js";
+
+export const DB_FILE = "notes.db";
+const JSON_FILE_0_2 = "notes.json";
+
+/** How long a write waits for another program's write to finish. */
+const WAIT_MS = 5_000;
+
+/**
+ * Opens the notes database in `dir`, or returns undefined when there isn't one.
+ * `create` makes it (and the folder). An older database is copied, then
+ * upgraded. A folder still holding 0.2 notes is refused and left as it is.
+ */
+export function openDatabase(dir: string, create: boolean, steps: readonly Step[] = STEPS): Db | undefined {
+  const path = join(dir, DB_FILE);
+  if (existsSync(join(dir, JSON_FILE_0_2))) throw notMoved(join(dir, JSON_FILE_0_2));
+  // An empty file is what a program stopped before its first write leaves.
+  const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+  if (size === 0 && !create) return undefined;
+  let db: Db | undefined;
+  try {
+    if (create) mkdirSync(dir, { recursive: true });
+    db = connect(path, size === 0 ? "create" : "write");
+    prepare(db, path, steps);
+    return db;
+  } catch (error) {
+    db?.close();
+    throw explain(error, dir);
+  }
+}
+
+/** A connection that can write or, where the disk doesn't allow it, one that can only read. */
+function connect(path: string, mode: "create" | "write"): Db {
+  try {
+    const db = new Db(path, mode);
+    try {
+      db.exec(`PRAGMA busy_timeout = ${WAIT_MS}`);
+      db.get("SELECT count(*) FROM sqlite_schema");
+      return db;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  } catch (error) {
+    if (mode === "create" || failureOf(error) !== "not-writable") throw error;
+    // In a read-only folder SQLite can't make the files WAL shares between programs.
+    // With no -wal beside it the database file is complete, and nothing can change it.
+    const wal = statSync(`${path}-wal`, { throwIfNoEntry: false })?.size ?? 0;
+    return new Db(path, wal > 0 ? "read" : "immutable");
+  }
+}
+
+const versionOf = (db: Db) => db.get<{ user_version: number }>("PRAGMA user_version")!.user_version;
+
+function prepare(db: Db, path: string, steps: readonly Step[]): void {
+  const newest = steps.at(-1)!.version;
+  const version = versionOf(db);
+  const ours = db.get<{ application_id: number }>("PRAGMA application_id")!.application_id === APPLICATION_ID;
+  if (!ours) {
+    // 0.2 set version 1, but also read a table without one.
+    if (db.get("SELECT 1 FROM sqlite_schema WHERE name = 'notes'") && version <= 1) throw notMoved(path);
+    if (version > 0 || db.get("SELECT 1 FROM sqlite_schema")) {
+      throw new QuillError(`${path} wasn't made by quill.`, "Move it away, or pick another folder with quill config --dir <folder>.");
+    }
+  }
+  if (version > newest) {
+    throw new QuillError(`${path} was written by a newer version of quill.`, "Update quill with npm install -g quillnote.");
+  }
+  // WAL lets the app and the command line read while the other writes. FULL makes a
+  // saved note survive a power cut, not only a crash of quill.
+  if (!ours) useWal(db);
+  db.exec("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
+  if (version < newest) upgrade(db, path, steps);
+}
+
+/** SQLite doesn't wait for a lock when two programs switch a new file to WAL at once, so try again until it's done. */
+function useWal(db: Db): void {
+  for (const end = Date.now() + WAIT_MS; ; ) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL");
+      return;
+    } catch (error) {
+      if (failureOf(error) !== "busy" || Date.now() > end) throw error;
+      Bun.sleepSync(5);
+    }
+  }
+}
+
+/** Runs the missing steps in one transaction, so stopping at any point leaves the old version. */
+function upgrade(db: Db, path: string, steps: readonly Step[]): void {
+  transaction(db, () => {
+    // Read again now that no one else can write: another quill may have just done it.
+    const from = versionOf(db);
+    const missing = steps.filter((step) => step.version > from);
+    if (missing.length === 0) return;
+    if (from > 0) copyBefore(path, from);
+    for (const step of missing) db.exec(step.sql);
+    db.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = ${missing.at(-1)!.version};`);
+  });
+}
+
+/**
+ * Copies the database to notes.db.v<version>.bak. The upgrade holds the write
+ * lock meanwhile, so the copy is exactly what gets upgraded.
+ */
+function copyBefore(path: string, version: number): void {
+  let copy = `${path}.v${version}.bak`;
+  for (let n = 2; existsSync(copy); n++) copy = `${path}.v${version}.bak.${n}`;
+  const temp = `${copy}.${randomBytes(4).toString("hex")}.tmp`;
+  const reader = new Db(path, "read");
+  try {
+    reader.run("VACUUM INTO ?", temp);
+    renameSync(temp, copy);
+  } finally {
+    reader.close();
+    rmSync(temp, { force: true });
+  }
+}
+
+/** Runs `work` in a transaction that takes the write lock first, so what it reads can't change before it writes. */
+export function transaction<T>(db: Db, work: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // A full disk makes SQLite roll back by itself.
+    }
+    throw error;
+  }
+}
+
+function notMoved(file: string): QuillError {
+  return new QuillError(
+    `${file} has notes from Quillnote 0.2, which this version can't open yet.`,
+    "Nothing was changed. Keep using them with npm install -g quillnote@0.2.",
+  );
+}
+
+/** Turns a storage failure into something the user can act on; anything else is returned as it is. */
+export function explain(error: unknown, dir: string): unknown {
+  const path = join(dir, DB_FILE);
+  const failure = failureOf(error);
+  if (failure === "not-writable" || isPermissionError(error)) {
+    return new QuillError(`Can't write to ${dir}.`, "Pick a folder you can write to with quill config --dir <folder>, or fix its permissions.");
+  }
+  if (failure === "full" || (error as NodeJS.ErrnoException).code === "ENOSPC") {
+    return new QuillError(`The disk with ${dirname(path)} is full, so nothing was saved.`, "Free some space, then try again. Your other notes are safe.");
+  }
+  if (failure === "damaged") {
+    return new QuillError(`${path} isn't a readable SQLite database.`, "Restore it from a backup, or move it away to start fresh.");
+  }
+  if (failure === "busy") {
+    return new QuillError(`Another program is still writing to ${path}.`, "Nothing was saved. Try again in a moment.");
+  }
+  return error;
+}
