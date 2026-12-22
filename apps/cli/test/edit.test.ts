@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fakeEditor } from "./edit-scenarios.js";
 import { quill, seed, tempDir } from "./helpers.js";
 import type { Note } from "../src/note.js";
+import { openNotes } from "../src/store/notes.js";
 import { note } from "./scenarios.js";
 import { terminal } from "./terminal.js";
 
@@ -32,10 +33,9 @@ describe("quill edit's temp file", () => {
     ["saved", fakeEditor("write"), 0],
     ["unchanged", fakeEditor("keep"), 0],
     ["editor failed", fakeEditor("fail"), 1],
-    ["malformed", fakeEditor("write"), 1],
-  ] as const)("is removed when the edit is %s", async (outcome, editor, code) => {
+  ] as const)("is removed when the edit is %s", async (_, editor, code) => {
     const { env, tmp } = await setup();
-    const text = outcome === "saved" ? "---\ntitle: New\ntags:\n---\n" : "no front-matter";
+    const text = "---\ntitle: New\ntags:\n---\n";
 
     const result = await quill(["edit", "k3f9a2"], { env: { ...env, EDITOR: editor, FAKE_EDITOR_TEXT: text } });
 
@@ -103,5 +103,69 @@ describe("a note that another program changes while it's open in the editor", ()
     await t.press("q");
     await t.result;
     expect(await bodies(notes)).toEqual({ k3f9a2: "theirs", new: "mine" });
+  });
+
+  it("keeps your text in a new note when the note was deleted", async () => {
+    const { env, notes, tmp } = await setup();
+    const editor = `"${process.execPath}" "${join(import.meta.dirname, "fixtures", "delete-note.ts")}" "${notes}" k3f9a2 && ${fakeEditor("write")}`;
+
+    const result = await quill(["edit", "k3f"], { env: { ...env, EDITOR: editor, FAKE_EDITOR_TEXT: mine } });
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(
+      /^  ✓ Saved (\w{6})  Groceries\n  k3f9a2 was deleted while you were editing\. Your text is in a new note, \1\.\n$/,
+    );
+    expect(await bodies(notes)).toEqual({ new: "mine" });
+    expect(await readdir(tmp)).toEqual([]);
+  });
+
+  it("opens in the notes view with the text it has now, not the text it had when it was selected", async () => {
+    const { env, notes, seen } = await setup();
+    const t = await terminal([], { env: { ...env, EDITOR: fakeEditor("write"), FAKE_EDITOR_TEXT: mine } });
+    await t.waitFor("› Groceries");
+    const other = openNotes(notes);
+    const { title, tags, revision } = other.get("k3f9a2")!;
+    other.update("k3f9a2", revision, { title, tags, body: "theirs" });
+    other.close();
+
+    await t.press("e");
+    await t.waitFor("✓ Saved k3f9a2");
+    expect(await readFile(seen, "utf8")).toContain("theirs");
+    await t.press("q");
+    await t.result;
+    expect(await bodies(notes)).toEqual({ k3f9a2: "mine" });
+  });
+});
+
+describe("text that can't be saved after the editor closes", () => {
+  /** The file the last line of an error says the text is in. */
+  const kept = async (stderr: string) => {
+    const path = /Your text is in (.+)\.\n$/.exec(stderr)?.[1];
+    expect(path, stderr).toBeDefined();
+    return readFile(path!, "utf8");
+  };
+
+  it.each([
+    ["the front-matter is gone", "Groceries\n\n- milk\n- a long afternoon's work\n"],
+    ["the title is too long", `---\ntitle: ${"x".repeat(201)}\ntags:\n---\n\na long afternoon's work\n`],
+  ])("stays in its file, and the error says where, when %s", async (_, text) => {
+    const { env, tmp } = await setup();
+    const result = await quill(["edit", "k3f9a2"], { env: { ...env, EDITOR: fakeEditor("write"), FAKE_EDITOR_TEXT: text } });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr.split("\n")).toHaveLength(3);
+    expect(await kept(result.stderr)).toBe(text);
+    expect(await readdir(tmp)).toHaveLength(1);
+  });
+
+  it("stays in its file when the notes can't be written any more", async () => {
+    const { env, notes } = await setup();
+    const text = "---\ntitle: Groceries\ntags:\n---\n\na long afternoon's work\n";
+    const editor = `"${process.execPath}" "${join(import.meta.dirname, "fixtures", "upgrade-tables.ts")}" "${notes}" && ${fakeEditor("write")}`;
+    const result = await quill(["edit", "k3f9a2"], { env: { ...env, EDITOR: editor, FAKE_EDITOR_TEXT: text } });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("was written by a newer version of quill");
+    expect(await kept(result.stderr)).toBe(text);
   });
 });

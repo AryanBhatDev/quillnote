@@ -130,13 +130,18 @@ describe("a read-only folder", () => {
 
   it("can be read, and every change is a two-line error", async () => {
     const dir = await tempDir();
-    const env = { NOTE_DIR: dir, EDITOR: fakeEditor("write"), FAKE_EDITOR_TEXT: "---\ntitle: New\ntags:\n---\n" };
+    const env = { NOTE_DIR: dir, TMPDIR: await tempDir(), EDITOR: fakeEditor("write"), FAKE_EDITOR_TEXT: "---\ntitle: New\ntags:\n---\n" };
     const kept = note({ id: "aaaaa1", title: "Kept", body: "text" });
     seed(dir, [kept]);
     await locked(dir, async () => {
-      for (const args of [["new", "Hello"], ["rm", "aaaaa1", "--yes"], ["edit", "aaaaa1"]]) {
+      for (const args of [["new", "Hello"], ["rm", "aaaaa1", "--yes"]]) {
         expect(await quill(args, { env }), args[0]).toEqual({ code: 1, stdout: "", stderr: cantWrite(dir) });
       }
+      const edit = await quill(["edit", "aaaaa1"], { env });
+      expect(edit.code).toBe(1);
+      expect(edit.stderr.startsWith(cantWrite(dir).trimEnd())).toBe(true);
+      const file = /Your text is in (.+)\.\n$/.exec(edit.stderr)?.[1] ?? "";
+      expect(await readFile(file, "utf8")).toBe(env.FAKE_EDITOR_TEXT);
       expect(await listed(dir)).toEqual([kept]);
     });
   });

@@ -56,7 +56,7 @@ export async function quill(args: string[], options: QuillOptions = {}): Promise
   const stderr = collect();
   const code = await run({
     argv: args,
-    env: { HOME: home, XDG_CONFIG_HOME: join(home, ".config"), ...options.env },
+    env: { HOME: home, XDG_CONFIG_HOME: join(home, ".config"), TMPDIR: home, ...options.env },
     stdin,
     stdout: stdout.stream,
     stderr: stderr.stream,

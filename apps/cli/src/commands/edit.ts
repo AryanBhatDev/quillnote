@@ -18,7 +18,8 @@ export const editCommand: Command = {
     const note = openNote(store, idArgument("edit", parsed._));
     const result = await editAndSave(store, note, { env: ctx.env });
     if (result.changed) ctx.stdout.success(`Saved ${result.note.id}  ${result.note.title}`);
-    if (result.conflict) ctx.stdout.line(`${note.id} changed while you were editing. It was left as it is, and your text is in ${result.note.id}.`);
+    if (result.conflict === "deleted") ctx.stdout.line(`${note.id} was deleted while you were editing. Your text is in a new note, ${result.note.id}.`);
+    if (result.conflict === "changed") ctx.stdout.line(`${note.id} changed while you were editing. It was left as it is, and your text is in ${result.note.id}.`);
     if (!result.changed) ctx.stdout.line(`No changes to ${note.id}; nothing saved.`);
     return 0;
   },

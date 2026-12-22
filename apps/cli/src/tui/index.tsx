@@ -48,7 +48,7 @@ export async function browse(ctx: Context): Promise<number> {
       const result = await editAndSave(store, exit.note, { env: ctx.env, ...handOver(ctx.stdin) });
       select = result.note.id;
       feedback = result.conflict
-        ? { state: "info", text: `${exit.note.id} changed while you were editing, so your text is in a new note, ${select}.` }
+        ? { state: "info", text: `${exit.note.id} ${result.conflict === "deleted" ? "was deleted" : "changed"} while you were editing, so your text is in a new note, ${select}.` }
         : result.changed
         ? { state: "success", text: `Saved ${result.note.id}  ${truncate(result.note.title, MAX_TITLE)}` }
         : { state: "info", text: `No changes to ${exit.note.id}; nothing saved.` };

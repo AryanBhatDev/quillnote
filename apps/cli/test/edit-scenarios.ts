@@ -82,9 +82,7 @@ export const editScenarios: Scenario[] = [
     env: { EDITOR: fakeEditor("write"), FAKE_EDITOR_TEXT: "Groceries\n\n- milk\n" },
     code: 1,
     stdout: "",
-    stderr:
-      "  ✗ The note's front-matter is missing.\n" +
-      "    Nothing was saved; the note is as it was. Keep the --- lines with title: and tags: between them at the top.\n",
+    stderr: /^  ✗ The note's front-matter is missing\.\n    Nothing was saved; the note is as it was\. Keep the --- lines with title: and tags: between them at the top\. Your text is in .+k3f9a2\.md\.\n$/,
     then: untouched(groceries),
   },
   {
@@ -93,9 +91,7 @@ export const editScenarios: Scenario[] = [
     argv: ["edit", "k3f9a2"],
     env: { EDITOR: fakeEditor("write"), FAKE_EDITOR_TEXT: "---\ntitle: Groceries\ndue: friday\n---\nbody\n" },
     code: 1,
-    stderr:
-      '  ✗ The front-matter line "due: friday" isn\'t title: or tags:.\n' +
-      "    Nothing was saved; the note is as it was. Only title: and tags: go between the --- lines.\n",
+    stderr: /^  ✗ The front-matter line "due: friday" isn't title: or tags:\.\n    Nothing was saved; the note is as it was\. Only title: and tags: go between the --- lines\. Your text is in .+k3f9a2\.md\.\n$/,
     then: untouched(groceries),
   },
   {
@@ -104,9 +100,7 @@ export const editScenarios: Scenario[] = [
     argv: ["edit", "k3f9a2"],
     env: { EDITOR: fakeEditor("write"), FAKE_EDITOR_TEXT: "---\ntitle:\ntags: home\n---\nbody\n" },
     code: 1,
-    stderr:
-      "  ✗ The note's title is empty.\n" +
-      "    Nothing was saved; the note is as it was. Give it a title: line between the --- lines.\n",
+    stderr: /^  ✗ The note's title is empty\.\n    Nothing was saved; the note is as it was\. Give it a title: line between the --- lines\. Your text is in .+k3f9a2\.md\.\n$/,
     then: untouched(groceries),
   },
   {

@@ -30,32 +30,33 @@ export interface EditResult {
   note: Note;
   /** False when the file came back unchanged: nothing was saved and `updatedAt` is untouched. */
   changed: boolean;
-  /** True when the note had changed meanwhile: it was left alone, and `note` is a new one with the edited text. */
-  conflict: boolean;
+  /** What another program did to the note meanwhile. If anything, `note` is a new one with the edited text. */
+  conflict?: "changed" | "deleted";
 }
 
 /**
  * Opens `note` in the editor and saves the result through `store`, but only if
- * something changed. Throws a QuillError (note untouched) when the editor fails
- * or the front-matter can't be read. The temp file is removed in every case.
+ * something changed. Throws a QuillError (note untouched) when the editor fails,
+ * the front-matter can't be read or the save fails. The temp file is removed,
+ * unless it has changes that couldn't be saved: then the error says where it is.
  */
 export async function editAndSave(store: Notes, note: OpenNote, options: EditorOptions): Promise<EditResult> {
-  const changes = await editInEditor(note, options);
-  if (!changes) return { note, changed: false, conflict: false };
-  const saved = store.update(note.id, note.revision, changes);
-  if (!saved) {
-    throw new QuillError(`The note ${note.id} was deleted while it was open.`, "Your edits weren't saved.");
-  }
-  return { ...saved, changed: true };
+  return editInEditor(note, options, (changes) => {
+    if (!changes) return { note, changed: false };
+    const saved = store.update(note.id, note.revision, changes);
+    if (!saved) return { note: store.create(changes), changed: true, conflict: "deleted" };
+    return { note: saved.note, changed: true, ...(saved.conflict ? { conflict: "changed" } : {}) };
+  });
 }
 
-/** Opens `note` in the editor. Resolves to the new fields, or undefined when nothing changed. */
-export async function editInEditor(note: Note, options: EditorOptions): Promise<NoteChanges | undefined> {
+/** Opens `note` in the editor and gives `save` the new fields, or undefined when nothing changed. */
+async function editInEditor<T>(note: Note, options: EditorOptions, save: (changes?: NoteChanges) => T): Promise<T> {
   const platform = options.platform ?? process.platform;
   const original = toEditorText(note);
   const dir = await mkdtemp(join(options.env.TMPDIR || tmpdir(), "quill-"));
+  const file = join(dir, `${note.id}.md`);
+  let keep = false;
   try {
-    const file = join(dir, `${note.id}.md`);
     await writeFile(file, original, "utf8");
 
     const editor = pickEditor(options.env, platform);
@@ -69,16 +70,32 @@ export async function editInEditor(note: Note, options: EditorOptions): Promise<
     checkExit(exit, editor);
 
     const text = await readFile(file, "utf8");
-    if (text === original) return undefined;
+    if (text === original) return save();
     const changes = parseEditorText(text);
     const same =
       changes.title === note.title &&
       changes.body === note.body &&
       normaliseTags(changes.tags).join("\n") === note.tags.join("\n");
-    return same ? undefined : changes;
+    return save(same ? undefined : changes);
+  } catch (error) {
+    keep = await hasChanges(file, original);
+    throw keep ? withFile(error, file) : error;
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    if (!keep) await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** Whether the editor wrote something worth keeping. */
+const hasChanges = (file: string, original: string) =>
+  readFile(file, "utf8").then((text) => text !== original && text.trim() !== "", () => false);
+
+/** `error`, also saying where the text that wasn't saved is. */
+function withFile(error: unknown, file: string): QuillError {
+  const known = error instanceof QuillError;
+  const message = known ? error.message : `Something went wrong: ${error instanceof Error ? error.message : String(error)}`;
+  const wrapped = new QuillError(message, `${known ? error.hint : "The note is as it was."} Your text is in ${file}.`, known ? error.details : []);
+  if (error instanceof Error && error.stack) wrapped.stack = error.stack;
+  return wrapped;
 }
 
 interface Editor {
