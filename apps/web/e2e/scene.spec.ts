@@ -242,6 +242,72 @@ test("leaving and coming back into view in one report doesn't leave the loop pau
   await expectMoving(scene(page).canvas);
 });
 
+/** Records whether the hero is ever empty: no poster, and nothing drawn on the canvas. */
+async function watchForBlank(page: Page) {
+  await page.evaluate(() => {
+    const seen = window as unknown as { blankFrames: number };
+    seen.blankFrames = 0;
+    const probe = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+    const shows = (layer?: Element) => {
+      if (!layer) return false;
+      const { opacity, visibility } = getComputedStyle(layer);
+      return visibility !== "hidden" && Number(opacity) > 0.05;
+    };
+    const look = () => {
+      const [poster, scene] = document.querySelectorAll(".scene-frame .scene-layer");
+      const canvas = scene?.querySelector("canvas");
+      probe?.clearRect(0, 0, 1, 1);
+      if (canvas?.width && canvas.height) probe?.drawImage(canvas, canvas.width >> 1, canvas.height >> 1, 1, 1, 0, 0, 1, 1);
+      const drawn = (probe?.getImageData(0, 0, 1, 1).data[3] ?? 0) > 0;
+      if (!shows(poster) && !(shows(scene) && drawn)) seen.blankFrames += 1;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  return () => page.evaluate(() => (window as unknown as { blankFrames: number }).blankFrames);
+}
+
+test("crossing to the other artboard shows the placeholder until it is drawn", async ({ page }, testInfo) => {
+  await page.goto("/");
+  await waitForLive(page);
+  const blankFrames = await watchForBlank(page);
+  const phone = testInfo.project.name.startsWith("phone");
+  await page.setViewportSize({ width: phone ? 1000 : 700, height: 900 });
+  await expect(scene(page).img).toHaveAttribute("data-artboard", phone ? "Hero Desktop" : "Hero Phone");
+  await waitForLive(page);
+  expect(await blankFrames()).toBe(0);
+  await expect.poll(() => page.workers().length).toBe(1);
+});
+
+test("if the worker breaks while the scene plays, the placeholder covers until the page draws it", async ({ page }) => {
+  await page.goto("/");
+  await waitForLive(page);
+  const blankFrames = await watchForBlank(page);
+  await page.workers()[0]?.evaluate(() => {
+    setTimeout(() => {
+      throw new Error("broken");
+    });
+  });
+  await expect.poll(() => page.workers().length).toBe(0);
+  await waitForLive(page);
+  expect(await blankFrames()).toBe(0);
+  await expectMoving(scene(page).canvas);
+});
+
+test("if drawing breaks on the page too, the placeholder returns", async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, "OffscreenCanvas"));
+  await page.goto("/");
+  await waitForLive(page);
+  await page.evaluate(() => {
+    CanvasRenderingContext2D.prototype.save = () => {
+      throw new Error("broken");
+    };
+  });
+  await expect(page.locator(".scene-frame")).toHaveAttribute("data-scene-state", "failed");
+  await expect(scene(page).poster).toHaveCount(1);
+  await expect(page.locator("h1")).toBeVisible();
+});
+
 for (const [reason, breakWorker] of [
   ["can't draw from a worker", () => Reflect.deleteProperty(window, "OffscreenCanvas")],
   [

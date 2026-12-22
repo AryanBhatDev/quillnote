@@ -14,7 +14,7 @@ export type SceneInputs = {
 export type SceneEvents = {
   /** The first correct frame is drawn. */
   onLive: () => void;
-  /** The runtime, the file or its view model couldn't load; nothing will be drawn. */
+  /** The runtime, the file or its view model couldn't load, or drawing broke; nothing more will be drawn. */
   onFail: () => void;
 };
 
@@ -72,6 +72,26 @@ export function drawScene(
 
     const draw = (time: number) => {
       frame = 0;
+      try {
+        drawFrame(time);
+      } catch {
+        return onFail();
+      }
+      if (owed > 0) owed -= 1;
+      if (!live && owed === 0) {
+        live = true;
+        onLive();
+      }
+      schedule();
+    };
+
+    const drawFrame = (time: number) => {
+      // Setting a canvas's size clears it, so only when it changed, and only just before drawing.
+      if (canvas.width !== inputs.width || canvas.height !== inputs.height) {
+        canvas.width = inputs.width;
+        canvas.height = inputs.height;
+        resized = true;
+      }
       machine.advanceAndApply(last === undefined ? 0 : (time - last) / 1000);
       last = time;
       if (artboard.didChange() || resized) {
@@ -85,12 +105,6 @@ export function drawScene(
         renderer.flush();
       }
       rive.resolveAnimationFrame();
-      if (owed > 0) owed -= 1;
-      if (!live && owed === 0) {
-        live = true;
-        onLive();
-      }
-      schedule();
     };
 
     const schedule = () => {
@@ -104,12 +118,6 @@ export function drawScene(
       play.value = true;
       reduced.value = inputs.reduced;
       dark.value = inputs.dark;
-      // Setting a canvas's size clears it, so only when it changed.
-      if (canvas.width !== inputs.width || canvas.height !== inputs.height) {
-        canvas.width = inputs.width;
-        canvas.height = inputs.height;
-        resized = true;
-      }
       owed = FRAMES_AFTER_CHANGE;
       schedule();
     };
@@ -132,7 +140,11 @@ export function drawScene(
     },
     stop() {
       stopped = true;
-      release();
+      try {
+        release();
+      } catch {
+        // A runtime that broke while drawing can't clean up either.
+      }
     },
   };
 }

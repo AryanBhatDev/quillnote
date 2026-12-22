@@ -5,7 +5,11 @@ import type { drawScene, SceneEvents, SceneInputs } from "@/lib/scene/draw-scene
 import type { HeroArtboard } from "@/lib/scene/hero-scene";
 import type { FromSceneWorker, ToSceneWorker } from "@/lib/scene/scene.worker";
 
-type Props = Omit<SceneInputs, "width" | "height"> & SceneEvents & { artboard: HeroArtboard };
+type Props = Omit<SceneInputs, "width" | "height"> & SceneEvents & {
+  artboard: HeroArtboard;
+  /** The worker failed, perhaps after it was live: the canvas is blank until the page has drawn on a new one. */
+  onRestart: () => void;
+};
 type StartScene = (...args: Parameters<typeof drawScene>) => ReturnType<typeof drawScene>;
 
 function canDrawInWorker(): boolean {
@@ -84,13 +88,13 @@ const startOnPage: StartScene = (canvas, artboard, inputs, events) => {
 };
 
 /** The hero scene's canvas, drawn by a worker, or by the page if that isn't possible or fails. */
-export default function SceneCanvas({ artboard, reduced, dark, running, onLive, onFail }: Props) {
+export default function SceneCanvas({ artboard, reduced, dark, running, onLive, onRestart, onFail }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [inWorker, setInWorker] = useState(canDrawInWorker);
   const inputs = useRef<SceneInputs>({ reduced, dark, running, width: 0, height: 0 });
   const scene = useRef<ReturnType<StartScene> | undefined>(undefined);
-  const events = useRef({ onLive, onFail });
-  events.current = { onLive, onFail };
+  const events = useRef({ onLive, onRestart, onFail });
+  events.current = { onLive, onRestart, onFail };
 
   useEffect(() => {
     const el = host.current;
@@ -113,7 +117,11 @@ export default function SceneCanvas({ artboard, reduced, dark, running, onLive, 
       const start = inWorker ? startInWorker : startOnPage;
       scene.current = start(canvas, artboard, inputs.current, {
         onLive: () => events.current.onLive(),
-        onFail: () => (inWorker ? setInWorker(false) : events.current.onFail()),
+        onFail: () => {
+          if (!inWorker) return events.current.onFail();
+          events.current.onRestart();
+          setInWorker(false);
+        },
       });
     };
     // Reports once on observe, which starts the scene.

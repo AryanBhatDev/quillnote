@@ -104,6 +104,13 @@ export function HeroScene() {
     return () => observer.disconnect();
   }, []);
 
+  // Each artboard has its own canvas, so the poster covers the change to a new one.
+  const [drawnArtboard, setDrawnArtboard] = useState(artboard);
+  if (artboard !== drawnArtboard) {
+    setDrawnArtboard(artboard);
+    if (state === "live") setState("poster");
+  }
+
   const live = state === "live";
   const running = sceneShouldRun({ hidden, offscreen, paused, reduced });
   const fail = () => setState("failed");
@@ -135,6 +142,7 @@ export function HeroScene() {
                 dark={dark}
                 running={running}
                 onLive={() => setState("live")}
+                onRestart={() => setState("poster")}
                 onFail={fail}
               />
             </SceneBoundary>

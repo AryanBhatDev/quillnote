@@ -545,6 +545,10 @@
     opacity: 0;
     visibility: hidden;
   }
+  /* The poster returns at once: when it's needed again, the canvas is already blank. */
+  .scene-layer:not(:has(canvas))[data-hidden="false"] {
+    transition-duration: 0s;
+  }
   /* The canvas must keep rendering while it fades in. */
   .scene-layer:has(canvas)[data-hidden="true"] {
     visibility: visible;
