@@ -59,7 +59,7 @@ export class Terminal {
 
   screen(): Screen {
     const buffer = this.#screen.buffer.active;
-    return Array.from({ length: this.#screen.rows }, (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "");
+    return Array.from({ length: this.#screen.rows }, (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true, 0, this.#screen.cols) ?? "");
   }
 
   /** Waits until `done` accepts the screen. Resolves to the arrival time of the output that made it so. */

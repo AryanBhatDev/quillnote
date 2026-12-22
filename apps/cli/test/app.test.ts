@@ -1,3 +1,4 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TextAttributes } from "@opentui/core";
 import { describe, expect, it } from "vitest";
@@ -38,6 +39,9 @@ const quit = async (t: Awaited<ReturnType<typeof terminal>>) => {
   expect((await t.result).code).toBe(0);
 };
 
+/** What one pane says, with its wrapped lines joined. */
+const pane = (screen: string, index: number) => rows(screen).slice(2, -3).map((line) => line.split("│")[index]!.trim()).join(" ").replace(/\s+/g, " ");
+
 /** The frame is whole: panes side by side, every line between them unbroken, and nothing outside the terminal. */
 function expectWhole(screen: string, columns: number, height: number) {
   const lines = rows(screen);
@@ -68,10 +72,11 @@ describe("the app at each size", () => {
       ...many(60).slice(2),
     ];
     const { t } = await open(notes, { columns, rows: height, notebooks: { Work: ["n00001"], "Work/A notebook with a very long name": ["n00002"] } });
-    const screen = await t.waitFor("wrapped words");
+    const screen = await t.waitFor(/Note +\d+\/\d+/);
+    expect(screen).toContain("wrapped words");
     expectWhole(screen, columns, height);
     expect(rows(screen)[0]).toMatch(/Notebooks +1\/3 │ Notes +1\/60 │ Note +\d+\/\d+/);
-    expect(rows(screen)[2]).toMatch(/› All notes +60 │ › A title much.*… .* │ n00001 · 2025-12-31 23:59 · #work/);
+    expect(rows(screen)[2]).toMatch(/› All notes +60 │ › A title much.*… .* │ n00001 · 2025-12-31.* · #/);
     for (const hint of ["n new", "e edit", "d delete", "y copy", "/ search", "↑↓ move", "tab next pane", "q quit"]) expect(screen).toContain(hint);
     await quit(t);
   });
@@ -201,9 +206,16 @@ describe("the 0.2 list keys", () => {
   });
 
   it("n saves a new note, y copies, d asks and deletes", async () => {
-    const { t, dir } = await open(many(2));
+    // Stand-ins for the clipboard tools, so the test never touches the real one.
+    const bin = await tempDir();
+    for (const tool of ["pbcopy", "xclip", "xsel", "wl-copy"]) await writeFile(join(bin, tool), `#!/bin/sh\n/bin/cat > '${bin}/copied'\n`, { mode: 0o755 });
+    const { t, dir } = await open(many(2), { env: { PATH: bin, WAYLAND_DISPLAY: "w", DISPLAY: ":0" } });
+    await t.press("y");
+    await t.waitFor("✓ Copied n00001  Title 1");
+    expect(await readFile(join(bin, "copied"), "utf8")).toBe("Text of 1");
+    await t.waitFor("q quit");
     await t.press("n");
-    await t.waitFor("Title");
+    await t.waitFor("Enter next");
     await t.press("Milk", KEY.enter);
     await t.waitFor("Body");
     await t.press("two pints", KEY.enter);
@@ -228,7 +240,7 @@ describe("the 0.2 list keys", () => {
   it("backing out of a new note changes nothing and comes back to the app", async () => {
     const { t, dir } = await open(many(2));
     await t.press("n");
-    await t.waitFor("Title");
+    await t.waitFor("Enter next");
     await t.press(KEY.ctrlC);
     await t.waitFor("Nothing saved.");
     await t.waitFor("q quit");
@@ -237,12 +249,14 @@ describe("the 0.2 list keys", () => {
   });
 
   it("e opens the editor and saves what it wrote", async () => {
-    const editor = `${process.execPath} ${join(import.meta.dirname, "fixtures/fake-editor.mjs")} edit`;
+    const editor = join(await tempDir(), "editor");
+    await writeFile(editor, `#!/bin/sh\nprintf -- '---\\ntitle: Edited\\n---\\n\\nnew text\\n' > "$1"\n`, { mode: 0o755 });
     const { t, dir } = await open(many(2), { env: { EDITOR: editor, PATH: process.env.PATH } });
-    const before = saved(dir)[0]!.body;
-    await t.press("e");
-    await t.waitFor(/Saved|No changes/);
-    if (t.screen().includes("Saved")) expect(saved(dir)[0]!.body).not.toBe(before);
+    await t.press("j", "e");
+    await t.waitFor("✓ Saved n00002  Edited");
+    expect(t.screen()).toContain("› Edited");
+    expect(t.screen()).toContain("new text");
+    expect(saved(dir).map((n) => [n.title, n.body])).toEqual([["Edited", "new text"], ["Title 1", "Text of 1"]]);
     await t.waitFor("q quit");
     await quit(t);
   });
@@ -257,12 +271,10 @@ describe("the 0.2 list keys", () => {
 describe("empty states", () => {
   it.each(SIZES)("%i×%i: with no notes, each pane says what to do next, and only keys that work are shown", async (columns, height) => {
     const { t } = await open([], { columns, rows: height });
-    const words = t.screen().replace(/\s+/g, " ");
-    expect(words).toContain("No notes yet.");
-    expect(words).toContain("Press n to write one.");
-    expect(words).toContain("No notebooks yet.");
-    expect(words).toContain("No note to show.");
-    expect(words).not.toContain("e edit");
+    expect(pane(t.screen(), 0)).toContain("No notebooks yet. Press tab to go to your notes.");
+    expect(pane(t.screen(), 1)).toContain("No notes yet. Press n to write one.");
+    expect(pane(t.screen(), 2)).toContain("No note to show. The note you select in the list opens here.");
+    expect(t.screen()).not.toContain("e edit");
     expectWhole(t.screen(), columns, height);
     await t.press("e");
     await t.waitFor("No note is selected.");
@@ -271,7 +283,7 @@ describe("empty states", () => {
 
   it("a note without text says how to add some", async () => {
     const { t } = await open([note(1, { body: "" })]);
-    expect(t.screen().replace(/\s+/g, " ")).toContain("No body yet. Press e to edit.");
+    expect(pane(t.screen(), 2)).toContain("No body yet. Press e to edit.");
     await quit(t);
   });
 });

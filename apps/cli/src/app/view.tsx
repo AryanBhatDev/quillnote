@@ -14,13 +14,20 @@ import { NotesList } from "./notes-list.js";
 import { chunk, marked, styled, type Theme } from "./theme.js";
 
 /** The whole screen: pane names over a rule, the panes, a rule, and the footer. The rule is heavy where the keys go. */
-export function AppView({ app, theme }: { app: App; theme: Theme }) {
+export function AppView({ app, theme, onReady, onError }: { app: App; theme: Theme; onReady(): void; onError(error: unknown): void }) {
   useSyncExternalStore(app.subscribe, app.version);
   const { width: columns, height: rows } = useTerminalDimensions();
   useLayoutEffect(() => app.resize(columns, rows), [app, columns, rows]);
   useKeyboard((event) => {
-    if (press(app, keyName(event))) event.preventDefault();
+    try {
+      if (press(app, keyName(event))) event.preventDefault();
+    } catch (error) {
+      // OpenTUI would only log it.
+      onError(error);
+    }
   });
+  // After useKeyboard's own effect, so keys have somewhere to go.
+  useEffect(onReady, [onReady]);
   const { layout, focus } = app;
   return (
     <box flexDirection="column" paddingLeft={MARGIN} width="100%" height="100%" overflow="hidden">
@@ -165,11 +172,18 @@ const NoteText = memo(function NoteText({ app, opened, hit, scroll, width, heigh
     return () => void renderer.off("frame", measure);
   }, [app, renderer, body]);
   useLayoutEffect(() => {
-    if (text.current) text.current.scrollY = scroll;
-  }, [scroll, opened]);
+    if (!text.current) return;
+    text.current.scrollY = scroll;
+    // Once it has a size, new text wraps at once, and the position can be in the same frame.
+    if (text.current.width === width) app.measured(text.current.virtualLineCount);
+  }, [app, scroll, opened, width]);
 
   if (opened instanceof QuillError) return <Empty lines={[opened.message, opened.hint]} width={width} theme={theme} />;
-  const details = truncate([opened.id, formatDate(opened.updatedAt), ...opened.tags.map((tag) => `#${tag}`)].join(" · "), width);
+  const date = formatDate(opened.updatedAt);
+  const tags = opened.tags.map((tag) => `#${tag}`);
+  const whole = [opened.id, date, ...tags].join(" · ");
+  // When there isn't room for everything, the time goes first.
+  const details = displayWidth(whole) <= width ? whole : truncate([opened.id, date.slice(0, 10), ...tags].join(" · "), width);
   return (
     <box flexDirection="column" width={width} height={height}>
       <text width={width} height={1} flexShrink={0} wrapMode="none" content={styled(chunk(details, theme.dim))} />

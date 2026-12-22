@@ -86,9 +86,11 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
     cwd: options.cwd ?? home,
     openScreen: async (): Promise<Screen> => {
       const setup = await createTestRenderer({ width: size.columns, height: size.rows, exitOnCtrlC: false, consoleMode: "disabled", useMouse: false });
+      // Handing the terminal to a prompt needs it to have been set up, as createCliRenderer does.
+      await setup.renderer.setupTerminal();
       setup.renderer.on("frame", () => void frames++);
       app = setup;
-      return { renderer: setup.renderer, ended: new Promise(() => {}), close: () => setup.dispose() };
+      return { renderer: setup.renderer, ready() {}, ended: new Promise(() => {}), close: () => setup.dispose() };
     },
     render: (tree: ReactElement) => {
       const instance = render(tree);
@@ -105,7 +107,17 @@ export async function terminal(args: string[], options: TerminalOptions = {}): P
     },
   }).then((code) => ({ code, stdout: stdout.text(), stderr: stderr.text() }));
 
-  const screen = () => (appShown() ? app!.captureCharFrame() : (screens.at(-1)?.lastFrame() ?? ""));
+  let last = "";
+  const screen = () => {
+    if (!appShown()) return screens.at(-1)?.lastFrame() ?? "";
+    try {
+      last = app!.captureCharFrame();
+    } catch (error) {
+      // A frame is being drawn right now, so the last one is still what's shown.
+      if (!String(error).includes("OutputBusy")) throw error;
+    }
+    return last;
+  };
   const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
   return {

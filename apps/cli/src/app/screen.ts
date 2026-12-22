@@ -3,6 +3,8 @@ import type { CliRenderer } from "@opentui/core";
 /** The terminal while the app has it. */
 export interface Screen {
   renderer: CliRenderer;
+  /** Call it once the app listens for keys. The ones pressed while quill was starting are passed on now. */
+  ready(): void;
   /** Resolves to an exit code when a signal ends quill, and rejects when something in it broke. */
   ended: Promise<number>;
   /** Gives the terminal back as it was. Safe to call twice. */
@@ -12,10 +14,17 @@ export type OpenScreen = () => Promise<Screen>;
 
 const SIGNALS = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as const;
 
+/** What a terminal answers when OpenTUI asks what it can do. OpenTUI has read these already. */
+const REPLIES = /\x1b(?:[P_][^\x1b]*\x1b\\|\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[?>=]?[\d;:]*\$?[cRnuyt])/g;
+
 /** Opens the app's screen on the real terminal. */
 export const openScreen: OpenScreen = async () => {
   // Before anything slow, so a key pressed while starting isn't echoed or held for a whole line.
   process.stdin.setRawMode?.(true);
+  // OpenTUI drops what's pressed before anything listens to it.
+  const early: Buffer[] = [];
+  const keep = (data: Buffer | string) => void early.push(Buffer.from(data));
+  process.stdin.on("data", keep);
   const { createCliRenderer } = await import("@opentui/core");
   const { promise: ended, resolve, reject } = Promise.withResolvers<number>();
   ended.catch(() => {});
@@ -28,6 +37,8 @@ export const openScreen: OpenScreen = async () => {
     useMouse: false,
     maxFps: 120,
   }).catch((error: unknown) => {
+    process.stdin.off("data", keep);
+    process.stdin.pause();
     process.stdin.setRawMode?.(false);
     throw error;
   });
@@ -51,7 +62,13 @@ export const openScreen: OpenScreen = async () => {
   return {
     renderer,
     ended,
+    ready() {
+      process.stdin.off("data", keep);
+      const keys = Buffer.concat(early.splice(0)).toString().replace(REPLIES, "");
+      if (keys) process.stdin.emit("data", Buffer.from(keys));
+    },
     async close() {
+      process.stdin.off("data", keep);
       renderer.destroy();
       await renderer.closed.catch(() => {});
       for (const remove of handlers) remove();

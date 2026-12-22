@@ -68,7 +68,7 @@ await writeFile(
       last: "G",
       quit: "q",
       search: { open: "/", shows: "enter done", prompt: "/ ", close: "\x1b" },
-      typing: { open: "n", shows: "Title", close: "\x1b" },
+      typing: { open: "n", shows: "Enter next", close: "\x03" },
     },
   }),
 );

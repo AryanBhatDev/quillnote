@@ -6,6 +6,7 @@ import { resolveConfig } from "../config.js";
 import type { Context } from "../context.js";
 import { editAndSave } from "../editor.js";
 import { ExitCode } from "../errors.js";
+import type { Ui } from "../ui/kit/index.js";
 import { App } from "./app.js";
 import { type OpenScreen, openScreen } from "./screen.js";
 import { theme } from "./theme.js";
@@ -34,14 +35,16 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
       await renderer.resume();
     }
   };
+  // On a screen of their own, so nothing asked here is left in the shell's history.
+  const ui: Ui = { ...ctx.ui, render: (tree) => ctx.ui.render(tree, { fullScreen: true }) };
   let app: App | undefined;
   let root: ReturnType<typeof createRoot> | undefined;
   try {
     app = new App(
       store,
       {
-        askForNote: (draft) => lend(async () => (await import("../prompts/index.js")).askForNote(ctx.ui, draft)),
-        confirmDelete: (note) => lend(async () => (await import("../prompts/index.js")).confirmDelete(ctx.ui, note.title)),
+        askForNote: (draft) => lend(async () => (await import("../prompts/index.js")).askForNote(ui, draft)),
+        confirmDelete: (note) => lend(async () => (await import("../prompts/index.js")).confirmDelete(ui, note.title)),
         // The stream would go on reading, and take the editor's keys.
         edit: (note) => lend(() => editAndSave(store, note, { env: ctx.env, suspend: () => void ctx.stdin.pause() })),
         copy: (text) => copyText(text, { env: ctx.env, write: (sequence) => ctx.stdout.raw(sequence) }),
@@ -55,7 +58,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
     root = createRoot(renderer);
     root.render(
       <Crash onError={fail}>
-        <AppView app={app} theme={theme(ctx.ui.color)} />
+        <AppView app={app} theme={theme(ctx.ui.color)} onReady={screen.ready} onError={fail} />
       </Crash>,
     );
     return await Promise.race([left, screen.ended]);

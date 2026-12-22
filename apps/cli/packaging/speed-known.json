@@ -1,9 +1,7 @@
 {
-  "startup": "#38 replaces the Ink notes view, #35 the store",
-  "first key": "#38 replaces the Ink notes view",
-  "move": "#38 replaces the Ink notes view",
-  "memory": "#35 stops loading every note, #38 replaces the Ink notes view",
+  "startup": "#33's final run decides; reading 10,000 rows for the list and loading OpenTUI are the largest parts",
+  "move": "#33's final run decides between React and OpenTUI Core for the list",
+  "memory": "#37 replaces reading every text to search",
   "search": "#37 adds full-text search",
-  "jump to a 100 KB note": "#38 replaces the Ink notes view",
-  "type": "#45 replaces the Ink text field"
+  "type": "#40 moves the title field to OpenTUI, #45 adds the editor"
 }
