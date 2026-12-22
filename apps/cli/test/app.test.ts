@@ -260,7 +260,7 @@ describe("the 0.2 list keys", () => {
   it("searches only the chosen notebook, and says when there are more matches than it lists", async () => {
     const { t } = await open(many(250), { columns: 120, rows: 40, notebooks: { Work: ["n00240", "n00250"] } });
     await t.press("/", ..."title");
-    await t.waitFor(/Notes +1\/200\+/);
+    await t.waitFor(/Notes +1\/50\+/);
     await t.press(KEY.enter, "h", "j");
     await t.waitFor(/Notes +1\/2 /);
     await t.press(KEY.escape);
@@ -282,7 +282,7 @@ describe("the 0.2 list keys", () => {
     const screen = await t.waitFor("The search index came from another version of quill, so it was made again.");
     expect(screen).toContain("The notes are fine.");
     await t.press(KEY.escape);
-    await t.waitFor(NO_SEARCH);
+    await t.waitFor("q quit");
     await quit(t);
   });
 

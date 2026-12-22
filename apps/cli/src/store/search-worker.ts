@@ -5,8 +5,8 @@ import { type Answer, MOST, type Request } from "./searcher.js";
 /** The other side of searcher.ts, on its own thread with its own connection. */
 declare const self: { onmessage: (event: { data: Request }) => void; postMessage(answer: Answer): void };
 
-/** Finds nothing, which takes every step there is, so everything they need is read. */
-const NOTHING = "zqxjzqxj";
+/** Finds nothing, which takes every step there is, so everything they need is read. The others find many, which are then marked. */
+const WARM = ["zqxjzqxj", "a", "th"];
 
 let store: Notes | undefined;
 
@@ -19,9 +19,12 @@ self.onmessage = ({ data }) => {
   const { dir, query, notebook } = data;
   try {
     store ??= openNotes(dir);
-    const hits = store.search(query ?? NOTHING, MOST + 1, notebook);
-    // What warming up has to say waits for a search: someone who never searches needn't know.
-    if (query === undefined) return;
+    if (query === undefined) {
+      // Anything this has to say waits for a search: someone who never searches needn't know.
+      for (const one of WARM) store.search(one, MOST + 1);
+      return;
+    }
+    const hits = store.search(query, MOST + 1, notebook);
     const notice = store.notice();
     self.postMessage({ hits: hits.slice(0, MOST), more: hits.length > MOST, ...(notice === undefined ? {} : { notice }) });
   } catch (error) {

@@ -36,7 +36,7 @@ While the new view is being finished, `quill --classic` opens the older one.
 | `PgUp` `PgDn`, `g` `G` | Move a page, jump to the first or last note |
 | `J` `K` or `Shift+↓` `Shift+↑` | Scroll a long note from any pane |
 | `y` | Copy the selected note's text to the clipboard |
-| `/` | Search: type to filter by approximate match, `Enter` to keep the filter, `Esc` to clear it |
+| `/` | Search titles, text and tags as you type, with typos allowed in titles. `Enter` to keep the matches, `Esc` to clear it |
 | `n` | Write a short note: a title, then one line of body |
 | `e` | Open the selected note in your editor |
 | `d` | Delete the selected note (asks first) |

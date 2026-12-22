@@ -12,8 +12,8 @@ export interface Results {
   notice?: string;
 }
 
-/** More than anyone looks through: reading and marking the texts of every match of a common word takes too long. */
-export const MOST = 200;
+/** Reading and marking the text of each match is the largest part of a search for a common word: 200 took up to 16 ms, 50 about 5. */
+export const MOST = 50;
 
 /**
  * Searches on another thread with a connection of its own, because a common word
