@@ -2,7 +2,7 @@ import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { readColorTokens } from "@/lib/design/tokens";
-import { GeistMono, GeistSans } from "./fonts";
+import { GeistMono, GeistMonoLatin, GeistSans, GeistSansLatin } from "./fonts";
 
 export const metadata: Metadata = {
   title: "quillnote: notes for your terminal",
@@ -27,7 +27,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
+    <html lang="en" className={[GeistSansLatin, GeistSans, GeistMonoLatin, GeistMono].map((font) => font.variable).join(" ")}>
       <body>{children}</body>
     </html>
   );

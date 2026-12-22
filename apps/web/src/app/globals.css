@@ -185,8 +185,8 @@
 
   --font-*: initial;
   /* next/font's variables already carry each face's metric-matched fallback. */
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans-latin), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono-latin), var(--font-geist-mono);
 }
 
 /* ---------- Tailwind theme: scheme-independent tokens ---------- */
