@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { Note } from "../src/note.js";
 import { openNotes } from "../src/store/notes.js";
+import { openSaver } from "../src/store/saver.js";
 import { quill, seed, tempDir } from "./helpers.js";
+import { putInNotebooks } from "./notebooks.js";
+import { KEY, terminal } from "./terminal.js";
 
 const DAY = 86_400_000;
 const note = (id: string, title: string, tags: string[] = []): Note => ({ id, title, body: `Text of ${title}`, tags, createdAt: "2026-06-01T10:00:00.000Z", updatedAt: "2026-06-02T10:00:00.000Z" });
@@ -215,4 +218,77 @@ describe("two programs and a kill", () => {
     expect(store.deleteForever(["n00000"])).toBe(1);
     expect(() => store.restore(["n00001", "n00000"])).toThrow("isn't in Trash any more");
   });
+});
+
+describe("Trash in the app", () => {
+  it.each([[80, 24], [100, 30], [120, 40]])("%i×%i: deletes, undoes, restores and deletes forever", async (columns, rows) => {
+    const dir = await tempDir();
+    seed(dir, ["Plan", "Milk", "Taxes"].map((title, i) => ({ ...note(`aaaaa${i + 1}`, title), updatedAt: `2026-06-0${9 - i}T10:00:00.000Z` })));
+    putInNotebooks(dir, { Work: ["aaaaa1"] });
+    const ids = async (...args: string[]) => (JSON.parse((await quill([...args, "--json"], { env: { NOTE_DIR: dir } })).stdout) as Note[]).map(({ id }) => id);
+    const t = await terminal([], { env: { NOTE_DIR: dir }, columns, rows });
+    const remove = async (title: string) => {
+      await t.press("d");
+      await t.waitFor(`Delete "${title}"?`);
+      await t.press("y");
+      await t.waitFor(/✓ Moved .* to Trash\. ctrl\+z brings it back\./);
+    };
+    await t.waitFor("› Plan");
+    await remove("Plan");
+    expect(await ids("trash")).toEqual(["aaaaa1"]);
+    await t.press("\u001a");
+    await t.waitFor(/✓ Restored aaaaa1 {2}Plan to Work/);
+    await t.waitFor("› Plan");
+    expect(await ids("list")).toEqual(["aaaaa1", "aaaaa2", "aaaaa3"]);
+    await remove("Plan");
+    await remove("Milk");
+    await t.press("\u000b", "view trash", KEY.enter);
+    const screen = await t.waitFor("› Milk");
+    console.log(screen);
+    expect(screen).toMatch(/Trash +1\/2/);
+    expect(screen).toContain("Text of Milk");
+    expect(screen).toContain("r restore");
+    expect(screen).toContain("d delete forever");
+    expect(screen).not.toContain("e edit");
+    await t.press("e");
+    await t.waitFor("Restore the note first, with r.");
+    await t.press("j");
+    await t.waitFor("› Plan");
+    await t.press("r");
+    await t.waitFor(/✓ Restored aaaaa1/);
+    expect(await ids("trash")).toEqual(["aaaaa2"]);
+    await t.press("d");
+    await t.waitFor('Delete "Milk" forever?');
+    expect(t.screen()).toContain("It can't be undone.");
+    await t.press("n");
+    await t.waitFor("› Milk");
+    expect(await ids("trash")).toEqual(["aaaaa2"]);
+    await t.press("\u000b", "empty trash", KEY.enter);
+    await t.waitFor("Delete 1 note in Trash forever?");
+    await t.press("y");
+    await t.waitFor("Trash is empty.");
+    expect(await ids("trash")).toEqual([]);
+    expect(await ids("list")).toEqual(["aaaaa1", "aaaaa3"]);
+    await t.press("q");
+    expect((await t.result).code).toBe(0);
+  });
+
+  it("cleans on the saver's thread, and a save waits only for a step", async () => {
+    const { dir, store, set } = await clocked(3000);
+    const now = Date.now();
+    set(now - 40 * DAY);
+    store.trash(store.list().slice(1).map(({ id }) => id));
+    for (let day = 35; day > 0; day -= 5) set(now - day * DAY), store.cleanTrash(0);
+    const saver = openSaver(dir);
+    onTestFinished(() => saver.close());
+    const cleaned = saver.clean();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const [first] = store.list();
+    const start = performance.now();
+    await saver.save({ id: first!.id, revision: 1 }, { title: "Saved", body: "meanwhile", tags: [] });
+    console.log(`save during cleaning: ${(performance.now() - start).toFixed(1)} ms`);
+    expect(await cleaned).toBeGreaterThan(2900);
+    expect(store.count({ trashed: true })).toBe(0);
+    expect(store.list().map(({ title }) => title)).toEqual(["Saved"]);
+  }, 60_000);
 });

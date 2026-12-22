@@ -75,7 +75,7 @@ describe("the app at each size", () => {
     const screen = await t.waitFor(/Note +\d+\/\d+/);
     expect(screen).toContain("wrapped words");
     expectWhole(screen, columns, height);
-    expect(rows(screen)[0]).toMatch(/Notebooks +1\/3 │ Notes +1\/60 │ Note +\d+\/\d+/);
+    expect(rows(screen)[0]).toMatch(/Notebooks +1\/4 │ Notes +1\/60 │ Note +\d+\/\d+/);
     expect(rows(screen)[2]).toMatch(/› All notes +60 │ › A title much.*… .* │ n00001 · 2025-12-31.* · #/);
     for (const hint of ["n new", "e edit", "d delete", "y copy", "/ search", "↑↓ move", "tab next pane", "q quit"]) expect(screen).toContain(hint);
     await quit(t);
@@ -160,7 +160,7 @@ describe("focus, position and keys", () => {
     await t.press("j");
     const screen = await t.waitFor("Text of 2");
     // With the note of the notebook inside it.
-    expect(rows(screen)[0]).toMatch(/Notebooks +3\/4 │ Notes +1\/3/);
+    expect(rows(screen)[0]).toMatch(/Notebooks +3\/5 │ Notes +1\/3/);
     expect(screen).not.toContain("Title 1");
     await t.press("j");
     await t.waitFor("Text of 5");
@@ -279,7 +279,7 @@ describe("the 0.2 list keys", () => {
     await t.press("d");
     await t.waitFor('Delete "Milk"?');
     await t.press("y");
-    await t.waitFor(/✓ Deleted .*Milk/);
+    await t.waitFor(/✓ Moved .*Milk to Trash/);
     expect(t.screen()).toContain("› Title 1");
     expect(saved(dir).map((n) => n.title)).toEqual(["Title 1", "Title 2"]);
     await quit(t);

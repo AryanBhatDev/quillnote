@@ -129,7 +129,7 @@ describe("a note whose save failed", () => {
     expect(files).toEqual([{ id: "n00001", body: "mine" }]);
   });
 
-  it("is gone when it's deleted, also when a save was under way", async () => {
+  it("is in Trash with its newest text when it's deleted, also when a save was under way", async () => {
     const { app, disk, edit, type, onDisk, quit } = await start();
     const { promise, resolve } = Promise.withResolvers<void>();
     disk.hold = promise;
@@ -143,6 +143,41 @@ describe("a note whose save failed", () => {
     await app.quit();
     expect(quit).toHaveBeenCalledWith([]);
     expect(Object.keys(onDisk()).sort()).toEqual(["n00002", "n00003"]);
+    await app.undoDelete();
+    expect(onDisk()).toMatchObject({ n00001: "mine" });
+    expect(app.selectedNote?.id).toBe("n00001");
+  });
+
+  it("goes to Trash with what was typed a moment ago", async () => {
+    const { app, edit, type, onDisk } = await start();
+    edit();
+    type("typed last");
+    app.leaveField();
+    await app.deleteNote();
+    expect(Object.keys(onDisk()).sort()).toEqual(["n00002", "n00003"]);
+    await app.undoDelete();
+    expect(onDisk()).toMatchObject({ n00001: "typed last" });
+  });
+
+  it("goes to Trash with its text in a file when it still can't be saved, and stays when that fails too", async () => {
+    const { app, host, disk, files, leaveUnsaved, onDisk } = await start();
+    await leaveUnsaved("mine");
+    const { rescue } = host;
+    host.rescue = () => Promise.reject(new QuillError("No room.", "Make some."));
+    await app.deleteNote();
+    expect(app.message).toMatchObject({ kind: "error", text: "No room." });
+    expect(app.unsaved.map(({ id }) => id)).toEqual(["n00001"]);
+    expect(Object.keys(onDisk())).toContain("n00001");
+    host.rescue = rescue;
+    await app.deleteNote();
+    expect(files).toEqual([{ id: "n00001", body: "mine" }]);
+    expect(app.message).toMatchObject({ kind: "files", files: ["/kept/n00001.md"] });
+    disk.full = false;
+    await new Promise((resolve) => setTimeout(resolve, 3300));
+    // No late save brings it back as a copy.
+    expect(Object.keys(onDisk()).sort()).toEqual(["n00002", "n00003"]);
+    await app.undoDelete();
+    expect(onDisk()).toMatchObject({ n00001: "Text of 1" });
   });
 });
 

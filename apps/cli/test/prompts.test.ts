@@ -92,7 +92,7 @@ describe("quill rm on a terminal", () => {
     const result = await t.result;
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe(`  ✓ Deleted ${id}  Groceries\n`);
+    expect(result.stdout).toBe(`  ✓ Deleted ${id}  Groceries\n  It's in Trash for 30 days. Run quill trash restore ${id} to bring it back.\n`);
     expect(await titles(home)).toEqual([]);
   });
 
