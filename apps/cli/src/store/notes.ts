@@ -1,6 +1,6 @@
 import { createNote, type NewNote, type Note, type NoteChanges, type NoteSummary, updateNote } from "../note.js";
 import { type Db, type Value } from "./driver.js";
-import { explain, openDatabase, transaction } from "./open.js";
+import { checkpointIfLarge, explain, openDatabase, transaction } from "./open.js";
 
 /** A whole note, with the revision a later save has to start from. */
 export interface OpenNote extends Note {
@@ -95,7 +95,9 @@ export function openNotes(dir: string, now: () => Date = () => new Date()): Note
   const read = <T>(empty: T, work: (db: Db) => T): T => attempt(() => ((db ??= openDatabase(dir, false)) ? work(db) : empty));
   const write = <T>(work: (db: Db) => T): T => attempt(() => {
     const open = (db ??= openDatabase(dir, true)!);
-    return transaction(open, () => work(open));
+    const result = transaction(open, () => work(open));
+    checkpointIfLarge(open, dir);
+    return result;
   });
 
   const taken = (db: Db) => ({ has: (id: string) => db.get("SELECT 1 FROM notes WHERE id = ?", id) !== undefined });

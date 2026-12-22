@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmod, copyFile, readdir, readFile, truncate, writeFile } from "node:fs/promises";
+import { chmod, copyFile, readdir, readFile, stat, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../src/store/open.js";
@@ -99,6 +99,31 @@ describe("the notes database", () => {
       notes.close();
       expectSound(dir);
     }
+  });
+});
+
+describe("moving saved notes from the -wal file into the database", () => {
+  it("keeps the -wal file small while another program has the notes open", async () => {
+    const dir = await tempDir();
+    const app = openNotes(dir);
+    const { id } = app.create({ title: "Open in the app" });
+    const command = openNotes(dir);
+    for (let i = 0; i < 40; i++) command.create({ title: `Note ${i}`, body: "text ".repeat(50_000) });
+
+    // 10 MB of text was written. Without checkpoints it would all still be there.
+    expect((await stat(join(dir, "notes.db-wal"))).size).toBeLessThan(6_000_000);
+    expect(app.list()).toHaveLength(41);
+    expect(app.get(id)?.title).toBe("Open in the app");
+    command.close();
+    app.close();
+    expectSound(dir);
+  }, 30_000);
+
+  it("never lets SQLite start a checkpoint by itself, which can damage the file before 3.51.3", async () => {
+    const dir = await tempDir();
+    const db = openDatabase(dir, true)!;
+    expect(db.get("PRAGMA wal_autocheckpoint")).toEqual({ wal_autocheckpoint: 0 });
+    db.close();
   });
 });
 

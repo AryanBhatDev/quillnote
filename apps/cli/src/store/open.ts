@@ -9,6 +9,9 @@ import { APPLICATION_ID, STEPS, type Step } from "./schema.js";
 export const DB_FILE = "notes.db";
 const JSON_FILE_0_2 = "notes.json";
 
+/** How large the -wal file gets before its contents are moved into the database. SQLite's own default is about this. */
+const LARGE_WAL = 4_000_000;
+
 /** How long a write waits for another program's write to finish. */
 const WAIT_MS = 5_000;
 
@@ -40,7 +43,9 @@ function connect(path: string, mode: "create" | "write"): Db {
   try {
     const db = new Db(path, mode);
     try {
-      db.exec(`PRAGMA busy_timeout = ${WAIT_MS}`);
+      // Checkpoints only happen in checkpointIfLarge, never by themselves. With a size limit
+      // of 0 the -wal file is cut to what's in use, so its size says how much is waiting.
+      db.exec(`PRAGMA busy_timeout = ${WAIT_MS}; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 0;`);
       db.get("SELECT count(*) FROM sqlite_schema");
       return db;
     } catch (error) {
@@ -137,6 +142,33 @@ export function transaction<T>(db: Db, work: () => T): T {
       // A full disk makes SQLite roll back by itself.
     }
     throw error;
+  }
+}
+
+/**
+ * Moves what's in the -wal file into the database once there's a lot of it. Call it after a commit.
+ *
+ * SQLite before 3.51.3 can damage the database when one program commits just as
+ * another starts a checkpoint (sqlite.org/wal.html#walresetbug), and macOS has
+ * such versions. So the checkpoint runs on a second connection while this one
+ * holds the write lock, which means nothing can be committed during it.
+ * SQLite's own checkpoint when a connection closes is safe: it only happens
+ * when no other connection is open.
+ */
+export function checkpointIfLarge(db: Db, dir: string): void {
+  const path = join(dir, DB_FILE);
+  if ((statSync(`${path}-wal`, { throwIfNoEntry: false })?.size ?? 0) < LARGE_WAL) return;
+  let second: Db | undefined;
+  try {
+    second = connect(path, "write");
+    // If another program is writing, its own save does this.
+    db.exec("PRAGMA busy_timeout = 0");
+    transaction(db, () => second!.get("PRAGMA wal_checkpoint(PASSIVE)"));
+  } catch {
+    // The note is already saved, in the -wal file. The next save tries again.
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${WAIT_MS}`);
+    second?.close();
   }
 }
 
