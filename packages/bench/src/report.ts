@@ -29,7 +29,8 @@ function limitFor(scenario: string): { median?: number; worst?: number } {
  * worst times are judged on the reference machine. Memory is compared as it is.
  *
  * `known` maps a check ("startup", "search", "memory") to the ticket that will
- * bring it under its limit. Those are listed but aren't failures.
+ * bring it under its limit. Those are listed but aren't failures. An entry
+ * without a ticket number doesn't count.
  */
 export function certainlyOver({ runs }: Pick<Report, "runs">, known: Record<string, string>): { failures: string[]; known: string[]; fixed: string[] } {
   const over = new Map<string, string>();
@@ -49,9 +50,10 @@ export function certainlyOver({ runs }: Pick<Report, "runs">, known: Record<stri
     check("memory", !(run.memory.peakRss < LIMITS.memory), `the peak was ${mb(run.memory.peakRss)}, and the limit is ${mb(LIMITS.memory)}`);
   }
   const entries = [...over];
+  const hasTicket = (name: string) => /#\d+/.test(known[name] ?? "");
   return {
-    failures: entries.filter(([name]) => !known[name]).map(([, text]) => text),
-    known: entries.filter(([name]) => known[name]).map(([name, text]) => `${text} (${known[name]})`),
+    failures: entries.filter(([name]) => !hasTicket(name)).map(([, text]) => text),
+    known: entries.filter(([name]) => hasTicket(name)).map(([name, text]) => `${text} (${known[name]})`),
     fixed: Object.keys(known).filter((name) => checked.has(name) && !over.has(name)),
   };
 }
