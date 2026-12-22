@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -56,6 +56,12 @@ try {
   const skipped: string[] = [];
   await release({ ...quietly, folders, publish: true, log: (line) => skipped.push(line) });
   check(skipped.length === folders.length && skipped.every((line) => line.endsWith("skipped")), "running it again publishes nothing twice");
+  const other = join(work, "other");
+  await cp(join(OUT, "quillnote"), other, { recursive: true });
+  const manifest = JSON.parse(await readFile(join(other, "package.json"), "utf8")) as object;
+  await writeFile(join(other, "package.json"), JSON.stringify({ ...manifest, gitHead: "0".repeat(40) }));
+  const refused = await release({ ...quietly, folders: [other], publish: true }).then(() => "", (error: Error) => error.message);
+  check(refused.includes("already published from"), "a release doesn't continue from another commit");
 
   for (const target of targets) {
     const checker = join(work, `check-${target.id}`);
