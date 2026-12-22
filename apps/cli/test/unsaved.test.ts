@@ -333,7 +333,7 @@ it("saves what's typed while quill is ending", async () => {
 it("puts a rescue file into the home folder before the temporary one, which the system empties", async () => {
   const [home, temporary] = [await tempDir(), await tempDir()];
   await writeFile(join(home, "config"), "a file, so no folder can be made in it");
-  const file = await rescue({ HOME: home, TMPDIR: temporary, XDG_CONFIG_HOME: join(home, "config") }, { ...note(1), revision: 1 });
+  const file = await rescue({ HOME: home, TMPDIR: temporary, XDG_CONFIG_HOME: join(home, "config") }, { ...note(1), revision: 1, notebook: null, favorite: false, pinned: false, archivedAt: null });
   expect(file.startsWith(home)).toBe(true);
   expect((await stat(file)).mode & 0o077).toBe(0);
   expect((await stat(dirname(file))).mode & 0o077).toBe(0);
