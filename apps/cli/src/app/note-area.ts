@@ -50,13 +50,15 @@ export class NoteArea extends TextareaRenderable {
   #last: Kind;
   /** Set by undo and redo, which a key can lead to, so they don't count as edits of their own. */
   #stepped = false;
+  /** Every edit goes through #edit or #step. Before the first one, OpenTUI only reports the text it was given. */
+  #touched = false;
 
   constructor(context: ConstructorParameters<typeof TextareaRenderable>[0], { singleLine = false, ...options }: NoteAreaOptions) {
     // The cursor is between two characters, so a selection ends before the one after it.
     super(context, { ...options, keyBindings: KEYS, selectionOccupancy: "boundary", cursorStyle: { style: "line", blinking: true } });
     this.#singleLine = singleLine;
     // Comes a moment after the edit. It's never wrong, so no edit can go unsaved.
-    this.editBuffer.on("content-changed", () => this.onEdit?.());
+    this.editBuffer.on("content-changed", () => void (this.#touched && this.onEdit?.()));
   }
 
   override handleKeyPress(key: KeyEvent): boolean {
@@ -97,6 +99,7 @@ export class NoteArea extends TextareaRenderable {
     return this.#step(this.#redo, this.#undo, () => super.redo());
   }
   #step(from: number[], to: number[], one: () => boolean): boolean {
+    this.#touched = true;
     // Even with nothing to undo or redo, what's typed next is a step of its own.
     this.#last = undefined;
     // Deleting a character without a width isn't noticed, and leaves a point over.
@@ -116,6 +119,7 @@ export class NoteArea extends TextareaRenderable {
    */
   #edit<T>(kind: Kind, inserts: boolean, work: () => T): T {
     this.#stepped = false;
+    this.#touched = true;
     const { offset } = this.logicalCursor;
     const lines = this.lineCount;
     // OpenTUI undoes typing over a selection in two steps.

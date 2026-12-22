@@ -141,6 +141,17 @@ describe("writing in the editor", () => {
     await t.result;
   });
 
+  it("says nothing about saving when a note is only opened", async () => {
+    const { t } = await open([note(1)]);
+    await t.press("e");
+    for (let i = 0; i < 20; i++) {
+      expect(t.screen()).not.toContain("saving…");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await t.press(KEY.ctrlC);
+    await t.result;
+  });
+
   it("an empty title keeps the one the note had, and one that's too long says why nothing is saved", async () => {
     const { t, dir } = await open([note(1)]);
     await t.press("e", CTRL.t, CTRL.a, KEY.backspace);
