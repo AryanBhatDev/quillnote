@@ -126,6 +126,20 @@ describe("moving saved notes from the -wal file into the database", () => {
     expect(db.get("PRAGMA wal_autocheckpoint")).toEqual({ wal_autocheckpoint: 0 });
     db.close();
   });
+
+  it("isn't started by a program that ends without closing the notes, while another has them open", async () => {
+    const dir = await tempDir();
+    const app = openNotes(dir);
+    app.create({ title: "Open in the app" });
+    const before = (await stat(join(dir, "notes.db-wal"))).size;
+    expect(before).toBeGreaterThan(0);
+
+    const child = spawn(process.execPath, [fixture("leave-open.ts"), dir]);
+    expect(await new Promise((resolve) => child.on("close", resolve))).toBe(0);
+
+    expect((await stat(join(dir, "notes.db-wal"))).size).toBe(before);
+    app.close();
+  });
 });
 
 describe("upgrading the database", () => {
@@ -150,6 +164,41 @@ describe("upgrading the database", () => {
     const before = openNotes(old);
     expect(before.get(id)?.body).toBe("text");
     before.close();
+  });
+
+  it("lets one program read while another writes in a copy that's been put back", async () => {
+    const dir = await tempDir();
+    const notes = openNotes(dir);
+    notes.create({ title: "First" });
+    notes.create({ title: "Second" });
+    notes.close();
+    openDatabase(dir, false, [...STEPS, next])!.close();
+
+    const old = await tempDir();
+    await copyFile(join(dir, "notes.db.v2.bak"), join(old, "notes.db"));
+    const reader = openNotes(old);
+    const reading = reader.each()[Symbol.iterator]();
+    reading.next();
+    const writer = openNotes(old);
+    writer.create({ title: "Third" });
+    expect(writer.list()).toHaveLength(3);
+    writer.close();
+    reading.return?.();
+    reader.close();
+  }, 20_000);
+
+  it("stops an older program that still has the notes open from writing", async () => {
+    const dir = await tempDir();
+    const older = openNotes(dir);
+    const { id, revision } = older.create({ title: "Kept", body: "text" });
+    openDatabase(dir, false, [...STEPS, next])!.close();
+
+    const newer = "was written by a newer version of quill";
+    expect(() => older.create({ title: "Late" })).toThrow(newer);
+    expect(() => older.update(id, revision, { title: "Late", body: "", tags: [] })).toThrow(newer);
+    expect(() => older.remove(id)).toThrow(newer);
+    expect(older.list().map((n) => n.title)).toEqual(["Kept"]);
+    older.close();
   });
 
   it("changes nothing when a step fails half way", async () => {

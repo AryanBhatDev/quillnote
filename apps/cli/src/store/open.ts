@@ -89,14 +89,31 @@ function prepare(db: Db, path: string, steps: readonly Step[]): void {
       throw new QuillError(`${path} wasn't made by quill.`, "Move it away, or pick another folder with quill config --dir <folder>.");
     }
   }
-  if (version > newest) {
-    throw new QuillError(`${path} was written by a newer version of quill.`, "Update quill with npm install -g quillnote.");
-  }
+  if (version > newest) throw newer(path);
   // WAL lets the app and the command line read while the other writes. FULL makes a
   // saved note survive a power cut, not only a crash of quill.
   if (!ours) useWal(db);
+  else if (db.get<{ journal_mode: string }>("PRAGMA journal_mode")!.journal_mode === "delete") {
+    // A copy from before an upgrade, put back: copies aren't in WAL mode.
+    try {
+      db.exec("PRAGMA journal_mode = WAL");
+    } catch {
+      // Read-only, or in use. The notes can still be read, and the next program tries again.
+    }
+  }
   db.exec("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
   if (version < newest) upgrade(db, path, steps);
+}
+
+const newer = (path: string) =>
+  new QuillError(`${path} was written by a newer version of quill.`, "Update quill with npm install -g quillnote.");
+
+/**
+ * Refuses to write if a newer quill has upgraded the tables since `db` was opened:
+ * this version doesn't know what else a save must now change. Call it in the transaction.
+ */
+export function checkVersion(db: Db, dir: string): void {
+  if (versionOf(db) > STEPS.at(-1)!.version) throw newer(join(dir, DB_FILE));
 }
 
 /** SQLite doesn't wait for a lock when two programs switch a new file to WAL at once, so try again until it's done. */
@@ -174,6 +191,7 @@ export function transaction<T>(db: Db, work: () => T): T {
  * holds the write lock, which means nothing can be committed during it.
  * SQLite's own checkpoint when a connection closes is safe: it only happens
  * when no other connection is open.
+ * Bun's, when a program ends without closing, isn't, so driver.ts closes them first.
  */
 export function checkpointIfLarge(db: Db, dir: string): void {
   const path = join(dir, DB_FILE);

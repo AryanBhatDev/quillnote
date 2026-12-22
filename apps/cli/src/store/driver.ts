@@ -21,6 +21,16 @@ if (process.env.QUILL_TEST_SQLITE && process.platform === "darwin") Database.set
 
 export type Mode = "read" | "write" | "create" | "immutable";
 
+/**
+ * Connections not closed yet. When a program ends, Bun moves the -wal file's contents
+ * into any database left open, by its own means instead of checkpointIfLarge's, which
+ * SQLite before 3.51.3 can't always survive. Closing them first avoids that.
+ */
+const unclosed = new Set<Db>();
+process.on("exit", () => {
+  for (const db of unclosed) db.close();
+});
+
 export class Db {
   readonly #db: Database;
 
@@ -29,6 +39,7 @@ export class Db {
     // SQLITE_OPEN_ flags: READONLY 1, READWRITE 2, CREATE 4, URI 64.
     const flags = { read: 1, write: 2, create: 6, immutable: 1 | 64 }[mode];
     this.#db = new Database(mode === "immutable" ? `${pathToUri(path)}?immutable=1` : path, flags);
+    unclosed.add(this);
   }
 
   exec(sql: string): void {
@@ -60,6 +71,7 @@ export class Db {
   }
 
   close(): void {
+    unclosed.delete(this);
     this.#db.close();
   }
 
