@@ -26,7 +26,7 @@ function expectSound(dir: string) {
   const db = openDatabase(dir, false)!;
   expect(db.all("PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }]);
   expect(db.all("PRAGMA foreign_key_check")).toEqual([]);
-  db.exec("INSERT INTO search (search, rank) VALUES ('integrity-check', 1)");
+  db.exec("INSERT INTO search (search) VALUES ('integrity-check')");
   db.close();
 }
 

@@ -17,7 +17,7 @@ import { Database, type SQLQueryBindings, type Statement } from "bun:sqlite";
 export type Value = string | number | null;
 
 /** Set before the first database opens, to run the tests on another SQLite library (macOS only). */
-if (process.env.QUILL_TEST_SQLITE && process.platform === "darwin") Database.setCustomSQLite(process.env.QUILL_TEST_SQLITE);
+if (process.env.QUILL_TEST_SQLITE && process.platform === "darwin" && Bun.isMainThread) Database.setCustomSQLite(process.env.QUILL_TEST_SQLITE);
 
 export type Mode = "read" | "write" | "create" | "immutable";
 

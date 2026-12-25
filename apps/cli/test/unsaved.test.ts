@@ -40,7 +40,8 @@ async function start(count = 3) {
     confirmDelete: async (_: NoteSummary) => true,
     confirmForever: async () => true,
     edit: () => Promise.reject(new Error("not asked")),
-    copy: async (text) => void copied.push(text),
+    search: () => () => {},
+        copy: async (text) => void copied.push(text),
     readClipboard: () => undefined,
     rescue: async ({ id, body }) => (files.push({ id, body }), `/kept/${id}.md`),
     quit,
@@ -58,7 +59,7 @@ async function start(count = 3) {
     app.startEditing();
     text = area(app.editing!.note.body);
     title = area(app.editing!.note.title);
-    app.attach(text, title);
+    app.attach(text, title, area(""));
   };
   const type = (to: string) => (Object.assign(text, { plainText: to }), text.onEdit!());
   const retitle = (to: string) => (Object.assign(title, { plainText: to }), title.onEdit!());

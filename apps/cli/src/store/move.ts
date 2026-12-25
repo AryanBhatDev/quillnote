@@ -11,6 +11,7 @@ import { restore } from "./trash.js";
 import {
   connect, DB_FILE, explain, finishMove, JSON_FILE_0_2, kindOf, openLive, sha256, syncToDisk, transaction, upgrade,
 } from "./open.js";
+import { setAside } from "./search.js";
 import { STEPS } from "./schema.js";
 
 /**
@@ -164,7 +165,7 @@ function moveJson(dir: string, file: string, moved: Moved): boolean {
   const db = openLive(dir, false);
   if (db) {
     try {
-      result = transaction(db, () => {
+      result = mergeIn(db, () => {
         const merged = merge(db, source, from);
         compare(db, source, merged);
         if (sha256(file) !== sum) throw new Changed();
@@ -254,7 +255,7 @@ function build(dir: string, live: string, source: Source, from: From): { temp: s
       db.exec("PRAGMA synchronous = OFF; PRAGMA foreign_keys = ON;");
       upgrade(db, temp, STEPS);
       before = count(db);
-      result = transaction(db, () => merge(db, source, from));
+      result = mergeIn(db, () => merge(db, source, from));
       db.exec("PRAGMA journal_mode = WAL");
     } finally {
       db.close();
@@ -302,6 +303,17 @@ function putAway(dir: string, aside: string | undefined, moved: Moved): void {
   syncToDisk(dir);
 }
 
+/** Runs `work` in a transaction. If the search index is damaged, the notes go in without it, and the next search makes it again. */
+function mergeIn<T>(db: Db, work: () => T): T {
+  try {
+    return transaction(db, work);
+  } catch (error) {
+    if (failureOf(error) !== "damaged") throw error;
+    transaction(db, () => setAside(db));
+    return transaction(db, work);
+  }
+}
+
 /** Adds the source's notes to `db`. Call it in a transaction, then compare(). */
 function merge(db: Db, source: Source, from: From): Merged {
   const { seq: move } = db.get<{ seq: number }>(
@@ -311,6 +323,7 @@ function merge(db: Db, source: Source, from: From): Merged {
   const seenIn = (id: string, digest: string) =>
     db.get<{ move_seq: number }>("SELECT move_seq FROM moved_notes WHERE id = ? AND digest = ?", id, digest)?.move_seq;
   const used = new Set<string>();
+  const known = new Set<string>();
 
   for (const note of source.each()) {
     const digest = digestOf(note);
@@ -320,7 +333,7 @@ function merge(db: Db, source: Source, from: From): Merged {
     const existing = stored(db, note.id);
     let id: string | undefined = note.id;
 
-    if (!existing) insert(db, note);
+    if (!existing) insert(db, note, known);
     else if (unchanged || (!used.has(note.id) && digestOf(existing.note) === digest)) id = undefined;
     else if (
       // Not changed here since it was moved, and 0.2 has a later version of the same note.
@@ -333,7 +346,7 @@ function merge(db: Db, source: Source, from: From): Merged {
       result.updated++;
     } else {
       id = newId({ has: (taken) => stored(db, taken) !== undefined });
-      insert(db, { ...note, id });
+      insert(db, { ...note, id }, known);
       result.renamed.push({ from: note.id, to: id });
     }
     if (seen === undefined) db.run("INSERT INTO moved_notes (id, digest, move_seq) VALUES (?, ?, ?)", note.id, digest, move);

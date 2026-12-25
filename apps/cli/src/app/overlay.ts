@@ -1,42 +1,58 @@
 import { matchField } from "../fuzzy.js";
+import type { NoteSummary } from "../note.js";
+import type { Hit } from "../store/search.js";
+import type { Range } from "../store/search-text.js";
 import type { App } from "./app.js";
 import { type Command, COMMANDS, type Context, label, whyNot } from "./commands.js";
 import { clamp, scrollTop } from "./layout.js";
 
-export type OverlayKind = "palette" | "help";
+export type OverlayKind = "palette" | "help" | "finder";
 
 /** A command in the list, with the keys to show for it and where they work, when that's not here. */
 export interface CommandItem {
   command: Command;
   keys: string;
   place?: string;
-  /** The letters of its name that matched. */
-  matched?: readonly number[];
+  /** What matched in its name. */
+  matched?: readonly Range[];
 }
-export type Item = CommandItem | { heading: string };
+/** A note in the finder. It has a hit once something was typed. */
+export interface NoteItem {
+  note: NoteSummary;
+  hit?: Hit;
+}
+export type Item = CommandItem | NoteItem | { heading: string };
 
 /** What each screen is called and what it's for. Help starts with it. */
 const SCREENS: Record<Context, { name: string; about: string }> = {
-  notebooks: { name: "the notebooks", about: "Choose one to see only its notes in the list." },
+  notebooks: { name: "the Library", about: "Choose a list, a notebook or a tag to see its notes." },
   notes: { name: "the list of notes", about: "The note you select opens beside it." },
   preview: { name: "the note", about: "Read and scroll it here, or edit it." },
   search: { name: "a search", about: "The list shows what matches as you type." },
   editor: { name: "the editor", about: "It saves by itself. Shift with the arrows selects text." },
   title: { name: "the title", about: "It saves by itself. An empty title keeps the old one." },
+  tags: { name: "the tags", about: "Separate them with commas. work/api is a tag inside work." },
+  name: { name: "a name", about: "Type it, then press enter." },
+  choose: { name: "a choice", about: "Type part of a name to find it." },
+  confirm: { name: "a question", about: "Nothing happens until you answer." },
   palette: { name: "the commands", about: "Type part of a name to find a command." },
   help: { name: "help", about: "Type a word or a key to find it." },
+  finder: { name: "the finder", about: "Type to find a note in any notebook." },
 };
 /** Where keys work, in the order help lists them. */
 const PLACES: readonly { name: string; contexts: readonly Context[] }[] = [
   { name: "in the panes", contexts: ["notebooks", "notes", "preview"] },
   { name: "while searching", contexts: ["search"] },
-  { name: "while editing", contexts: ["editor", "title"] },
+  { name: "while editing", contexts: ["editor", "title", "tags"] },
+  { name: "in a question", contexts: ["name", "choose", "confirm"] },
   { name: "in commands and help", contexts: ["palette", "help"] },
+  { name: "while finding a note", contexts: ["finder"] },
 ];
 
 /**
- * The palette or help: a query over the list of commands. It knows what's
- * shown and chosen; App owns it, and what's under it doesn't change.
+ * The palette or help, a query over the list of commands, or the finder, one
+ * over the notes. It knows what's shown and chosen; App owns it, and what's
+ * under it doesn't change.
  */
 export class Overlay {
   query = "";
@@ -46,6 +62,14 @@ export class Overlay {
   top = 0;
   /** Rows of the list on screen, as the drawing last had them. */
   rows = 1;
+  /** Why the notes couldn't be searched. */
+  error: { message: string; hint: string } | undefined;
+  /** Stops the finder's search. While it's set, the items are still the last query's. */
+  #stop: (() => void) | undefined;
+  /** The user has moved since the query changed, so what's chosen is what they saw. */
+  #moved = false;
+  /** Enter came before the matches did. */
+  #whenFound: ((note: NoteSummary) => void) | undefined;
 
   constructor(
     readonly kind: OverlayKind,
@@ -61,22 +85,62 @@ export class Overlay {
 
   setQuery(query: string): void {
     this.query = query;
+    if (this.kind === "finder") return this.#findNotes(query);
     const all = this.kind === "palette" ? paletteItems(this.app) : helpItems(this.app);
     this.items = query.trim() ? ranked(all, query, this.kind, this.app) : all;
     this.selected = Math.max(0, this.items.findIndex((item) => "command" in item));
     this.top = 0;
   }
+  get waiting(): boolean {
+    return this.#stop !== undefined;
+  }
+  /** Every note, the last edited first, until something is typed. Then the best match first. */
+  #findNotes(query: string): void {
+    this.close();
+    this.#moved = false;
+    if (!query.trim()) {
+      this.error = undefined;
+      this.items = this.app.all.map((note) => ({ note }));
+      this.selected = this.top = 0;
+      return;
+    }
+    this.#stop = this.app.find(query, ({ hits, error }) => {
+      const go = this.#whenFound;
+      this.close();
+      const before = this.#moved ? this.chosenNote?.id : undefined;
+      this.error = error;
+      this.items = hits.map((hit) => ({ note: hit.note, hit }));
+      this.selected = Math.max(0, hits.findIndex((hit) => hit.note.id === before));
+      this.top = 0;
+      if (go && this.chosenNote) go(this.chosenNote);
+    });
+  }
+  get chosenNote(): NoteSummary | undefined {
+    const item = this.items[this.selected];
+    return item && "note" in item ? item.note : undefined;
+  }
+  /** Calls `go` with the chosen note, after the search for what was typed. Typing more takes it back. */
+  choose(go: (note: NoteSummary) => void): void {
+    if (this.waiting && !this.#moved) this.#whenFound = go;
+    else if (this.chosenNote) go(this.chosenNote);
+  }
+  /** Nothing arrives after this. */
+  close(): void {
+    this.#stop?.();
+    this.#stop = this.#whenFound = undefined;
+  }
 
   /** Moves by rows, over the headings. */
   move(by: number): void {
+    this.#moved = true;
     const last = this.items.length - 1;
-    const is = (index: number) => this.items[index] !== undefined && "command" in this.items[index];
+    const is = (index: number) => this.items[index] !== undefined && !("heading" in this.items[index]);
     let next = clamp(this.selected + by, 0, last);
     const step = by < 0 ? -1 : 1;
     while (next >= 0 && next <= last && !is(next)) next += step;
     if (is(next)) this.selected = next;
     // Nothing but a heading is above the first one.
-    else if (by < 0) this.selected = this.items.findIndex((item) => "command" in item);
+    else if (by < 0) this.selected = Math.max(0, this.items.findIndex((item) => !("heading" in item)));
   }
 
   /** The items that fit in `rows`, around the chosen one. */
@@ -162,7 +226,9 @@ function ranked(all: readonly Item[], query: string, kind: OverlayKind, app: App
     if (whyNot(command, app)) score -= 8;
     if (item.place) score -= 1;
     if (app.recent.includes(command.id)) score += 4;
-    found.push({ item: { ...item, matched }, score });
+    // Two terms can match the same letter, and in any order.
+    const letters = [...new Set(matched)].sort((a, b) => a - b).map((at): Range => [at, at + 1]);
+    found.push({ item: { ...item, matched: letters }, score });
   }
   return found.sort((a, b) => b.score - a.score || a.item.command.title.length - b.item.command.title.length).map(({ item }) => item);
 }

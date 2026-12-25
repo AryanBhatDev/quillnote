@@ -1,12 +1,13 @@
 /** @jsxImportSource @opentui/react */
 import { memo, useMemo } from "react";
-import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
+import type { Hit } from "../store/search.js";
+import type { Range } from "../store/search-text.js";
 import { displayWidth, timeAgo, truncate } from "../ui/format.js";
-import { chunk, marked, styled, type Theme } from "./theme.js";
+import { chunk, marked, styled, type Theme, within } from "./theme.js";
 
 export interface NotesListProps {
-  notes: readonly NoteSummary[];
+  notes: readonly (NoteSummary & { pinned?: boolean; archivedAt?: string | null })[];
   hits: readonly Hit[] | undefined;
   /** The first note on screen. */
   top: number;
@@ -38,8 +39,8 @@ export const NotesList = memo(function NotesList({ notes, hits, top, selected, f
             key={slot}
             row={index - top}
             title={note.title}
-            age={timeAgo(note.updatedAt, now)}
-            positions={hits?.[index]?.title}
+            age={`${note.archivedAt ? "archived " : note.pinned ? "↑ " : ""}${timeAgo(note.updatedAt, now)}`}
+            matches={hits?.[index]?.title}
             state={index !== selected ? "rest" : focused ? "focused" : "selected"}
             width={width}
             theme={theme}
@@ -55,23 +56,21 @@ interface RowProps {
   row: number;
   title: string;
   age: string;
-  positions: readonly number[] | undefined;
+  matches: readonly Range[] | undefined;
   state: "rest" | "selected" | "focused";
   width: number;
   theme: Theme;
 }
 
-const Row = memo(function Row({ row, title, age, positions, state, width, theme }: RowProps) {
+const Row = memo(function Row({ row, title, age, matches, state, width, theme }: RowProps) {
   // Each title has all the room its own age leaves.
   const ageWidth = width >= 24 ? displayWidth(age) + SPACE : 0;
   const content = useMemo(() => {
     const room = Math.max(1, width - 2 - ageWidth);
     const cut = truncate(title, room);
     const look = state === "focused" ? theme.focus : state === "selected" ? theme.strong : theme.plain;
-    // A cut title ends in "…", which is never a match.
-    const last = Array.from(cut).length - (cut === title ? 0 : 1);
-    return styled(chunk(state === "rest" ? "  " : "› ", look), ...marked(cut, positions?.filter((at) => at < last), look, theme));
-  }, [title, ageWidth, positions, state, width, theme]);
+    return styled(chunk(state === "rest" ? "  " : "› ", look), ...marked(cut, within(matches, title, cut), look, theme));
+  }, [title, ageWidth, matches, state, width, theme]);
   const right = useMemo(() => styled(chunk(" ".repeat(SPACE) + age, theme.dim)), [age, theme]);
   // The age has a place of its own: terminals disagree on how wide some emoji are, so spaces after the title can't line it up.
   return (

@@ -8,6 +8,7 @@ import { editAndSave } from "../editor.js";
 import { ExitCode } from "../errors.js";
 import { openSaver } from "../store/saver.js";
 import type { Ui } from "../ui/kit/index.js";
+import { openSearcher } from "../store/searcher.js";
 import { App } from "./app.js";
 import { rescue, rescued } from "./rescue.js";
 import { type OpenScreen, openScreen } from "./screen.js";
@@ -28,6 +29,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
   store.check();
   const { dir } = await resolveConfig(ctx.env, ctx.cwd);
   const saver = openSaver(dir);
+  const searcher = openSearcher(dir);
   const kept: string[] = [];
   const screen = await open();
   const { renderer } = screen;
@@ -59,6 +61,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
         confirmForever: (question) => lend(async () => (await import("../prompts/index.js")).confirmForever(ui, question)),
         edit: (note) => lend(() => editAndSave(store, note, { env: ctx.env, suspend: () => void ctx.stdin.pause() })),
         copy: (text) => copyText(text, { env: ctx.env, write: (sequence) => ctx.stdout.raw(sequence) }),
+        search: searcher.search,
         readClipboard: () => readClipboard(ctx.env),
         rescue: (note) => rescue(ctx.env, note),
         quit: (files) => {
@@ -71,6 +74,8 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
     );
     renderer.on("render:error", ({ error }: { error: Error }) => fail(error));
     renderer.on("handler:error", ({ error }: { error: Error }) => fail(error));
+    // Once the notes are on screen, so it delays neither them nor the first search.
+    renderer.once("frame", () => setTimeout(searcher.warm, 0));
     const opened = app;
     const drawn = (root = createRoot(renderer));
     const draw = () =>
@@ -97,7 +102,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
     app?.close();
     root?.unmount();
     await screen.close();
-    await saver.close();
+    await Promise.all([saver.close(), searcher.close()]);
     for (const file of kept) ctx.stderr.failure("Your last changes couldn't be saved to the note.", `They're in ${file}.`);
     if (failure) ctx.stderr.failure("Your last changes couldn't be saved.", `Writing them to a file failed too: ${String(failure)}`);
   }

@@ -1,8 +1,10 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tagCommand } from "../src/commands/tag.js";
+import type { Context } from "../src/context.js";
 import type { Note } from "../src/note.js";
-import { openNotes } from "../src/store/notes.js";
+import { type Notes, openNotes } from "../src/store/notes.js";
 import { quill, seed, tempDir } from "./helpers.js";
 
 const note = (id: string, title: string, day: number, tags: string[] = []): Note => {
@@ -304,4 +306,27 @@ it("counts are right with 10,000 notes, 4,000 tags and 200 notebooks", async () 
   const books = new Map(JSON.parse(await ok("notebook", "--json")).map((n: { notebook: string; notes: number }) => [n.notebook, n.notes]));
   expect(books.size).toBe(200);
   expect([books.get("Top 0"), books.get("Top 0/Child 1"), books.get("Top 0/Child 2"), books.get("Top 9")]).toEqual([850, 0, 50, 950]);
+});
+
+it("quill tag puts its tags on a copy when another program saves in between", async () => {
+  const dir = await tempDir();
+  seed(dir, [{ id: "k3f9a2", title: "Groceries", body: "milk", tags: ["home"], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }]);
+  const store = openNotes(dir);
+  const other = openNotes(dir);
+  const lines: string[] = [];
+  const slow = { ...store, update: (...args: Parameters<Notes["update"]>) => {
+    const now = other.get("k3f9a2")!;
+    other.update(now.id, now.revision, { title: now.title, body: "milk and eggs", tags: now.tags });
+    return store.update(...args);
+  } };
+  const stdout = { line: (text: string) => lines.push(text), success: (text: string) => lines.push(text) };
+  expect(await tagCommand.run({ store: async () => slow, stdout } as unknown as Context, ["k3f9a2", "later"])).toBe(0);
+  const notes = store.list().map(({ id }) => store.get(id)!);
+  store.close();
+  other.close();
+  expect(notes).toHaveLength(2);
+  expect(notes.find(({ id }) => id === "k3f9a2")).toMatchObject({ body: "milk and eggs", tags: ["home"] });
+  const copy = notes.find(({ id }) => id !== "k3f9a2")!;
+  expect(copy).toMatchObject({ body: "milk", tags: ["home", "later"] });
+  expect(lines.join("\n")).toContain(`${copy.id} is a copy with these tags`);
 });

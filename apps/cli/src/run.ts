@@ -98,6 +98,8 @@ export async function run(options: RunOptions): Promise<number> {
     if (debug && error instanceof Error && error.stack) stderr.raw(`\n${error.stack}\n`);
     return ExitCode.error;
   } finally {
+    const notice = notes?.notice();
+    if (notice) stderr.line(notice);
     notes?.close();
   }
 }

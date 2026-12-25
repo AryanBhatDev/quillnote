@@ -1,6 +1,7 @@
 import { QuillError } from "../errors.js";
 import type { OpenNote } from "../store/notes.js";
 import type { Saver } from "../store/saver.js";
+import { typedTags } from "../tags.js";
 import { lineEndings } from "./line-endings.js";
 
 /** Saved: every key is on disk. Failed: the last try didn't work, and there's text that isn't on disk. */
@@ -29,6 +30,9 @@ export class EditSession {
   /** The text as last saved, so undoing back to it writes nothing. */
   #onDisk: string;
   #titleOnDisk: string;
+  #tagsOnDisk: string;
+  /** The tags it had when editing started. */
+  readonly #firstTags: readonly string[];
   /** The title it had when editing started, which an empty one goes back to. */
   readonly #firstTitle: string;
   #read: (() => string) | undefined;
@@ -47,6 +51,8 @@ export class EditSession {
   ) {
     this.#note = note;
     this.#onDisk = note.body;
+    this.#firstTags = note.tags;
+    this.#tagsOnDisk = note.tags.join();
     this.#titleOnDisk = this.#firstTitle = note.title;
   }
 
@@ -86,6 +92,12 @@ export class EditSession {
   /** The title was edited. */
   retitle(title: string): void {
     this.#note = { ...this.#note, title: title.trim() || this.#firstTitle };
+    this.edited();
+  }
+
+  /** The tags were edited: all of them, as typed. */
+  retag(text: string): void {
+    this.#note = { ...this.#note, tags: typedTags(text, this.#firstTags) };
     this.edited();
   }
 
@@ -139,12 +151,13 @@ export class EditSession {
     }, SLOW_MS);
     try {
       // An edit that changed nothing, or was undone.
-      if (body === this.#onDisk && title === this.#titleOnDisk) return this.#savedUpTo(edits);
+      if (body === this.#onDisk && title === this.#titleOnDisk && tags.join() === this.#tagsOnDisk) return this.#savedUpTo(edits);
       const { conflict, ...saved } = await this.saver.save({ id, revision }, { title, tags, body });
       this.#note = { ...this.#note, ...saved };
       if (conflict) this.copied = { from: id, why: conflict };
       this.#onDisk = body;
       this.#titleOnDisk = title;
+      this.#tagsOnDisk = tags.join();
       this.#savedUpTo(edits);
     } catch (error) {
       clearTimeout(this.#timer);

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { TextAttributes } from "@opentui/core";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
+import { openDatabase } from "../src/store/open.js";
 import { openNotes } from "../src/store/notes.js";
 import { displayWidth } from "../src/ui/format.js";
 import { seed, tempDir } from "./helpers.js";
@@ -34,6 +35,8 @@ function saved(dir: string): Note[] {
   return notes;
 }
 const rows = (screen: string) => screen.replace(/\n$/, "").split("\n");
+/** Esc and a key right after it would be read as Alt and that key. */
+const NO_SEARCH = /^(?![\s\S]*esc clear)/;
 const quit = async (t: Awaited<ReturnType<typeof terminal>>) => {
   await t.press("q");
   expect((await t.result).code).toBe(0);
@@ -75,7 +78,7 @@ describe("the app at each size", () => {
     const screen = await t.waitFor(/Note +\d+\/\d+/);
     expect(screen).toContain("wrapped words");
     expectWhole(screen, columns, height);
-    expect(rows(screen)[0]).toMatch(/Notebooks +1\/4 │ Notes +1\/60 │ Note +\d+\/\d+/);
+    expect(rows(screen)[0]).toMatch(/Library +1\/\d+ │ Notes +1\/60 │ Note +\d+\/\d+/);
     expect(rows(screen)[2]).toMatch(/› All notes +60 │ › A title much.*… .* │ n00001 · 2025-12-31.* · #/);
     for (const hint of ["n new", "e edit", "d delete", "y copy", "/ search", "↑↓ move", "tab next pane", "q quit"]) expect(screen).toContain(hint);
     await quit(t);
@@ -97,7 +100,7 @@ describe("the app at each size", () => {
       for (const line of lines) expect(displayWidth(line)).toBeLessThanOrEqual(columns);
     }
     t.resize(60, 20);
-    expect(await t.waitFor("› Title 31")).not.toContain("Notebooks");
+    expect(await t.waitFor("› Title 31")).not.toContain("Library");
     await t.press(KEY.tab);
     await t.waitFor("Text of 31");
     t.resize(80, 24);
@@ -155,12 +158,12 @@ describe("focus, position and keys", () => {
 
   it("shows the notes of the chosen notebook, and its place", async () => {
     const { t } = await open(many(5), { notebooks: { Home: [], Work: ["n00002", "n00004"], "Work/Deep": ["n00005"] } });
-    await t.press("h", "j");
+    await t.press("h", "j", "j", "j", "j", "j");
     expect(await t.waitFor("No notes in this notebook.")).toContain("Choose All notes to see the rest.");
     await t.press("j");
     const screen = await t.waitFor("Text of 2");
     // With the note of the notebook inside it.
-    expect(rows(screen)[0]).toMatch(/Notebooks +3\/5 │ Notes +1\/3/);
+    expect(rows(screen)[0]).toMatch(/Library +7\/8 │ Notes · \S+ +1\/3/);
     expect(screen).not.toContain("Title 1");
     await t.press("j");
     await t.waitFor("Text of 5");
@@ -253,6 +256,74 @@ describe("the 0.2 list keys", () => {
     await quit(t);
   });
 
+  it("underlines what matched in the list and the note, without colour too, and shows where a long text matched", async () => {
+    const { t } = await open([note(1, { title: "Zebra plan", body: "nothing" }), note(2, { title: "Far", body: `${long(80)}\nthe last zebra of all` }), note(3, { title: "Other", body: "nothing" })], { env: { NO_COLOR: "1" } });
+    const underlined = () => t.spans().flatMap((line) => line.spans).filter((span) => span.attributes & TextAttributes.UNDERLINE).map((span) => span.text);
+    await t.press("/", ..."zeb");
+    // Two of the three notes match, so this is only on screen once the search has answered.
+    await t.waitFor(/Notes +1\/2/);
+    expect(underlined()).toEqual(["Zeb"]);
+    await t.press(KEY.down);
+    expect(pane(await t.waitFor(/Match: /), 2)).toContain("zebra");
+    expect(underlined()).toEqual(expect.arrayContaining(["Zeb", "zeb"]));
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await quit(t);
+  });
+
+  it("opens a match in the editor, and then finds what was typed there", async () => {
+    const { t } = await open([note(1, { title: "Alpha" }), note(2, { title: "Beta" })]);
+    // The letters are also keys of the list and the editor.
+    await t.press("/", ..."alpha");
+    await t.waitFor(/Notes +1\/1/);
+    await t.press(KEY.enter);
+    await t.waitFor("e edit");
+    await t.press("e");
+    await t.waitFor("esc");
+    await t.press(..."quendy ");
+    await t.waitFor("quendy ");
+    await t.press(KEY.escape);
+    await t.waitFor("e edit");
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await t.press("/", ..."quendy");
+    await t.waitFor(/Notes +1\/1/);
+    expect(await t.waitFor("Match: ")).toContain("› Alpha");
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await quit(t);
+  });
+
+  it("searches only the chosen notebook, and says when there are more matches than it lists", async () => {
+    const { t } = await open(many(250), { columns: 120, rows: 40, notebooks: { Work: ["n00240", "n00250"] } });
+    await t.press("/", ..."title");
+    await t.waitFor(/Notes +1\/50\+/);
+    // Recent, Favorites, Archive and Trash are above it, and passing them keeps the search.
+    await t.press(KEY.enter, "h", "j", "j", "j", "j", "j");
+    await t.waitFor(/Notes · Work +1\/2 /);
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await quit(t);
+  });
+
+  it("says that the search index was made again once the search field is done with, and loses no key", async () => {
+    const dir = await tempDir();
+    seed(dir, [note(1, { title: "Zebra" }), note(2)]);
+    const db = openDatabase(dir, false)!;
+    db.run("UPDATE search_state SET made_by = 'another version'");
+    db.close();
+    const t = await terminal([], { env: { NOTE_DIR: dir } });
+    await t.waitFor("q quit");
+    await t.press("/", ..."zebra");
+    expect(await t.waitFor(/Notes +1\/1/)).toContain("/ zebra");
+    await t.press(KEY.enter);
+    const screen = await t.waitFor("The search index came from another version of quill, so it was made again.");
+    expect(screen).toContain("The notes are fine.");
+    await t.press(KEY.escape);
+    await t.waitFor("q quit");
+    await quit(t);
+  });
+
   it("n saves a new note, y copies, d asks and deletes", async () => {
     // Stand-ins for the clipboard tools, so the test never touches the real one.
     const bin = await tempDir();
@@ -319,7 +390,7 @@ describe("the 0.2 list keys", () => {
 describe("empty states", () => {
   it.each(SIZES)("%i×%i: with no notes, each pane says what to do next, and only keys that work are shown", async (columns, height) => {
     const { t } = await open([], { columns, rows: height });
-    expect(pane(t.screen(), 0)).toContain("No notebooks yet. Press tab to go to your notes.");
+    expect(pane(t.screen(), 0)).toContain("N makes one.");
     expect(pane(t.screen(), 1)).toContain("No notes yet. Press n to write one.");
     expect(pane(t.screen(), 2)).toContain("No note to show. The note you select in the list opens here.");
     expect(t.screen()).not.toContain("e edit");

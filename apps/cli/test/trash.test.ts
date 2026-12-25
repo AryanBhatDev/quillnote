@@ -178,7 +178,6 @@ describe("30 days", () => {
     }
     expect(left()).toBe(0);
     expect(times.length).toBeGreaterThan(5);
-    console.log(`cleaning 5,000: ${times.length} steps, longest ${Math.max(...times).toFixed(1)} ms`);
   });
 });
 
@@ -231,7 +230,7 @@ describe("Trash in the app", () => {
       await t.press("d");
       await t.waitFor(`Delete "${title}"?`);
       await t.press("y");
-      await t.waitFor(/✓ Moved .* to Trash\. ctrl\+z brings it back\./);
+      await t.waitFor(/✓ Moved .* to Trash *\n +ctrl\+z brings it back\./);
     };
     await t.waitFor("› Plan");
     await remove("Plan");
@@ -244,12 +243,18 @@ describe("Trash in the app", () => {
     await remove("Milk");
     await t.press("\u000b", "view trash", KEY.enter);
     const screen = await t.waitFor("› Milk");
-    console.log(screen);
     expect(screen).toMatch(/Trash +1\/2/);
     expect(screen).toContain("Text of Milk");
     expect(screen).toContain("r restore");
     expect(screen).toContain("d delete forever");
     expect(screen).not.toContain("e edit");
+    // Milk's text has no "plan" in it, and neither has Taxes, which isn't in Trash.
+    await t.press("/", "plan", KEY.enter);
+    expect(await t.waitFor(/Trash +1\/1/)).toContain("› Plan");
+    await t.press(KEY.escape);
+    await t.waitFor(/Trash +\d\/2/);
+    await t.press("g");
+    await t.waitFor("› Milk");
     await t.press("e");
     await t.waitFor("Restore the note first, with r.");
     await t.press("j");
@@ -286,7 +291,6 @@ describe("Trash in the app", () => {
     const [first] = store.list();
     const start = performance.now();
     await saver.save({ id: first!.id, revision: 1 }, { title: "Saved", body: "meanwhile", tags: [] });
-    console.log(`save during cleaning: ${(performance.now() - start).toFixed(1)} ms`);
     expect(await cleaned).toBeGreaterThan(2900);
     expect(store.count({ trashed: true })).toBe(0);
     expect(store.list().map(({ title }) => title)).toEqual(["Saved"]);

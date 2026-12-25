@@ -13,8 +13,8 @@ export async function parseArgs<T>(command: string, args: string[], build: (y: A
     .help(false)
     .version(false)
     .strictOptions()
-    // Otherwise a note called 1e3 is saved as 1000, and a notebook 2025.10 becomes 2025.1.
-    .parserConfiguration({ "camel-case-expansion": false, "parse-positional-numbers": false })
+    // Otherwise an id such as 5918e3 is read as 5918000, and a notebook 2025.10 becomes 2025.1.
+    .parserConfiguration({ "camel-case-expansion": false, "parse-numbers": false, "parse-positional-numbers": false })
     .fail((message, error) => {
       // yargs reports some input mistakes as a YError instead of a message; anything else is a real bug.
       if (error && error.name !== "YError") throw error;
