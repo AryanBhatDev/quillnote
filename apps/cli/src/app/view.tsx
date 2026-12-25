@@ -3,8 +3,9 @@ import { RGBA, type TextRenderable } from "@opentui/core";
 import { extend, flushSync, useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { QuillError } from "../errors.js";
-import type { Hit } from "../fuzzy.js";
 import type { Notebook, OpenNote } from "../store/notes.js";
+import type { Hit } from "../store/search.js";
+import { type Excerpt, marker, parseQuery, type Range } from "../store/search-text.js";
 import { displayWidth, formatDate, padEnd, SYMBOL, truncate } from "../ui/format.js";
 import { type App, type Message } from "./app.js";
 import type { EditSession } from "./edit-session.js";
@@ -13,7 +14,7 @@ import { keyName } from "./keys.js";
 import { GAP, type Layout, MARGIN, type Pane } from "./layout.js";
 import { NoteArea, wrapFor } from "./note-area.js";
 import { NotesList } from "./notes-list.js";
-import { chunk, marked, styled, type Theme } from "./theme.js";
+import { chunk, marked, styled, type Theme, within } from "./theme.js";
 
 declare module "@opentui/react" {
   interface OpenTUIComponents {
@@ -71,7 +72,7 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
               ) : app.editing ? (
                 <NoteEditor key={editorKey(app.editing)} titleFocused={app.context === "title"} app={app} session={app.editing} details={app.editing.details} width={width} height={layout.height} theme={theme} />
               ) : app.opened ? (
-                <NoteText app={app} opened={app.opened} hit={app.hit} scroll={app.scroll} width={width} height={layout.height} theme={theme} />
+                <NoteText app={app} opened={app.opened} hit={app.hit} query={app.search?.answered} scroll={app.scroll} width={width} height={layout.height} theme={theme} />
               ) : (
                 <Empty lines={["No note to show.", "The note you select in the list opens here."]} width={width} theme={theme} />
               )}
@@ -136,7 +137,7 @@ const editorKey = (session: EditSession) => keys.get(session) ?? (keys.set(sessi
 /** Where the pane is: which of how many, or for a note, the last line on screen. */
 function position(app: App, pane: Pane): string {
   if (pane === "notebooks") return of(app.notebook + 1, app.notebooks.length + 1);
-  if (pane === "notes") return of(app.selected + 1, app.listed.length);
+  if (pane === "notes") return of(app.selected + 1, app.listed.length) + (app.search?.more ? "+" : "");
   if (app.editing) return of(app.cursor.line, app.cursor.lines);
   return app.opened && app.noteLines > 0 ? of(Math.min(app.noteLines, app.scroll + app.noteRows), app.noteLines) : "";
 }
@@ -210,7 +211,12 @@ function Empty({ lines: [what, next], width, theme }: { lines: readonly [string,
 }
 
 function noNotes({ search, all }: App): readonly [string, string] {
-  if (search?.query.trim()) return search.done ? [`No notes match "${truncate(search.query.trim(), 40)}".`, "Press esc to clear the search."] : ["Searching…", "Press esc to stop."];
+  if (search?.query.trim()) {
+    if (search.error) return [search.error.message, search.error.hint];
+    // Until the next answer is in, this is about the last one, unless that takes long.
+    if (search.slow || search.answered === undefined) return ["Searching…", "Press esc to stop."];
+    return [`No notes match "${truncate(search.answered.trim(), 40)}".`, "Press esc to clear the search."];
+  }
   if (all.length === 0) return ["No notes yet.", "Press n to write one."];
   return ["No notes in this notebook.", "Choose All notes to see the rest."];
 }
@@ -219,17 +225,45 @@ interface NoteTextProps {
   app: App;
   opened: OpenNote | QuillError;
   hit: Hit | undefined;
+  /** The query that `hit` matches. */
+  query: string | undefined;
   scroll: number;
   width: number;
   height: number;
   theme: Theme;
 }
 
-/** The note: a line of details, then its text, wrapped by OpenTUI. */
-const NoteText = memo(function NoteText({ app, opened, hit, scroll, width, height, theme }: NoteTextProps) {
+/** How much of a text has its matches marked, and how many of each term. Marking all of a 100 KB note would hold up the next key. */
+const MARKED = 10_000;
+const EACH = 200;
+
+/** The part of the excerpt that fits in one line, with its first match in it. */
+function excerptLine({ text, matches }: Excerpt, width: number, theme: Theme) {
+  const label = "Match: ";
+  const room = Math.max(1, width - label.length);
+  const first = matches[0]?.[0] ?? 0;
+  let from = 0;
+  if (first > room / 3) {
+    const space = text.indexOf(" ", first - Math.floor(room / 3));
+    from = space >= 0 && space < first ? space + 1 : first;
+  }
+  const lead = from > 0 ? "…" : "";
+  const whole = lead + text.slice(from);
+  const cut = truncate(whole, room);
+  const moved = matches.map(([start, end]): Range => [start - from + lead.length, end - from + lead.length]);
+  return styled(chunk(label, theme.dim), ...marked(cut, within(moved, whole, cut), theme.dim, theme));
+}
+
+/** The note: a line of details, then its text, wrapped by OpenTUI. While searching, the line between them shows where the text matched. */
+const NoteText = memo(function NoteText({ app, opened, hit, query, scroll, width, height, theme }: NoteTextProps) {
   const renderer = useRenderer();
   const text = useRef<TextRenderable>(null);
   const body = opened instanceof QuillError ? undefined : opened.body;
+  const inText = hit?.match === "text" && hit.excerpt.matches.length > 0;
+  const content = useMemo(
+    () => (body && inText && query ? styled(...marked(body, marker(parseQuery(query)).text(body.slice(0, MARKED), EACH), theme.plain, theme)) : (body ?? "")),
+    [body, inText, query, theme],
+  );
   // How the text wraps is known once it has been laid out, so the position in the header follows the drawing.
   useEffect(() => {
     const measure = () => {
@@ -249,9 +283,9 @@ const NoteText = memo(function NoteText({ app, opened, hit, scroll, width, heigh
   return (
     <box flexDirection="column" width={width} height={height}>
       <Details note={opened} width={width} theme={theme} />
-      <box height={1} flexShrink={0} />
+      {inText ? <text width={width} height={1} flexShrink={0} wrapMode="none" content={excerptLine(hit.excerpt, width, theme)} /> : <box height={1} flexShrink={0} />}
       {body ? (
-        <text ref={text} width={width} height={Math.max(1, height - 2)} wrapMode="word" content={hit?.body.length ? styled(...marked(body, hit.body, theme.plain, theme)) : body} />
+        <text ref={text} width={width} height={Math.max(1, height - 2)} wrapMode="word" content={content} />
       ) : (
         <text width={width} content={styled(chunk("No body yet. Press e to edit.", theme.dim))} />
       )}
@@ -322,14 +356,14 @@ function Footer({ app, theme }: { app: App; theme: Theme }) {
     return (
       <box flexDirection="column" height={2} flexShrink={0}>
         <text width={width} height={1} wrapMode="none" content={styled(...(mark ? [mark] : []), chunk(truncate(message.text, width - 2), theme.plain))} />
-        {message.kind === "error" ? <text width={width} height={1} wrapMode="none" content={styled(chunk(`  ${truncate(message.hint, width - 2)}`, theme.dim))} /> : null}
+        {message.kind !== "files" && message.hint ? <text width={width} height={1} wrapMode="none" content={styled(chunk(`  ${truncate(message.hint, width - 2)}`, theme.dim))} /> : null}
       </box>
     );
   }
   if (problem) {
     return (
       <box flexDirection="column" height={2} flexShrink={0}>
-        {search ? <SearchField app={app} query={search.query} typing={search.typing} done={search.done} width={width} theme={theme} /> : null}
+        {search ? <SearchField app={app} query={search.query} typing={search.typing} slow={search.slow ?? false} width={width} theme={theme} /> : null}
         <text width={width} height={1} wrapMode="none" content={styled(chunk(`${SYMBOL.failure} `, theme.error), chunk(truncate(problem, width - 2), theme.plain))} />
         {search ? null : <HintLine hints={JSON.stringify(lines[0] ?? [])} end="" width={width} theme={theme} />}
       </box>
@@ -340,7 +374,7 @@ function Footer({ app, theme }: { app: App; theme: Theme }) {
   const where = location && (lines.length < 2 && !search ? width : room) >= 8 ? truncate(location, lines.length < 2 && !search ? width : room) : "";
   return (
     <box flexDirection="column" height={2} flexShrink={0}>
-      {search ? <SearchField app={app} query={search.query} typing={search.typing} done={search.done} width={width} theme={theme} /> : null}
+      {search ? <SearchField app={app} query={search.query} typing={search.typing} slow={search.slow ?? false} width={width} theme={theme} /> : null}
       {lines.map((line, i) => {
         const atEnd = i === lines.length - 1 && where && (lines.length > 1 || search) ? " ".repeat(3 + room - displayWidth(where)) + where : "";
         return <HintLine key={i} hints={JSON.stringify(line)} end={atEnd} width={width} theme={theme} />;
@@ -372,8 +406,8 @@ function wrapHints(all: Hints, width: number, max: number): Hints[] {
   return lines;
 }
 
-function SearchField({ app, query, typing, done, width, theme }: { app: App; query: string; typing: boolean; done: boolean; width: number; theme: Theme }) {
-  const status = done || !query.trim() ? "" : " searching…";
+function SearchField({ app, query, typing, slow, width, theme }: { app: App; query: string; typing: boolean; slow: boolean; width: number; theme: Theme }) {
+  const status = slow ? " searching…" : "";
   const room = Math.max(1, width - 2 - status.length);
   return (
     <box flexDirection="row" height={1} flexShrink={0}>

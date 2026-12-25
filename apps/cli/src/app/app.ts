@@ -1,14 +1,14 @@
 import type { EditResult } from "../editor.js";
 import { Cancelled, QuillError } from "../errors.js";
-import type { Hit } from "../fuzzy.js";
 import type { NoteSummary } from "../note.js";
 import type { Notebook, Notes, OpenNote } from "../store/notes.js";
+import type { Hit } from "../store/search.js";
+import type { Results, Searcher } from "../store/searcher.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
 import type { Saver } from "../store/saver.js";
 import type { Context } from "./commands.js";
 import { EditSession } from "./edit-session.js";
 import { clamp, type Layout, layoutFor, type Pane, PANES, scrollTop } from "./layout.js";
-import { search } from "./search.js";
 
 export interface Draft {
   title: string;
@@ -21,6 +21,7 @@ export interface Host {
   confirmDelete(note: NoteSummary): Promise<boolean>;
   edit(note: OpenNote): Promise<EditResult>;
   copy(text: string): Promise<unknown>;
+  search: Searcher["search"];
   /** The system clipboard's text, when it can be read. */
   readClipboard(): string | undefined;
   /** Writes text that couldn't be saved to a file, and returns its path. */
@@ -42,21 +43,29 @@ export interface TextArea {
   focus(): void;
 }
 
-/** What the footer shows instead of the keys: an outcome, a problem with what to do about it, or files, whose paths are shown whole. */
-export type Message = { kind: "done" | "info"; text: string } | { kind: "error"; text: string; hint: string } | { kind: "files"; text: string; files: readonly string[] };
+/** What the footer shows instead of the keys: an outcome, a problem with what to do about it, or files, whose paths are shown whole. One with a hint stays until the next key, so it can be read. */
+export type Message = { kind: "done" | "info"; text: string; hint?: string } | { kind: "error"; text: string; hint: string } | { kind: "files"; text: string; files: readonly string[] };
 
 export interface Search {
   query: string;
   /** Letters go to the query. Otherwise the search is on as a filter, and the keys are the list's. */
   typing: boolean;
-  /** Undefined until the first matches are in. */
+  /** Undefined until the first matches are in. They stay until the next ones are, so the list doesn't flash. */
   hits?: readonly Hit[];
-  /** Whether the texts have been searched too. */
-  done: boolean;
+  /** There are more matches than `hits` has. */
+  more?: boolean;
+  /** The query that `hits` is for. */
+  answered?: string;
+  /** Why it couldn't be done. */
+  error?: Results["error"];
+  /** It's taking long enough to say so. */
+  slow?: boolean;
 }
 
 /** How long a message about something that worked stays. */
 const MESSAGE_MS = 1200;
+/** A search that takes longer than this says that it's searching. Most take a few milliseconds. */
+const SLOW_MS = 150;
 
 /**
  * Everything the app shows, and the only place it changes. It owns the focus,
@@ -97,6 +106,11 @@ export class App {
   #version = 0;
   readonly #listeners = new Set<() => void>();
   #stopSearch: (() => void) | undefined;
+  /** The user chose another note since the last search began. */
+  #moved = false;
+  #slowTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What the notes have to say, until the search field no longer needs its place. */
+  #notice: string | undefined;
   #messageTimer: ReturnType<typeof setTimeout> | undefined;
   #draft: Draft | undefined;
   #busy = false;
@@ -192,7 +206,10 @@ export class App {
       if (next !== this.notebook) this.#chooseNotebook(next);
     } else {
       const next = clamp(this.selected + by, 0, Math.max(0, this.listed.length - 1));
-      if (next !== this.selected) this.#select(next);
+      if (next !== this.selected) {
+        this.#moved = true;
+        this.#select(next);
+      }
     }
     this.#changed();
   }
@@ -207,37 +224,36 @@ export class App {
   /** Starts typing a search, or goes back to the one that's on. */
   startSearch(): void {
     this.focusOn("notes");
-    this.search = { query: "", done: true, ...this.search, typing: true };
+    this.search = { query: "", ...this.search, typing: true };
     this.#changed();
   }
   setQuery(query: string): void {
-    this.#stopSearch?.();
-    this.#stopSearch = undefined;
+    this.#cancelSearch();
     if (!query.trim()) {
-      this.search = { query, typing: true, done: true };
+      this.search = { query, typing: true };
       this.#hitNotes = undefined;
       this.#select(0);
       return this.#changed();
     }
-    // The last matches stay until the first new ones are in, so the list doesn't flash.
-    this.search = { ...this.search, query, typing: true, done: false };
-    this.#runSearch(query, () => undefined);
+    this.search = { ...this.search, query, typing: true };
+    this.#runSearch(undefined, true);
     this.#changed();
   }
   /** Keeps the matches and gives the keys back to the list. */
   finishSearch(): void {
     if (!this.search?.query.trim()) return this.clearSearch();
     this.search = { ...this.search, typing: false };
+    this.#sayNotice();
     this.#changed();
   }
   /** Shows every note again, with the same one selected. */
   clearSearch(): void {
     const id = this.selectedNote?.id;
-    this.#stopSearch?.();
-    this.#stopSearch = undefined;
+    this.#cancelSearch();
     this.search = undefined;
     this.#hitNotes = undefined;
     this.#select(this.#indexOf(id) ?? 0);
+    this.#sayNotice();
     this.#changed();
   }
   /** Esc: drops the search, or goes back a pane. */
@@ -516,14 +532,14 @@ export class App {
   say(message: Message | undefined): void {
     clearTimeout(this.#messageTimer);
     this.message = message;
-    // A problem stays until the next key, so it can be read.
-    if (message && (message.kind === "done" || message.kind === "info")) this.#messageTimer = setTimeout(() => this.say(undefined), MESSAGE_MS);
+    // Anything with more to read stays until the next key.
+    if (message && message.kind !== "files" && message.hint === undefined) this.#messageTimer = setTimeout(() => this.say(undefined), MESSAGE_MS);
     this.#changed();
   }
 
   close(): void {
     clearTimeout(this.#messageTimer);
-    this.#stopSearch?.();
+    this.#cancelSearch();
     this.#listeners.clear();
   }
 
@@ -532,11 +548,21 @@ export class App {
     for (const listener of this.#listeners) listener();
   }
 
+  /** Shows what the notes have to say, after what just happened. Not in place of the search field: the keys go there. */
+  #sayNotice(): void {
+    if (this.#notice === undefined || this.search?.typing) return;
+    const [first, rest] = splitSentence(this.#notice);
+    this.#notice = undefined;
+    this.say({ kind: "info", text: first, hint: rest });
+  }
+
   /** Runs something that takes a while, ignoring keys meanwhile, then says how it went. */
   async #task(work: () => Promise<Message | undefined>): Promise<void> {
     this.#busy = true;
     try {
       this.say(await work());
+      this.#notice = this.store.notice() ?? this.#notice;
+      this.#sayNotice();
     } catch (error) {
       if (error instanceof Cancelled) this.say({ kind: "info", text: error.message });
       else if (error instanceof QuillError) this.say({ kind: "error", text: error.message, hint: error.hint });
@@ -586,13 +612,13 @@ export class App {
     this.notebook = index;
     this.#filter();
     this.#keepOnScreen();
-    if (this.search) this.#searchAgain();
+    if (this.search) this.#searchAgain(undefined, true);
     else this.#select(0);
   }
 
   /** Reads the list again after a write, and selects the note `id`; without one the selection stays where it is, on the next note. */
   #show(id?: string): void {
-    this.#stopSearch?.();
+    this.#cancelSearch();
     this.#load();
     if (id !== undefined && !this.#inNotebook.some((note) => note.id === id)) {
       this.notebook = 0;
@@ -603,33 +629,51 @@ export class App {
   }
 
   /** Runs the same search on what's there now. A new or edited note that doesn't match it is shown anyway, by ending the search. */
-  #searchAgain(id?: string): void {
+  #searchAgain(id?: string, fresh = false): void {
     const query = this.search?.query ?? "";
     if (!query.trim()) return this.#select(this.#indexOf(id) ?? 0);
     // What's shown meanwhile may hold notes that are gone.
     const ids = new Set(this.#inNotebook.map((note) => note.id));
     const hits = this.search?.hits?.filter((hit) => ids.has(hit.note.id)) ?? [];
-    this.search = { ...this.search!, hits, done: false };
+    this.search = { ...this.search!, hits };
     this.#hitNotes = hits.map((hit) => hit.note);
-    this.#select(this.#indexOf(id) ?? this.selected);
-    this.#runSearch(query, () => id);
+    this.#select(this.#indexOf(id) ?? (fresh ? 0 : this.selected));
+    this.#runSearch(id, fresh);
   }
-  #runSearch(query: string, want: () => string | undefined): void {
-    this.#stopSearch?.();
-    let first = true;
-    this.#stopSearch = search(query, this.#inNotebook, () => this.store.each(), (hits, done) => {
-      const id = want() ?? (first ? undefined : this.selected > 0 ? this.selectedNote?.id : undefined);
-      first = false;
-      this.search = { ...this.search!, hits, done };
+  /**
+   * Searches for the query. If the note `id` is given and isn't among the matches, it's shown by ending the search.
+   * A `fresh` search starts at the best match. Otherwise, or once the user has moved, the selection stays on its note.
+   */
+  #runSearch(id: string | undefined, fresh: boolean): void {
+    this.#cancelSearch();
+    this.#moved = false;
+    const query = this.search!.query;
+    this.#slowTimer = setTimeout(() => {
+      this.search = { ...this.search!, slow: true };
+      this.#changed();
+    }, SLOW_MS);
+    this.#stopSearch = this.host.search(query, this.notebooks[this.notebook - 1]?.seq, ({ hits, more, error, notice }) => {
+      this.#cancelSearch();
+      this.#notice = notice ?? this.#notice;
+      // The note being edited must stay the selected one, or the next key after the editor would act on another.
+      const shown = this.editing?.id ?? (this.#moved ? undefined : id);
+      const stay = fresh && !this.#moved ? undefined : this.selectedNote?.id;
+      this.search = { query, typing: this.search!.typing, hits, more, answered: query, ...(error ? { error } : {}) };
       this.#hitNotes = hits.map((hit) => hit.note);
-      const index = this.#indexOf(id);
-      if (done && want() !== undefined && index === undefined) {
+      if (shown !== undefined && this.#indexOf(shown) === undefined) {
         this.search = undefined;
         this.#hitNotes = undefined;
-        this.#select(this.#indexOf(id) ?? 0);
-      } else this.#select(index ?? 0);
+      }
+      this.#select(this.#indexOf(shown ?? stay) ?? (fresh ? 0 : this.selected));
+      this.#sayNotice();
       this.#changed();
     });
+  }
+  #cancelSearch(): void {
+    clearTimeout(this.#slowTimer);
+    this.#stopSearch?.();
+    this.#stopSearch = undefined;
+    if (this.search?.slow) this.search = { ...this.search, slow: false };
   }
 
   #indexOf(id: string | undefined): number | undefined {
@@ -661,3 +705,8 @@ export const copiedText = ({ from, why }: NonNullable<EditSession["copied"]>, id
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const named = (note: NoteSummary) => `${note.id}  ${truncate(note.title, MAX_TITLE)}`;
+
+function splitSentence(text: string): [string, string] {
+  const end = text.indexOf(". ") + 1;
+  return end > 0 ? [text.slice(0, end), text.slice(end + 1)] : [text, ""];
+}

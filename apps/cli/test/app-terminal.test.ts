@@ -110,6 +110,16 @@ describe("text typed just before quill ends is on disk", () => {
     expect(body(dir)).toBe("typed about Alpha");
   });
 
+  it("when it's the first text typed, and the hang-up came before quill had read it", async () => {
+    const { t, dir, home, ended } = await start(join(import.meta.dirname, "fixtures/busy-hang-up.ts"));
+    await t.send("the editor", "e", (screen) => screen.some((row) => row.includes("esc done")));
+    await t.sendBlind("\x07", 0);
+    await expect.poll(() => readdir(home)).toContain("busy");
+    await t.sendBlind("typed ", 0);
+    expect((await ended()).code).toBe("129");
+    expect(body(dir)).toBe("typed about Alpha");
+  });
+
   it("after a hang-up while a prompt has the terminal, in a file when the note couldn't be saved", async () => {
     const { t, dir, home, pid } = await typed();
     const files = (await readdir(dir)).map((name) => join(dir, name));
