@@ -140,7 +140,7 @@ describe("text typed just before quill ends is on disk", () => {
       await t.sendBlind("more ", 0);
       await t.until("the failure", (screen) => screen.some((row) => row.includes("not saved")));
       await t.send("the list", "\x1b", (screen) => screen.some((row) => row.includes("isn't saved")));
-      await t.send("the prompt", "n", (screen) => !screen.some((row) => row.includes("Notebooks")));
+      await t.send("the prompt", "n", (screen) => !screen.some((row) => row.includes("Library")));
       process.kill(await pid(), "SIGHUP");
       const config = join(home, ".config");
       const rescued = async () => (await readdir(config, { recursive: true }).catch(() => [])).filter((name) => name.endsWith("n00000.md"));

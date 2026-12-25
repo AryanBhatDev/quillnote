@@ -29,6 +29,7 @@ async function start(count = 3) {
       const { note, conflict } = saveOrCopy(store, from, changes);
       return { id: note.id, revision: note.revision, updatedAt: note.updatedAt, ...(conflict ? { conflict } : {}) };
     },
+    clean: async () => 0,
     close: async () => {},
   };
   const files: { id: string; body: string }[] = [];
@@ -37,6 +38,7 @@ async function start(count = 3) {
   const host: Host = {
     askForNote: () => Promise.reject(new Error("not asked")),
     confirmDelete: async (_: NoteSummary) => true,
+    confirmForever: async () => true,
     edit: () => Promise.reject(new Error("not asked")),
     search: () => () => {},
         copy: async (text) => void copied.push(text),
@@ -57,7 +59,7 @@ async function start(count = 3) {
     app.startEditing();
     text = area(app.editing!.note.body);
     title = area(app.editing!.note.title);
-    app.attach(text, title);
+    app.attach(text, title, area(""));
   };
   const type = (to: string) => (Object.assign(text, { plainText: to }), text.onEdit!());
   const retitle = (to: string) => (Object.assign(title, { plainText: to }), title.onEdit!());
@@ -128,7 +130,7 @@ describe("a note whose save failed", () => {
     expect(files).toEqual([{ id: "n00001", body: "mine" }]);
   });
 
-  it("is gone when it's deleted, also when a save was under way", async () => {
+  it("is in Trash with its newest text when it's deleted, also when a save was under way", async () => {
     const { app, disk, edit, type, onDisk, quit } = await start();
     const { promise, resolve } = Promise.withResolvers<void>();
     disk.hold = promise;
@@ -142,6 +144,41 @@ describe("a note whose save failed", () => {
     await app.quit();
     expect(quit).toHaveBeenCalledWith([]);
     expect(Object.keys(onDisk()).sort()).toEqual(["n00002", "n00003"]);
+    await app.undoDelete();
+    expect(onDisk()).toMatchObject({ n00001: "mine" });
+    expect(app.selectedNote?.id).toBe("n00001");
+  });
+
+  it("goes to Trash with what was typed a moment ago", async () => {
+    const { app, edit, type, onDisk } = await start();
+    edit();
+    type("typed last");
+    app.leaveField();
+    await app.deleteNote();
+    expect(Object.keys(onDisk()).sort()).toEqual(["n00002", "n00003"]);
+    await app.undoDelete();
+    expect(onDisk()).toMatchObject({ n00001: "typed last" });
+  });
+
+  it("goes to Trash with its text in a file when it still can't be saved, and stays when that fails too", async () => {
+    const { app, host, disk, files, leaveUnsaved, onDisk } = await start();
+    await leaveUnsaved("mine");
+    const { rescue } = host;
+    host.rescue = () => Promise.reject(new QuillError("No room.", "Make some."));
+    await app.deleteNote();
+    expect(app.message).toMatchObject({ kind: "error", text: "No room." });
+    expect(app.unsaved.map(({ id }) => id)).toEqual(["n00001"]);
+    expect(Object.keys(onDisk())).toContain("n00001");
+    host.rescue = rescue;
+    await app.deleteNote();
+    expect(files).toEqual([{ id: "n00001", body: "mine" }]);
+    expect(app.message).toMatchObject({ kind: "files", files: ["/kept/n00001.md"] });
+    disk.full = false;
+    await new Promise((resolve) => setTimeout(resolve, 3300));
+    // No late save brings it back as a copy.
+    expect(Object.keys(onDisk()).sort()).toEqual(["n00002", "n00003"]);
+    await app.undoDelete();
+    expect(onDisk()).toMatchObject({ n00001: "Text of 1" });
   });
 });
 
@@ -334,7 +371,7 @@ it("saves what's typed while quill is ending", async () => {
 it("puts a rescue file into the home folder before the temporary one, which the system empties", async () => {
   const [home, temporary] = [await tempDir(), await tempDir()];
   await writeFile(join(home, "config"), "a file, so no folder can be made in it");
-  const file = await rescue({ HOME: home, TMPDIR: temporary, XDG_CONFIG_HOME: join(home, "config") }, { ...note(1), revision: 1 });
+  const file = await rescue({ HOME: home, TMPDIR: temporary, XDG_CONFIG_HOME: join(home, "config") }, { ...note(1), revision: 1, notebook: null, favorite: false, pinned: false, archivedAt: null });
   expect(file.startsWith(home)).toBe(true);
   expect((await stat(file)).mode & 0o077).toBe(0);
   expect((await stat(dirname(file))).mode & 0o077).toBe(0);

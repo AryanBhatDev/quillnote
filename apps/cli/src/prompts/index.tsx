@@ -20,11 +20,20 @@ export function confirmMove(ui: Ui, count: number, files: readonly string[]): Pr
   ));
 }
 
+/** Asks before notes are deleted for good. */
+export function confirmForever(ui: Ui, question: string): Promise<boolean> {
+  return ask<boolean>(ui, "Nothing deleted.", ({ done }) => (
+    <Screen>
+      <Confirm question={question} detail="It can't be undone." verb="Delete forever" onSubmit={done} />
+    </Screen>
+  ));
+}
+
 /** Asks before a delete. Resolves true to delete; Ctrl+C rejects with `Cancelled`. */
 export function confirmDelete(ui: Ui, title: string): Promise<boolean> {
   return ask<boolean>(ui, "Nothing deleted.", ({ done }) => (
     <Screen>
-      <Confirm question={`Delete "${title}"?`} detail="It can't be undone." verb="Delete note" onSubmit={done} />
+      <Confirm question={`Delete "${title}"?`} detail="It goes to Trash. You can restore it for 30 days." verb="Delete note" onSubmit={done} />
     </Screen>
   ));
 }

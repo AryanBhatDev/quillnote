@@ -107,7 +107,7 @@ describe("the command palette", () => {
   it("puts the obvious command first for one or two letters", async () => {
     const { t } = await open([note(1, "line\n".repeat(80)), note(2)]);
     await t.press(CTRL_K);
-    const first: Record<string, string> = { n: "New note", e: "Edit note", d: "Delete note", c: "Copy note text", s: "Search notes", q: "Quit", h: "Help", nn: "New note", del: "Delete note", np: "Next pane", up: "Move up", top: "Go to the top", undo: "Undo", remove: "Delete note", exit: "Quit", find: "Search notes", "ctrl+z": "Undo", "note del": "Delete note" };
+    const first: Record<string, string> = { n: "New note", e: "Edit note", d: "Delete note", c: "Copy note text", s: "Search notes", q: "Quit", h: "Help", nn: "New note", del: "Delete note", np: "Next pane", up: "Move up", top: "Go to the top", undo: "Undo", remove: "Delete note", exit: "Quit", find: "Search notes", "ctrl+z": "Bring back deleted note", "note del": "Delete note" };
     for (const [typed, title] of Object.entries(first)) {
       await t.press(typed);
       expect(chosen(t), typed).toBe(title);

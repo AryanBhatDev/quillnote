@@ -4,6 +4,8 @@ import { note, type Scenario, stored } from "./scenarios.js";
 
 const ANSI = /\u001b\[/;
 const ids = (notes: { id: string }[]) => notes.map((n) => n.id);
+/** The keys added after 0.2, on a note that has never been organized. They follow the old ones. */
+const UNPLACED = { notebook: null, favorite: false, pinned: false, archivedAt: null };
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 const groceries = note({
@@ -117,6 +119,7 @@ export const commandScenarios: Scenario[] = [
       tags: ["home", "errands"],
       createdAt: "2026-01-02T08:00:00.000Z",
       updatedAt: "2026-01-03T10:30:00.000Z",
+      ...UNPLACED,
     }),
   },
   {
@@ -124,7 +127,7 @@ export const commandScenarios: Scenario[] = [
     notes: [ideas, groceries, plans],
     argv: ["list", "--json"],
     code: 0,
-    stdout: json([plans, groceries, ideas]),
+    stdout: json([plans, groceries, ideas].map((n) => ({ ...n, ...UNPLACED }))),
   },
   {
     name: "list --json prints [] when there are no notes",
@@ -196,7 +199,7 @@ export const commandScenarios: Scenario[] = [
     notes: [groceries, ideas],
     argv: ["rm", "k3f9a2", "--yes"],
     code: 0,
-    stdout: "  ✓ Deleted k3f9a2  Groceries\n",
+    stdout: "  ✓ Deleted k3f9a2  Groceries\n  It's in Trash for 30 days. Run quill trash restore k3f9a2 to bring it back.\n",
     then: async (_, run) => expect(ids(await stored(run))).toEqual(["p7q2m1"]),
   },
   {
@@ -204,7 +207,7 @@ export const commandScenarios: Scenario[] = [
     notes: [groceries, ideas],
     argv: ["rm", "p7", "-y"],
     code: 0,
-    stdout: "  ✓ Deleted p7q2m1  Ideas\n",
+    stdout: "  ✓ Deleted p7q2m1  Ideas\n  It's in Trash for 30 days. Run quill trash restore p7q2m1 to bring it back.\n",
     then: async (_, run) => expect(ids(await stored(run))).toEqual(["k3f9a2"]),
   },
   {
@@ -225,7 +228,7 @@ export const commandScenarios: Scenario[] = [
     stdin: "y\n",
     code: 0,
     // The terminal echoes the answer and its newline; quill doesn't print them itself.
-    stdout: `  Delete "Groceries"? It can't be undone. (y/N)   ✓ Deleted k3f9a2  Groceries\n`,
+    stdout: `  Delete "Groceries"? You can restore it for 30 days. (y/N)   ✓ Deleted k3f9a2  Groceries\n  It's in Trash for 30 days. Run quill trash restore k3f9a2 to bring it back.\n`,
     then: async (_, run) => expect(await stored(run)).toEqual([]),
   },
   {
@@ -236,7 +239,7 @@ export const commandScenarios: Scenario[] = [
     env: { NO_COLOR: "1" },
     stdin: "\n",
     code: 0,
-    stdout: `  Delete "Groceries"? It can't be undone. (y/N)   Nothing deleted.\n`,
+    stdout: `  Delete "Groceries"? You can restore it for 30 days. (y/N)   Nothing deleted.\n`,
     then: async (_, run) => expect(ids(await stored(run))).toEqual(["k3f9a2"]),
   },
   {
@@ -369,7 +372,7 @@ export const commandScenarios: Scenario[] = [
     env: { NO_COLOR: "1" },
     stdin: "n\n",
     code: 0,
-    stdout: `  Delete "${"Very long title ".repeat(4).slice(0, 49)}…"? It can't be undone. (y/N)   Nothing deleted.\n`,
+    stdout: `  Delete "${"Very long title ".repeat(4).slice(0, 49)}…"? You can restore it for 30 days. (y/N)   Nothing deleted.\n`,
   },
   {
     name: "list prints all of 1,000 notes, newest first",

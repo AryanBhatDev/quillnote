@@ -15,6 +15,10 @@ import { type OpenScreen, openScreen } from "./screen.js";
 import { theme } from "./theme.js";
 import { AppView, Crash } from "./view.js";
 
+/** Trash is cleaned once the start is long over, then a few times a day while quill stays open. */
+const CLEAN_AFTER_MS = 5_000;
+const CLEAN_EVERY_MS = 6 * 3_600_000;
+
 /**
  * `quill` with no arguments on a terminal: notebooks, notes and the selected
  * note side by side. The notes are opened first, so a problem with them is a
@@ -45,6 +49,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
   const ui: Ui = { ...ctx.ui, render: (tree) => ctx.ui.render(tree, { fullScreen: true }) };
   let app: App | undefined;
   let root: ReturnType<typeof createRoot> | undefined;
+  let cleaning: ReturnType<typeof setTimeout> | undefined;
   try {
     app = new App(
       store,
@@ -53,6 +58,7 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
         askForNote: (draft) => lend(async () => (await import("../prompts/index.js")).askForNote(ui, draft)),
         confirmDelete: (note) => lend(async () => (await import("../prompts/index.js")).confirmDelete(ui, note.title)),
         // The stream would go on reading, and take the editor's keys.
+        confirmForever: (question) => lend(async () => (await import("../prompts/index.js")).confirmForever(ui, question)),
         edit: (note) => lend(() => editAndSave(store, note, { env: ctx.env, suspend: () => void ctx.stdin.pause() })),
         copy: (text) => copyText(text, { env: ctx.env, write: (sequence) => ctx.stdout.raw(sequence) }),
         search: searcher.search,
@@ -82,8 +88,14 @@ export async function openApp(ctx: Context, open: OpenScreen = openScreen): Prom
     // The terminal tells its background a moment after the start, and again when it changes.
     renderer.on("theme_mode", draw);
     void rescued(ctx.env).then((files) => opened.remindOf(files.map((file) => shown(ctx, file))));
+    const clean = async () => {
+      if (opened.trashed > 0 && (await saver.clean()) > 0) opened.trashCleaned();
+      cleaning = setTimeout(clean, CLEAN_EVERY_MS);
+    };
+    cleaning = setTimeout(clean, CLEAN_AFTER_MS);
     return await Promise.race([left, screen.ended]);
   } finally {
+    clearTimeout(cleaning);
     // First, because the text area has the newest text.
     const { files = [], failure } = (await app?.finish().catch((error: unknown) => ({ files: [], failure: error }))) ?? {};
     kept.push(...files);

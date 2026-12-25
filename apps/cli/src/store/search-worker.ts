@@ -16,7 +16,7 @@ self.onmessage = ({ data }) => {
     store = undefined;
     return self.postMessage({ closed: true });
   }
-  const { dir, query, notebook } = data;
+  const { dir, query, filter } = data;
   try {
     store ??= openNotes(dir);
     if (query === undefined) {
@@ -24,7 +24,7 @@ self.onmessage = ({ data }) => {
       for (const one of WARM) store.search(one, MOST + 1);
       return;
     }
-    const hits = store.search(query, MOST + 1, notebook);
+    const hits = store.search(query, MOST + 1, filter);
     const notice = store.notice();
     self.postMessage({ hits: hits.slice(0, MOST), more: hits.length > MOST, ...(notice === undefined ? {} : { notice }) });
   } catch (error) {

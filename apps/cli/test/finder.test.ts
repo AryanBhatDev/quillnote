@@ -86,8 +86,9 @@ describe("the finder", () => {
     await quit(t);
     const again = await terminal([], { env: { NOTE_DIR: dir } });
     await again.waitFor("Work");
-    await again.press("h", KEY.down, "l");
-    await again.waitFor(/Notes +1\/1/);
+    // Recent, Favorites and Archive are above it.
+    await again.press("h", "j", "j", "j", "j", "j", "l");
+    await again.waitFor(/Notes · Work +1\/1/);
     await again.press("/", ..."alpha", KEY.enter, CTRL_P, ..."beta");
     await expect.poll(() => chosen(again)).toBe("Beta");
     await again.press(KEY.enter);
@@ -134,7 +135,7 @@ describe("the finder", () => {
     const { t, dir } = await open();
     await t.press(CTRL_P, KEY.down);
     const store = openNotes(dir);
-    store.remove("n00002");
+    store.trash(["n00002"]);
     store.close();
     await t.press(KEY.enter);
     await t.waitFor("n00002 was deleted by another program");

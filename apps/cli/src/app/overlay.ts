@@ -25,12 +25,16 @@ export type Item = CommandItem | NoteItem | { heading: string };
 
 /** What each screen is called and what it's for. Help starts with it. */
 const SCREENS: Record<Context, { name: string; about: string }> = {
-  notebooks: { name: "the notebooks", about: "Choose one to see only its notes in the list." },
+  notebooks: { name: "the Library", about: "Choose a list, a notebook or a tag to see its notes." },
   notes: { name: "the list of notes", about: "The note you select opens beside it." },
   preview: { name: "the note", about: "Read and scroll it here, or edit it." },
   search: { name: "a search", about: "The list shows what matches as you type." },
   editor: { name: "the editor", about: "It saves by itself. Shift with the arrows selects text." },
   title: { name: "the title", about: "It saves by itself. An empty title keeps the old one." },
+  tags: { name: "the tags", about: "Separate them with commas. work/api is a tag inside work." },
+  name: { name: "a name", about: "Type it, then press enter." },
+  choose: { name: "a choice", about: "Type part of a name to find it." },
+  confirm: { name: "a question", about: "Nothing happens until you answer." },
   palette: { name: "the commands", about: "Type part of a name to find a command." },
   help: { name: "help", about: "Type a word or a key to find it." },
   finder: { name: "the finder", about: "Type to find a note in any notebook." },
@@ -39,7 +43,8 @@ const SCREENS: Record<Context, { name: string; about: string }> = {
 const PLACES: readonly { name: string; contexts: readonly Context[] }[] = [
   { name: "in the panes", contexts: ["notebooks", "notes", "preview"] },
   { name: "while searching", contexts: ["search"] },
-  { name: "while editing", contexts: ["editor", "title"] },
+  { name: "while editing", contexts: ["editor", "title", "tags"] },
+  { name: "in a question", contexts: ["name", "choose", "confirm"] },
   { name: "in commands and help", contexts: ["palette", "help"] },
   { name: "while finding a note", contexts: ["finder"] },
 ];

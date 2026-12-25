@@ -1,4 +1,4 @@
-import type { NoteSummary } from "../note.js";
+import type { ListedNote } from "../note.js";
 import { type Db, failureOf, type Value } from "./driver.js";
 import { SEARCH_MADE_BY, searchNames, searchTables } from "./schema.js";
 import { distance, type Excerpt, ftsTerm, hasTerm, indexed, marker, newWords, openEnded, parseQuery, type Range, standsAlone, type Term, wordsOf } from "./search-text.js";
@@ -11,7 +11,7 @@ import { distance, type Excerpt, ftsTerm, hasTerm, indexed, marker, newWords, op
 
 /** A note that was found, with what to highlight. */
 export interface Hit {
-  note: NoteSummary;
+  note: ListedNote;
   /** `text` has the words that were typed; `near` only has a title that's spelled almost like them. */
   match: "text" | "near";
   /** What matched in the title. */
@@ -114,7 +114,6 @@ export function dropOld(db: Db): void {
 
 const RECENT = "ORDER BY notes.updated_at DESC, notes.seq";
 const matching = (search: string) => `notes.seq IN (SELECT rowid FROM ${search} WHERE ${search} MATCH ?)`;
-const INSIDE = "AND notebook_seq = ?";
 const TAGGED = "notes.seq IN (SELECT note_seq FROM note_tags WHERE tag_seq IN (SELECT value FROM json_each(?)))";
 
 /** The words in titles, kept between searches: only near spellings need them. */
@@ -128,8 +127,8 @@ export interface Titles {
 /** Most of the scripts that are indexed in pairs. */
 const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g;
 
-export function readTitles(db: Db): Titles {
-  const notes = db.all<{ seq: number; title: string }>(`SELECT seq, title FROM notes WHERE trashed_at IS NULL ${RECENT}`);
+export function readTitles(db: Db, trashed = false): Titles {
+  const notes = db.all<{ seq: number; title: string }>(`SELECT seq, title FROM notes WHERE ${keptIn(trashed)} ${RECENT}`);
   const words = new Map<string, number[]>();
   notes.forEach(({ title }, place) => {
     // Near spellings only exist in scripts with spaces, and preparing the others took most of the time.
@@ -142,6 +141,9 @@ export function readTitles(db: Db): Titles {
   });
   return { words, notes };
 }
+
+/** Written out in each query, because the index of notes by time is only for those not in Trash. */
+const keptIn = (trashed: boolean) => `trashed_at IS ${trashed ? "NOT NULL" : "NULL"}`;
 
 export interface Found {
   seq: number;
@@ -157,9 +159,9 @@ export interface Found {
  * 3. every term is in the note, at least one of them as a tag, newest first;
  * 4. every term is in the title or text, best first, or newest first when there are many;
  * 5. the title is spelled almost like it, closest first.
- * With `notebook`, only notes directly in it.
+ * With `within`, a condition on `notes`, only the notes it leaves. Notes in Trash are found only with `trashed`, and `titles` must be theirs.
  */
-export function lookUp(db: Db, query: string, limit: number, titles: () => Titles, notebook?: number): Found[] {
+export function lookUp(db: Db, query: string, limit: number, titles: () => Titles, within?: { sql: string; values: readonly Value[]; trashed: boolean }): Found[] {
   const terms = parseQuery(query);
   const found = new Map<number, Found>();
   const add = (rows: Array<{ seq: number }>, match: Hit["match"] = "text") => {
@@ -167,10 +169,11 @@ export function lookUp(db: Db, query: string, limit: number, titles: () => Title
   };
   const typed = query.trim();
   if (typed === "") return [];
-  const inside = notebook === undefined ? "" : INSIDE;
-  const place = notebook === undefined ? [] : [notebook];
+  const inside = within ? `AND ${within.sql}` : "";
+  const place = within?.values ?? [];
+  const kept = keptIn(within?.trashed ?? false);
   const select = (where: string, ...values: Value[]) =>
-    db.all<{ seq: number }>(`SELECT seq FROM notes WHERE trashed_at IS NULL AND ${where} ${inside} ${RECENT} LIMIT ?`, ...values, ...place, limit);
+    db.all<{ seq: number }>(`SELECT seq FROM notes WHERE ${kept} AND ${where} ${inside} ${RECENT} LIMIT ?`, ...values, ...place, limit);
 
   add(select("title = ? COLLATE NOCASE", typed));
   if (terms.length === 0) {
@@ -195,15 +198,15 @@ export function lookUp(db: Db, query: string, limit: number, titles: () => Title
   if (found.size < limit) {
     // Up to `found.size` of these are already there.
     const most = Math.max(RANKED, limit + found.size);
-    const newest = db.all<{ seq: number }>(`SELECT seq FROM notes WHERE trashed_at IS NULL AND ${matching(search)} ${inside} ${RECENT} LIMIT ?`, all, ...place, most);
+    const newest = db.all<{ seq: number }>(`SELECT seq FROM notes WHERE ${kept} AND ${matching(search)} ${inside} ${RECENT} LIMIT ?`, all, ...place, most);
     add(newest.length < 2 || newest.length >= RANKED
       ? newest
       : db.all<{ seq: number }>(
-          `SELECT notes.seq FROM ${search} CROSS JOIN notes ON notes.seq = ${search}.rowid WHERE ${search} MATCH ? AND trashed_at IS NULL ${inside}
+          `SELECT notes.seq FROM ${search} CROSS JOIN notes ON notes.seq = ${search}.rowid WHERE ${search} MATCH ? AND ${kept} ${inside}
            ORDER BY bm25(${search}, 5, 1), notes.updated_at DESC, notes.seq LIMIT ?`, all, ...place, limit + found.size));
   }
   if (found.size < limit) {
-    const seqs = notebook === undefined ? undefined : new Set(db.all<{ seq: number }>("SELECT seq FROM notes WHERE notebook_seq = ?", notebook).map(({ seq }) => seq));
+    const seqs = within && new Set(db.all<{ seq: number }>(`SELECT seq FROM notes WHERE ${within.sql}`, ...within.values).map(({ seq }) => seq));
     addNear(terms, titles(), found, limit, seqs);
   }
   return [...found.values()];
@@ -248,7 +251,7 @@ function addNear(terms: readonly Term[], titles: Titles, found: Map<number, Foun
 export function highlighter(query: string) {
   const terms = parseQuery(query);
   const mark = marker(terms);
-  return (note: NoteSummary, body: string, { match, words }: Found): Hit => {
+  return (note: ListedNote, body: string, { match, words }: Found): Hit => {
     const shown = [note.title, ...note.tags].map(indexed);
     return {
       note,

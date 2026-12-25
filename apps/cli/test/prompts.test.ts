@@ -72,7 +72,7 @@ describe("quill rm on a terminal", () => {
     const t = await terminal(["rm", id], { home });
 
     const screen = await t.waitFor('Delete "Groceries"?');
-    expect(screen).toContain("It can't be undone.");
+    expect(screen).toContain("You can restore it for 30 days.");
     expect(screen).toContain("  Delete note");
     expect(screen).toContain("› Cancel");
     await t.press(KEY.enter);
@@ -92,7 +92,7 @@ describe("quill rm on a terminal", () => {
     const result = await t.result;
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe(`  ✓ Deleted ${id}  Groceries\n`);
+    expect(result.stdout).toBe(`  ✓ Deleted ${id}  Groceries\n  It's in Trash for 30 days. Run quill trash restore ${id} to bring it back.\n`);
     expect(await titles(home)).toEqual([]);
   });
 

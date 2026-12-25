@@ -331,7 +331,7 @@ describe("when saving goes wrong", () => {
     const { t, dir } = await open([note(1), note(2)]);
     await t.press("e");
     await t.waitFor("esc done");
-    other(dir, (store) => (why === "deleted" ? store.remove("n00001") : store.update("n00001", 1, { title: "Title 1", body: "theirs", tags: [] })));
+    other(dir, (store) => (why === "deleted" ? store.trash(["n00001"]) : store.update("n00001", 1, { title: "Title 1", body: "theirs", tags: [] })));
     await t.press(..."mine ");
     await t.waitFor("Note · saved as new note");
     await t.waitFor(`Another program ${why} n00001. Your text is in a new note, `);

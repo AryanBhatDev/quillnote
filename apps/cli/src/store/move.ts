@@ -7,6 +7,7 @@ import { QuillError } from "../errors.js";
 import { newId, type Note } from "../note.js";
 import { Db, failureOf } from "./driver.js";
 import { insert, replace, stored } from "./notes.js";
+import { restore } from "./trash.js";
 import {
   connect, DB_FILE, explain, finishMove, JSON_FILE_0_2, kindOf, openLive, sha256, syncToDisk, transaction, upgrade,
 } from "./open.js";
@@ -340,6 +341,8 @@ function merge(db: Db, source: Source, from: From): Merged {
       existing.note.createdAt === note.createdAt && note.updatedAt > existing.note.updatedAt
     ) {
       replace(db, existing.seq, note);
+      // Someone who edited it in 0.2 wants it, also if it was put in Trash here.
+      restore(db, [note.id]);
       result.updated++;
     } else {
       id = newId({ has: (taken) => stored(db, taken) !== undefined });

@@ -16,11 +16,16 @@ export function idArgument(command: string, positionals: readonly (string | numb
 const SHOWN_MATCHES = 10;
 
 /** The note whose id is `prefix`, or the one note whose id starts with it. */
-export function resolveNote(store: Notes, prefix: string): NoteSummary {
-  const { total, notes } = store.withPrefix(prefix, SHOWN_MATCHES);
+export function resolveNote(store: Notes, prefix: string, where = { trashed: false }): NoteSummary {
+  const { total, notes } = store.withPrefix(prefix, SHOWN_MATCHES, where);
   const [only] = notes;
   if (total === 1 && only) return only;
-  if (total === 0) throw noSuchNote(prefix);
+  if (total === 0 && where.trashed) throw new QuillError(`No note in Trash has the id "${prefix}".`, "Run quill trash to see what's there.");
+  if (total === 0) {
+    const inTrash = store.withPrefix(prefix, 1, { trashed: true }).notes[0];
+    if (inTrash) throw new QuillError(`No note has the id "${prefix}".`, `It's in Trash. Run quill trash restore ${inTrash.id} to bring it back.`);
+    throw noSuchNote(prefix);
+  }
   throw new QuillError(
     `"${prefix}" matches ${total} notes.`,
     "Type more of the id to pick one:",
@@ -32,8 +37,8 @@ export function resolveNote(store: Notes, prefix: string): NoteSummary {
 }
 
 /** The same, with the note's text. */
-export function openNote(store: Notes, prefix: string): OpenNote {
-  const note = store.get(resolveNote(store, prefix).id);
+export function openNote(store: Notes, prefix: string, where = { trashed: false }): OpenNote {
+  const note = store.get(resolveNote(store, prefix, where).id, where);
   // Another program can delete it between the two reads.
   if (!note) throw noSuchNote(prefix);
   return note;

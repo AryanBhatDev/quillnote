@@ -3,7 +3,7 @@ import { RGBA, type TextRenderable } from "@opentui/core";
 import { extend, flushSync, useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { QuillError } from "../errors.js";
-import type { Notebook, OpenNote } from "../store/notes.js";
+import type { OpenNote } from "../store/notes.js";
 import type { Hit } from "../store/search.js";
 import { type Excerpt, marker, parseQuery, type Range } from "../store/search-text.js";
 import { displayWidth, formatDate, padEnd, SYMBOL, truncate } from "../ui/format.js";
@@ -11,10 +11,12 @@ import { type App, type Message } from "./app.js";
 import type { EditSession } from "./edit-session.js";
 import { hints, press } from "./commands.js";
 import { keyName } from "./keys.js";
-import { GAP, type Layout, MARGIN, type Pane } from "./layout.js";
+import { GAP, type Layout, MARGIN, type Pane, scrollTop } from "./layout.js";
 import { NoteArea, wrapFor } from "./note-area.js";
 import { NotesList } from "./notes-list.js";
 import { OverlayView } from "./overlay-view.js";
+import { type PlaceLine, type PlaceRow, placesTop } from "./places.js";
+import type { Prompt } from "./prompt.js";
 import { chunk, marked, styled, type Theme, within } from "./theme.js";
 
 declare module "@opentui/react" {
@@ -44,15 +46,18 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
   useEffect(onReady, [onReady]);
   const { layout, focus } = app;
   // Whole paths may need more lines, which the panes lend from their ends.
-  const files = app.message?.kind === "files" ? fileLines(app.message.files, layout.width - 2, layout.height + FOOTER - 2) : undefined;
-  const footer = files ? Math.max(FOOTER, files.length + 1) : FOOTER;
+  const files = app.message?.kind === "files" && !app.prompt ? fileLines(app.message.files, layout.width - 2, layout.height + FOOTER - 2) : undefined;
+  const options = app.prompt?.kind === "choose" ? Math.min(OPTIONS, layout.height - 3, Math.max(1, app.options.length)) : app.prompt?.kind === "confirm" ? 1 : 0;
+  // A question with choices takes its lines from the panes.
+  const footer = files ? Math.max(FOOTER, files.length + 1) : FOOTER + Math.max(0, options);
+  const shown = Math.max(1, layout.height + FOOTER - footer);
   return (
     <box flexDirection="column" paddingLeft={MARGIN} width="100%" height="100%" overflow="hidden">
       <box flexDirection="row" height={1} flexShrink={0}>
         {layout.panes.map(({ pane, width }, i) => (
           <Fragment key={pane}>
             {i > 0 ? <Line height={1} theme={theme} /> : null}
-            <PaneName name={NAMES[pane]} status={pane === "note" ? status(app) : ""} failed={app.session?.state === "failed"} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
+            <PaneName name={NAMES[pane]} status={pane === "note" ? status(app) : pane === "notes" ? placeName(app, width) : ""} failed={app.session?.state === "failed"} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
           </Fragment>
         ))}
       </box>
@@ -63,15 +68,15 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
             {i > 0 ? <Line height={layout.height} theme={theme} /> : null}
             <box width={width} height={layout.height} flexShrink={0} overflow="hidden">
               {pane === "notebooks" ? (
-                <Notebooks notebooks={app.notebooks} total={app.all.length} selected={app.notebook} top={app.notebooksTop} focused={focus === pane} width={width} height={layout.height} theme={theme} />
+                <Places places={app.places} lines={app.placeLines} selected={app.place} top={placesTop(app.placesTop, app.placeLines, app.place, shown)} focused={focus === pane} width={width} height={shown} theme={theme} />
               ) : pane === "notes" ? (
                 app.listed.length > 0 ? (
-                  <NotesList notes={app.listed} hits={app.search?.hits} top={app.top} selected={app.selected} focused={focus === pane} width={width} height={layout.height} theme={theme} />
+                  <NotesList notes={app.listed} hits={app.search?.hits} top={scrollTop(app.top, app.selected, shown, app.listed.length)} selected={app.selected} focused={focus === pane} width={width} height={shown} theme={theme} />
                 ) : (
                   <Empty lines={noNotes(app)} width={width} theme={theme} />
                 )
               ) : app.editing ? (
-                <NoteEditor key={editorKey(app.editing)} titleFocused={app.context === "title"} app={app} session={app.editing} details={app.editing.details} width={width} height={layout.height} theme={theme} />
+                <NoteEditor key={editorKey(app.editing)} titleFocused={app.context === "title"} tagsFocused={app.context === "tags"} app={app} session={app.editing} details={app.editing.details} width={width} height={layout.height} theme={theme} />
               ) : app.opened ? (
                 <NoteText app={app} opened={app.opened} hit={app.hit} query={app.search?.answered} scroll={app.scroll} width={width} height={layout.height} theme={theme} />
               ) : (
@@ -82,12 +87,14 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
         ))}
       </box>
       <Rule layout={layout} theme={theme} joint="┴" />
-      {app.message && files ? <Files text={app.message.text} lines={files} width={layout.width} theme={theme} /> : <Footer app={app} theme={theme} />}
+      {app.message && files && !app.prompt ? <Files text={app.message.text} lines={files} width={layout.width} theme={theme} /> : app.prompt ? <Question app={app} prompt={app.prompt} rows={options} theme={theme} /> : <Footer app={app} theme={theme} />}
       {app.overlay ? <OverlayView key={app.overlay.kind} app={app} overlay={app.overlay} theme={theme} /> : null}
     </box>
   );
 }
 
+/** The most notebooks to choose from on screen. */
+const OPTIONS = 8;
 /** The lines the footer has. */
 const FOOTER = 2;
 
@@ -118,7 +125,7 @@ function Files({ text, lines, width, theme }: { text: string; lines: readonly st
   );
 }
 
-const NAMES: Record<Pane, string> = { notebooks: "Notebooks", notes: "Notes", note: "Note" };
+const NAMES: Record<Pane, string> = { notebooks: "Library", notes: "Notes", note: "Note" };
 
 const number = new Intl.NumberFormat("en-US");
 const of = (at: number, count: number) => (count === 0 ? "0" : `${number.format(at)}/${number.format(count)}`);
@@ -131,6 +138,14 @@ function status({ session }: App): string {
   return session.copied ? "saved as new note" : "saved";
 }
 
+/** The chosen place, unless it's All notes. Cut at its start, because the end tells notebooks apart. */
+function placeName(app: App, width: number): string {
+  const place = app.places[app.place]?.place;
+  if (!place || place.kind === "all") return "";
+  const name = place.kind === "notebook" ? (app.notebook?.path ?? "") : place.kind === "tag" ? `#${place.tag}` : app.places[app.place]!.name;
+  return endOf(name, Math.max(1, width - displayWidth(`${NAMES.notes} ·  ${position(app, "notes")}`)));
+}
+
 /** A new text area for each edit, but not when a conflict gives the text another id. */
 const keys = new WeakMap<EditSession, number>();
 let nextKey = 0;
@@ -138,7 +153,7 @@ const editorKey = (session: EditSession) => keys.get(session) ?? (keys.set(sessi
 
 /** Where the pane is: which of how many, or for a note, the last line on screen. */
 function position(app: App, pane: Pane): string {
-  if (pane === "notebooks") return of(app.notebook + 1, app.notebooks.length + 1);
+  if (pane === "notebooks") return of(app.place + 1, app.places.length);
   if (pane === "notes") return of(app.selected + 1, app.listed.length) + (app.search?.more ? "+" : "");
   if (app.editing) return of(app.cursor.line, app.cursor.lines);
   return app.opened && app.noteLines > 0 ? of(Math.min(app.noteLines, app.scroll + app.noteRows), app.noteLines) : "";
@@ -174,9 +189,9 @@ const Rule = memo(function Rule({ layout, heavy, theme, joint }: { layout: Layou
   );
 });
 
-interface NotebooksProps {
-  notebooks: readonly Notebook[];
-  total: number;
+interface PlacesProps {
+  places: readonly PlaceRow[];
+  lines: readonly PlaceLine[];
   selected: number;
   top: number;
   focused: boolean;
@@ -185,24 +200,36 @@ interface NotebooksProps {
   theme: Theme;
 }
 
-const Notebooks = memo(function Notebooks({ notebooks, total, selected, top, focused, width, height, theme }: NotebooksProps) {
-  const rows = [{ name: "All notes", depth: 0, count: total }, ...notebooks.map(({ name, depth, noteIds }) => ({ name, depth, count: noteIds.size }))];
+const FOLD = { open: "▾ ", folded: "▸ ", none: "  " } as const;
+
+/** The narrowest a name gets before deeper levels stop stepping in. */
+const NAME = 6;
+
+const Places = memo(function Places({ places, lines, selected, top, focused, width, height, theme }: PlacesProps) {
+  // The same for every row, so rows at one depth line up whatever their counts.
+  const { count: counts, trees } = useMemo(() => ({ count: places.reduce((most, { count }) => Math.max(most, number.format(count).length), 2), trees: places.some(({ folded }) => folded !== undefined) }), [places]);
+  const room = Math.max(1, width - 2 - counts - 1);
+  const step = width < 20 ? 1 : 2;
+  const deepest = Math.max(0, Math.floor((room - (trees ? 2 : 0) - NAME) / step));
   return (
     <box flexDirection="column" width={width}>
-      {rows.slice(top, top + height).map(({ name, depth, count }, row) => {
-        const isSelected = top + row === selected;
+      {lines.slice(top, top + height).map((line, at) => {
+        if ("heading" in line) return <text key={at} width={width} height={1} wrapMode="none" content={styled(chunk(truncate(`${line.heading} ${"─".repeat(Math.max(0, width - line.heading.length - 1))}`, width), theme.dim))} />;
+        if ("hint" in line) return <text key={at} width={width} height={1} wrapMode="none" content={styled(chunk(truncate(`  ${line.hint}`, width), theme.dim))} />;
+        const { place, name, depth, count, folded } = places[line.row]!;
+        const isSelected = line.row === selected;
         const look = !isSelected ? theme.plain : focused ? theme.focus : theme.strong;
-        const right = ` ${number.format(count)}`;
-        const room = Math.max(1, width - 2 - displayWidth(right));
-        // Deep notebooks keep enough room for a name.
-        const left = truncate(`${"  ".repeat(Math.min(depth, Math.floor(room / 4)))}${name}`, room);
-        return <text key={row} width={width} height={1} wrapMode="none" content={styled(chunk(isSelected ? "› " : "  ", look), chunk(padEnd(left, room), look), chunk(right, theme.dim))} />;
+        // Room for the triangles, only when there's something to fold.
+        const mark = trees && (place.kind === "notebook" || place.kind === "tag") ? FOLD[folded === undefined ? "none" : folded ? "folded" : "open"] : "";
+        // There's no room for this one's own level, so say that it's deeper than it looks.
+        const indent = depth <= deepest ? " ".repeat(depth * step) : `${" ".repeat(Math.max(0, deepest * step - 1))}…`;
+        return (
+          <box key={at} width={width} height={1} flexShrink={0}>
+            <text position="absolute" left={0} width={2 + room} height={1} wrapMode="none" content={styled(chunk(isSelected ? "› " : "  ", look), chunk(truncate(`${indent}${mark}${name}`, room), look))} />
+            <text position="absolute" left={Math.max(0, width - counts)} width={counts} height={1} wrapMode="none" content={styled(chunk(number.format(count).padStart(counts), theme.dim))} />
+          </box>
+        );
       })}
-      {notebooks.length === 0 ? (
-        <box paddingTop={1}>
-          <Empty lines={["No notebooks yet.", "Press tab to go to your notes."]} width={width} theme={theme} />
-        </box>
-      ) : null}
     </box>
   );
 });
@@ -212,15 +239,25 @@ function Empty({ lines: [what, next], width, theme }: { lines: readonly [string,
   return <text width={width} wrapMode="word" content={styled(chunk(`${what}\n`, theme.plain), chunk(next, theme.dim))} />;
 }
 
-function noNotes({ search, all }: App): readonly [string, string] {
+function noNotes({ search, all, places, place }: App): readonly [string, string] {
   if (search?.query.trim()) {
     if (search.error) return [search.error.message, search.error.hint];
     // Until the next answer is in, this is about the last one, unless that takes long.
     if (search.slow || search.answered === undefined) return ["Searching…", "Press esc to stop."];
     return [`No notes match "${truncate(search.answered.trim(), 40)}".`, "Press esc to clear the search."];
   }
+  if (places[place]?.place.kind === "trash") return ["Trash is empty.", "Notes you delete stay here for 30 days."];
   if (all.length === 0) return ["No notes yet.", "Press n to write one."];
-  return ["No notes in this notebook.", "Choose All notes to see the rest."];
+  switch (places[place]?.place.kind) {
+    case "favorites":
+      return ["No favorites yet.", "Press f on a note to add it."];
+    case "archive":
+      return ["Nothing is archived.", "Press a on a note to put it here."];
+    case "notebook":
+      return ["No notes in this notebook.", "Choose All notes to see the rest."];
+    default:
+      return ["Every note is archived.", "Choose Archive to see them."];
+  }
 }
 
 interface NoteTextProps {
@@ -296,30 +333,34 @@ const NoteText = memo(function NoteText({ app, opened, hit, query, scroll, width
 });
 
 /** The line over the text. When there isn't room for everything, the time goes first. */
-function Details({ note: { id, updatedAt, tags }, width, theme }: { note: Omit<OpenNote, "body">; width: number; theme: Theme }) {
+function Details({ note: { id, updatedAt, tags, notebook, favorite, pinned, archivedAt }, width, theme }: { note: Omit<OpenNote, "body">; width: number; theme: Theme }) {
   const date = formatDate(updatedAt);
-  const names = tags.map((tag) => `#${tag}`);
+  const names = [...(pinned ? ["pinned"] : []), ...(favorite ? ["favorite"] : []), ...(archivedAt ? ["archived"] : []), ...tags.map((tag) => `#${tag}`), ...(notebook ? [notebook.path] : [])];
   const whole = [id, date, ...names].join(" · ");
   const details = displayWidth(whole) <= width ? whole : truncate([id, date.slice(0, 10), ...names].join(" · "), width);
   return <text width={width} height={1} flexShrink={0} wrapMode="none" content={styled(chunk(details, theme.dim))} />;
 }
 
 /** The note in the editor. The text area owns the text: nothing here reads it or draws again when it's typed in. */
-const NoteEditor = memo(function NoteEditor({ app, titleFocused, session, details, width, height, theme }: { app: App; titleFocused: boolean; session: EditSession; details: Omit<OpenNote, "body">; width: number; height: number; theme: Theme }) {
+const NoteEditor = memo(function NoteEditor({ app, titleFocused, tagsFocused, session, details, width, height, theme }: { app: App; titleFocused: boolean; tagsFocused: boolean; session: EditSession; details: Omit<OpenNote, "body">; width: number; height: number; theme: Theme }) {
   const area = useRef<NoteArea>(null);
   const title = useRef<NoteArea>(null);
+  const tags = useRef<NoteArea>(null);
   const [note] = useState(() => session.note);
   // Bold like a heading, and underlined like a field while the keys go there, so it doesn't take colour to see it.
   useLayoutEffect(() => {
     if (title.current) title.current.attributes = titleFocused ? theme.strong.attributes | theme.match.attributes : theme.strong.attributes;
-  }, [titleFocused, theme]);
+    if (tags.current) tags.current.attributes = tagsFocused ? theme.match.attributes : theme.dim.attributes;
+  }, [titleFocused, tagsFocused, theme]);
+  // The id changes when a conflict puts the text into a new note.
+  const before = `${details.id} · tags: `;
   const [wrap] = useState(() => wrapFor(note.body));
   useLayoutEffect(() => {
     const mounted = area.current;
-    if (!mounted || !title.current) return;
-    app.attach(mounted, title.current);
+    if (!mounted || !title.current || !tags.current) return;
+    app.attach(mounted, title.current, tags.current);
     mounted.onTop = () => app.editField("title");
-    mounted.onSelection = title.current.onSelection = () => app.selectionChanged();
+    mounted.onSelection = title.current.onSelection = tags.current.onSelection = () => app.selectionChanged();
     mounted.onCursorChange = ({ line }) => app.cursorAt(line + 1, mounted.lineCount);
     app.cursorAt(1, mounted.lineCount);
     return () => app.detach(mounted);
@@ -327,7 +368,10 @@ const NoteEditor = memo(function NoteEditor({ app, titleFocused, session, detail
   return (
     <box flexDirection="column" width={width} height={height}>
       <note-area ref={title} singleLine initialValue={note.title} placeholder={note.title} width={width} height={1} flexShrink={0} wrapMode="none" textColor={FOREGROUND} focusedTextColor={theme.focus.fg ?? FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" {...theme.selection} />
-      <Details note={details} width={width} theme={theme} />
+      <box flexDirection="row" height={1} flexShrink={0}>
+        <text width={before.length} height={1} wrapMode="none" content={styled(chunk(before, theme.dim))} />
+        <note-area ref={tags} singleLine initialValue={note.tags.join(", ")} placeholder="none yet" width={Math.max(1, width - before.length)} height={1} flexShrink={0} wrapMode="none" textColor={FOREGROUND} focusedTextColor={theme.focus.fg ?? FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" {...theme.selection} />
+      </box>
       <note-area ref={area} initialValue={note.body} width={width} height={Math.max(1, height - 2)} wrapMode={wrap} textColor={FOREGROUND} focusedTextColor={FOREGROUND} backgroundColor="transparent" focusedBackgroundColor="transparent" {...theme.selection} />
     </box>
   );
@@ -341,6 +385,48 @@ function notice({ editing, unsaved }: App): string | undefined {
   const [first, ...more] = unsaved.filter((session) => session !== editing);
   if (!first) return undefined;
   return `${more.length ? `${more.length + 1} notes aren't` : `${truncate(first.details.title, 30)} isn't`} saved: ${first.problem?.message ?? ""}`;
+}
+
+/** A question, with the notebooks to choose from over it. The last line is the keys, or why the answer didn't work. */
+function Question({ app, prompt, rows, theme }: { app: App; prompt: Prompt; rows: number; theme: Theme }) {
+  const { width } = app.layout;
+  const { options } = app;
+  const selected = prompt.kind === "choose" ? prompt.selected : 0;
+  const top = scrollTop(0, selected, rows, options.length);
+  const title = truncate(prompt.title, Math.max(1, width - (prompt.kind === "confirm" ? 0 : 20)));
+  const room = Math.max(1, width - displayWidth(title) - 2);
+  return (
+    <box flexDirection="column" flexShrink={0} width={width}>
+      {prompt.kind === "choose" && rows > 0 && options.length === 0 ? <text width={width} height={1} content={styled(chunk("  No notebook has that in its name.", theme.dim))} /> : null}
+      {options.slice(top, top + rows).map(({ label }, i) => (
+        <text key={i} width={width} height={1} wrapMode="none" content={styled(chunk(`${top + i === selected ? "› " : "  "}${endOf(label, width - 2)}`, top + i === selected ? theme.focus : theme.plain))} />
+      ))}
+      {prompt.kind === "confirm" ? (
+        <>
+          <text width={width} height={1} wrapMode="none" content={styled(chunk(title, theme.strong))} />
+          <text width={width} height={1} wrapMode="none" content={truncate(prompt.detail, width)} />
+        </>
+      ) : (
+        <box flexDirection="row" height={1} flexShrink={0}>
+          <text width={displayWidth(title) + 2} height={1} wrapMode="none" content={styled(chunk(`${title}: `, theme.strong))} />
+          <input focused width={room} value={prompt.text} onInput={(text: string) => app.typeInPrompt(text)} />
+        </box>
+      )}
+      {prompt.problem ? (
+        <text width={width} height={1} wrapMode="none" content={styled(chunk(`${SYMBOL.failure} `, theme.error), chunk(truncate(prompt.problem, width - 2), theme.plain))} />
+      ) : (
+        <HintLine hints={JSON.stringify(wrapHints(hints(app), width, 1)[0] ?? [])} end="" width={width} theme={theme} />
+      )}
+    </box>
+  );
+}
+
+/** A path cut at its start, because its end tells notebooks apart. */
+function endOf(path: string, width: number): string {
+  if (displayWidth(path) <= width) return path;
+  const parts = path.split("/");
+  while (parts.length > 1 && displayWidth(`…/${parts.join("/")}`) > width) parts.shift();
+  return truncate(`…/${parts.join("/")}`, width);
 }
 
 /** Two lines: what just happened, or the search and the keys that work now, with the notes folder where there's room. */

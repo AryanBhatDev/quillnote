@@ -22,7 +22,7 @@ async function start() {
       return () => void (pending === mine && (pending = undefined));
     },
   } as unknown as Host;
-  const saver: Saver = { save: () => Promise.reject(new Error("not asked")), close: async () => {} };
+  const saver: Saver = { save: () => Promise.reject(new Error("not asked")), clean: async () => 0, close: async () => {} };
   const app = new App(store, saver, host, undefined, { columns: 100, rows: 30 });
   onTestFinished(() => {
     app.close();
@@ -75,7 +75,7 @@ it("keeps the note that's being edited selected when an answer comes late, even 
   const { id } = app.selectedNote!;
   app.startEditing();
   const area = (plainText: string) => ({ plainText, focus() {} }) as unknown as TextArea;
-  app.attach(area(""), area(app.editing!.note.title));
+  app.attach(area(""), area(app.editing!.note.title), area(""));
   answer();
   expect(app.selectedNote?.id).toBe(id);
   app.stopEditing();

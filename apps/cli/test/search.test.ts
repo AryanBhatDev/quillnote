@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Note } from "../src/note.js";
 import { openDatabase, transaction } from "../src/store/open.js";
 import { generationOf, rebuild } from "../src/store/search.js";
-import { openNotes } from "../src/store/notes.js";
+import { type Filter, openNotes } from "../src/store/notes.js";
 import { SEARCH_MADE_BY, searchNames } from "../src/store/schema.js";
 import type { Range } from "../src/store/search-text.js";
 import { openSearcher, type Results } from "../src/store/searcher.js";
@@ -111,10 +111,26 @@ describe("ranked search", () => {
     store.update(alpha!.id, 1, { title: "Gamma", body: "first thing", tags: [] });
     expect([titles("words"), titles("alpha"), titles("thing"), titles("gamam")]).toEqual([[], [], ["Gamma"], ["Gamma"]]);
     const other = openNotes(dir);
-    other.remove(beta!.id);
+    other.trash([beta!.id]);
+    other.deleteForever([beta!.id]);
     other.create({ title: "Dalmatian" });
     other.close();
     expect([titles("other"), titles("dalmation")]).toEqual([[], ["Dalmatian"]]);
+  });
+
+  it("leaves out notes in Trash, and finds them again once they're restored, also by a near spelling", async () => {
+    const { store, titles } = await withNotes(note("Dalmatian", "spots"), note("Beta", "other"));
+    const id = store.list().find(({ title }) => title === "Dalmatian")!.id;
+    const found = () => [titles("spots"), titles("dalmation"), [...store.containing("spot")].map(({ title }) => title)];
+    const all = [["Dalmatian"], ["Dalmatian"], ["Dalmatian"]];
+    expect(found()).toEqual(all);
+    store.trash([id]);
+    expect(found()).toEqual([[], [], []]);
+    const inTrash = (query: string) => store.search(query, 10, { trashed: true }).map(({ note }) => note.title);
+    expect(["spots", "dalmation", "Dalmatian", "other", "beta"].map(inTrash)).toEqual([["Dalmatian"], ["Dalmatian"], ["Dalmatian"], [], []]);
+    store.restore([id]);
+    expect(inTrash("spots")).toEqual([]);
+    expect(found()).toEqual(all);
   });
 });
 
@@ -135,7 +151,12 @@ describe("the index", () => {
       const kind = random(10);
       if (kind < 3 || !picked) one.create(input);
       else if (kind < 6) one.update(picked.id, one.get(picked.id)!.revision, input);
-      else if (kind < 8) one.remove(picked.id);
+      else if (kind < 8) {
+        one.trash([picked.id]);
+        const next = random(3);
+        if (next === 0) one.restore([picked.id]);
+        else if (next === 1) one.deleteForever([picked.id]);
+      }
       else if (kind < 9) expect(one.update(picked.id, 0, input)?.conflict).toBe(true);
       else one.import([note(input.title, input.body), note("Imported", text(9))]);
     }
@@ -338,7 +359,7 @@ it("finds a note that a version of quill with another index saved in between", a
 });
 
 describe("searching on another thread", () => {
-  const ask = (searcher: ReturnType<typeof openSearcher>, query: string, notebook?: number) => new Promise<Results>((found) => void searcher.search(query, notebook, found));
+  const ask = (searcher: ReturnType<typeof openSearcher>, query: string, filter?: Filter) => new Promise<Results>((found) => void searcher.search(query, filter, found));
 
   it("answers only the newest search, and never one that was cancelled", async () => {
     const { dir, store } = await withNotes(note("Alpha", "first words"), note("Beta", "second words"));

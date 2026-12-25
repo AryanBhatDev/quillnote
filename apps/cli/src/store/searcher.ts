@@ -1,3 +1,4 @@
+import type { Filter } from "./notes.js";
 import type { Hit } from "./search.js";
 
 /** What a search found. */
@@ -24,9 +25,9 @@ export interface Searcher {
   warm(): void;
   /**
    * Calls `found` once, and never at once, unless `asker` has a newer search or the returned
-   * function is called first. `notebook` is the seq of the only one to look in.
+   * function is called first. Only notes that `filter` leaves are looked at.
    */
-  search(query: string, notebook: number | undefined, found: (results: Results) => void, asker?: Asker): () => void;
+  search(query: string, filter: Filter | undefined, found: (results: Results) => void, asker?: Asker): () => void;
   /** Closes the notes. Nothing is searched after this. */
   close(): Promise<void>;
 }
@@ -34,13 +35,13 @@ export interface Searcher {
 /** Who wants the results. The list can search again behind the finder, and neither may end the other's search. */
 export type Asker = "list" | "finder";
 
-export type Request = { dir: string; query?: string; notebook?: number | undefined } | { close: true };
+export type Request = { dir: string; query?: string; filter?: Filter | undefined } | { close: true };
 export type Answer = Results | { closed: true };
 
 interface Job {
   asker: Asker;
   query: string;
-  notebook: number | undefined;
+  filter: Filter | undefined;
   found(results: Results): void;
 }
 
@@ -61,7 +62,7 @@ export function openSearcher(dir: string): Searcher {
 
   const send = (job: Job) => {
     running = job;
-    (worker ??= start()).postMessage({ dir, query: job.query, notebook: job.notebook } satisfies Request);
+    (worker ??= start()).postMessage({ dir, query: job.query, filter: job.filter } satisfies Request);
   };
   const deliver = (job: Job, results: Results) => {
     wanted = wanted.filter((other) => other !== job);
@@ -102,9 +103,9 @@ export function openSearcher(dir: string): Searcher {
     warm: () => {
       if (!worker && !over) (worker = start()).postMessage({ dir } satisfies Request);
     },
-    search(query, notebook, found, asker = "list") {
+    search(query, filter, found, asker = "list") {
       if (over) return () => {};
-      const job = { asker, query, notebook, found };
+      const job = { asker, query, filter, found };
       wanted = [...wanted.filter((other) => other.asker !== asker), job];
       if (!running) send(job);
       return () => {
