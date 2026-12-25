@@ -17,20 +17,21 @@ const SIGNALS = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as cons
 /** What a terminal answers when OpenTUI asks what it can do. OpenTUI has read these already. */
 const REPLIES = /\x1b(?:[P_][^\x1b]*\x1b\\|\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[?>=]?[\d;:]*\$?[cRnuyt])/g;
 
-/** How long the terminal has to be silent after a signal, and how long quill waits for that at most. */
-const SILENT_MS = 20;
+/** How often in a row nothing may come from the terminal after a signal, how far apart quill looks, and how long it waits at most. */
+const SILENT_LOOKS = 5;
+const LOOK_MS = 5;
 const LONGEST_MS = 500;
 
 /** Resolves once what was typed before a signal has been read: the signal can overtake keys that are still waiting in the terminal. */
 async function typedBefore(): Promise<void> {
-  let reading = true;
-  const read = () => void (reading = true);
+  let silent = 0;
+  const read = () => void (silent = 0);
   process.stdin.on("data", read);
   const end = performance.now() + LONGEST_MS;
-  while (reading && performance.now() < end) {
-    reading = false;
-    await new Promise((resolve) => setTimeout(resolve, SILENT_MS));
-    // On a busy machine the timer can be late, and run before the terminal is looked at.
+  // One long wait isn't enough: on a busy machine its timer can be late, and run before the terminal is looked at.
+  while (silent < SILENT_LOOKS && performance.now() < end) {
+    silent++;
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
     await new Promise((resolve) => setImmediate(resolve));
   }
   process.stdin.off("data", read);
