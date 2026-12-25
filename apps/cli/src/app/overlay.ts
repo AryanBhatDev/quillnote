@@ -25,7 +25,7 @@ export type Item = CommandItem | NoteItem | { heading: string };
 
 /** What each screen is called and what it's for. Help starts with it. */
 const SCREENS: Record<Context, { name: string; about: string }> = {
-  notebooks: { name: "the left pane", about: "Choose a list, a notebook or a tag to see its notes." },
+  notebooks: { name: "the Library", about: "Choose a list, a notebook or a tag to see its notes." },
   notes: { name: "the list of notes", about: "The note you select opens beside it." },
   preview: { name: "the note", about: "Read and scroll it here, or edit it." },
   search: { name: "a search", about: "The list shows what matches as you type." },

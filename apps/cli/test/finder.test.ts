@@ -88,7 +88,7 @@ describe("the finder", () => {
     await again.waitFor("Work");
     // Recent, Favorites and Archive are above it.
     await again.press("h", "j", "j", "j", "j", "l");
-    await again.waitFor(/Notes +1\/1/);
+    await again.waitFor(/Notes · Work +1\/1/);
     await again.press("/", ..."alpha", KEY.enter, CTRL_P, ..."beta");
     await expect.poll(() => chosen(again)).toBe("Beta");
     await again.press(KEY.enter);

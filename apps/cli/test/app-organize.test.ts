@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
 import { openNotes, type Notes } from "../src/store/notes.js";
 import { filterOf } from "../src/app/places.js";
+import { displayWidth } from "../src/ui/format.js";
 import { seed, tempDir } from "./helpers.js";
 import { putInNotebooks } from "./notebooks.js";
 import { KEY, terminal, type TerminalOptions } from "./terminal.js";
@@ -33,7 +34,7 @@ async function open(notes: readonly Note[], { notebooks = {}, before, ...options
 type App = Awaited<ReturnType<typeof open>>["t"];
 /** A pane's rows, without the selection's mark. */
 const pane = (t: App, index: number) => t.screen().split("\n").slice(2, -4).map((row) => (row.split("│")[index] ?? "").slice(index === 0 ? 1 : 0).replace("›", " ").trimEnd()).filter((row) => row.trim());
-const left = (t: App) => pane(t, 0).map((row) => row.slice(2).replace(/ +(?=\S+$)/, " "));
+const left = (t: App) => pane(t, 0).filter((row) => !/^ ?(Notebooks|Tags) ─/.test(row)).map((row) => row.slice(2).replace(/ +(?=\S+$)/, " "));
 const titles = (t: App) => pane(t, 1).map((row) => /Title \d+/.exec(row)?.[0]).filter(Boolean);
 
 describe("the left pane", () => {
@@ -135,7 +136,7 @@ describe("notebooks", () => {
   it("say why when none is chosen", async () => {
     const { t } = await open([note(1)]);
     await t.press(KEY.left, "R");
-    await t.waitFor("Choose a notebook in the left pane first.");
+    await t.waitFor("Choose a notebook in the Library first.");
     await t.press("m");
     await t.waitFor("There are no notebooks yet. Press N to make one.");
   });
@@ -317,5 +318,43 @@ describe("when another program deleted the notebook", () => {
     await t.press(KEY.enter);
     await t.waitFor("into Zoo");
     expect(disk((store) => store.list()[0]!.notebook?.path)).toBe("Zoo");
+  });
+});
+
+describe("the Library's drawing", () => {
+  const deep = { Work: [], "Work/Clients": [], "Work/Clients/Northwind Trading": [], "Work/Clients/Northwind Trading/Invoices": [], "Work/Clients/Northwind Trading/Invoices/2026": [], "Work/Clients/Northwind Trading/Invoices/2026/Q4": ["n00001"], "🧪 実験ノートの長い名前": [], Same: [], "Work/Same": [] };
+
+  it.each([[80, 24], [100, 30], [120, 40], [60, 24]] as const)("%i×%i: every row fits, deeper ones step in or say there's more, and counts line up", async (columns, rows) => {
+    const { t } = await open([note(1, ["work/api", "日本語"]), note(2)], { notebooks: deep, columns, rows });
+    await t.press(KEY.left);
+    await t.waitFor("Tags ─");
+    for (const row of t.screen().replace(/\n$/, "").split("\n")) expect(displayWidth(row)).toBeLessThanOrEqual(columns);
+    const drawn = t.screen().split("\n").slice(2).map((row) => row.split("│")[0]!.trimEnd());
+    const chain = ["Work", "Clients", "North", "Inv", "2026", "Q4"].map((name) => drawn.find((row) => row.includes(name))!);
+    const starts = chain.map((row, i) => [row.search(/[…▾▸]/), row.search(["Work", "Clients", "North", "Inv", "2026", "Q4"].map((name) => new RegExp(name))[i]!)] as const);
+    for (let i = 1; i < chain.length; i++) expect(starts[i]![1] > starts[i - 1]![1] || /^ *…/.test(chain[i]!), chain.join("\n")).toBe(true);
+    const ends = new Set(drawn.filter((row) => / \d+$/.test(row)).map((row) => displayWidth(row)));
+    expect(ends.size).toBe(1);
+  });
+
+  it("names the chosen place over its notes, by the end of a long path", async () => {
+    const { t } = await open([note(1, ["work/api"])], { notebooks: deep });
+    await t.press(KEY.left);
+    // Four lists, Same, Work, and the four notebooks between Work and Q4.
+    for (let i = 0; i < 10; i++) await t.press("j");
+    await t.waitFor(/Notes · …\/.*Q4 +1\/1/);
+    await t.press("g");
+    await t.waitFor(/Notes +1\/1/);
+  });
+
+  it("keeps the chosen rows in view over a list of choices", async () => {
+    const books = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`Book ${String(i).padStart(2, "0")}`, [] as string[]]));
+    const { t } = await open(Array.from({ length: 30 }, (_, i) => note(i + 1)), { notebooks: books, columns: 80, rows: 16 });
+    await t.press("G");
+    await t.waitFor("› Title 30");
+    await t.press(KEY.left, "G", KEY.right);
+    await t.press("h", "g", "l", "G", "m");
+    await t.waitFor("Move Title 30 into:");
+    expect(t.screen()).toContain("› Title 30");
   });
 });

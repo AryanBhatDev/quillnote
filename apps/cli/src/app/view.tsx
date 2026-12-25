@@ -15,7 +15,7 @@ import { GAP, type Layout, MARGIN, type Pane, scrollTop } from "./layout.js";
 import { NoteArea, wrapFor } from "./note-area.js";
 import { NotesList } from "./notes-list.js";
 import { OverlayView } from "./overlay-view.js";
-import type { PlaceRow } from "./places.js";
+import { type PlaceLine, type PlaceRow, placesTop } from "./places.js";
 import type { Prompt } from "./prompt.js";
 import { chunk, marked, styled, type Theme, within } from "./theme.js";
 
@@ -48,14 +48,16 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
   // Whole paths may need more lines, which the panes lend from their ends.
   const files = app.message?.kind === "files" && !app.prompt ? fileLines(app.message.files, layout.width - 2, layout.height + FOOTER - 2) : undefined;
   const options = app.prompt?.kind === "choose" ? Math.min(OPTIONS, layout.height - 3, Math.max(1, app.options.length)) : app.prompt?.kind === "confirm" ? 1 : 0;
+  // A question with choices takes its lines from the panes.
   const footer = files ? Math.max(FOOTER, files.length + 1) : FOOTER + Math.max(0, options);
+  const shown = Math.max(1, layout.height + FOOTER - footer);
   return (
     <box flexDirection="column" paddingLeft={MARGIN} width="100%" height="100%" overflow="hidden">
       <box flexDirection="row" height={1} flexShrink={0}>
         {layout.panes.map(({ pane, width }, i) => (
           <Fragment key={pane}>
             {i > 0 ? <Line height={1} theme={theme} /> : null}
-            <PaneName name={NAMES[pane]} status={pane === "note" ? status(app) : ""} failed={app.session?.state === "failed"} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
+            <PaneName name={NAMES[pane]} status={pane === "note" ? status(app) : pane === "notes" ? placeName(app, width) : ""} failed={app.session?.state === "failed"} position={position(app, pane)} focused={pane === focus} width={width} theme={theme} />
           </Fragment>
         ))}
       </box>
@@ -66,10 +68,10 @@ export function AppView({ app, theme, onReady, onError }: { app: App; theme: The
             {i > 0 ? <Line height={layout.height} theme={theme} /> : null}
             <box width={width} height={layout.height} flexShrink={0} overflow="hidden">
               {pane === "notebooks" ? (
-                <Places places={app.places} selected={app.place} top={app.placesTop} focused={focus === pane} width={width} height={layout.height} theme={theme} />
+                <Places places={app.places} lines={app.placeLines} selected={app.place} top={placesTop(app.placesTop, app.placeLines, app.place, shown)} focused={focus === pane} width={width} height={shown} theme={theme} />
               ) : pane === "notes" ? (
                 app.listed.length > 0 ? (
-                  <NotesList notes={app.listed} hits={app.search?.hits} top={app.top} selected={app.selected} focused={focus === pane} width={width} height={layout.height} theme={theme} />
+                  <NotesList notes={app.listed} hits={app.search?.hits} top={scrollTop(app.top, app.selected, shown, app.listed.length)} selected={app.selected} focused={focus === pane} width={width} height={shown} theme={theme} />
                 ) : (
                   <Empty lines={noNotes(app)} width={width} theme={theme} />
                 )
@@ -123,7 +125,7 @@ function Files({ text, lines, width, theme }: { text: string; lines: readonly st
   );
 }
 
-const NAMES: Record<Pane, string> = { notebooks: "Notebooks", notes: "Notes", note: "Note" };
+const NAMES: Record<Pane, string> = { notebooks: "Library", notes: "Notes", note: "Note" };
 
 const number = new Intl.NumberFormat("en-US");
 const of = (at: number, count: number) => (count === 0 ? "0" : `${number.format(at)}/${number.format(count)}`);
@@ -134,6 +136,14 @@ function status({ session }: App): string {
   if (session.state === "failed") return `${SYMBOL.failure} not saved`;
   if (session.state === "pending") return "saving…";
   return session.copied ? "saved as new note" : "saved";
+}
+
+/** The chosen place, unless it's All notes. Cut at its start, because the end tells notebooks apart. */
+function placeName(app: App, width: number): string {
+  const place = app.places[app.place]?.place;
+  if (!place || place.kind === "all") return "";
+  const name = place.kind === "notebook" ? (app.notebook?.path ?? "") : place.kind === "tag" ? `#${place.tag}` : app.places[app.place]!.name;
+  return endOf(name, Math.max(1, width - displayWidth(`${NAMES.notes} ·  ${position(app, "notes")}`)));
 }
 
 /** A new text area for each edit, but not when a conflict gives the text another id. */
@@ -181,6 +191,7 @@ const Rule = memo(function Rule({ layout, heavy, theme, joint }: { layout: Layou
 
 interface PlacesProps {
   places: readonly PlaceRow[];
+  lines: readonly PlaceLine[];
   selected: number;
   top: number;
   focused: boolean;
@@ -191,28 +202,34 @@ interface PlacesProps {
 
 const FOLD = { open: "▾ ", folded: "▸ ", none: "  " } as const;
 
-const Places = memo(function Places({ places, selected, top, focused, width, height, theme }: PlacesProps) {
-  // Room for the triangles, only when there's something to fold.
-  const trees = useMemo(() => places.some(({ folded }) => folded !== undefined), [places]);
+/** The narrowest a name gets before deeper levels stop stepping in. */
+const NAME = 6;
+
+const Places = memo(function Places({ places, lines, selected, top, focused, width, height, theme }: PlacesProps) {
+  // The same for every row, so rows at one depth line up whatever their counts.
+  const { count: counts, trees } = useMemo(() => ({ count: places.reduce((most, { count }) => Math.max(most, number.format(count).length), 2), trees: places.some(({ folded }) => folded !== undefined) }), [places]);
+  const room = Math.max(1, width - 2 - counts - 1);
+  const step = width < 20 ? 1 : 2;
+  const deepest = Math.max(0, Math.floor((room - (trees ? 2 : 0) - NAME) / step));
   return (
     <box flexDirection="column" width={width}>
-      {places.slice(top, top + height).map(({ place, name, depth, count, folded }, row) => {
-        const isSelected = top + row === selected;
+      {lines.slice(top, top + height).map((line, at) => {
+        if ("heading" in line) return <text key={at} width={width} height={1} wrapMode="none" content={styled(chunk(truncate(`${line.heading} ${"─".repeat(Math.max(0, width - line.heading.length - 1))}`, width), theme.dim))} />;
+        if ("hint" in line) return <text key={at} width={width} height={1} wrapMode="none" content={styled(chunk(truncate(`  ${line.hint}`, width), theme.dim))} />;
+        const { place, name, depth, count, folded } = places[line.row]!;
+        const isSelected = line.row === selected;
         const look = !isSelected ? theme.plain : focused ? theme.focus : theme.strong;
-        const right = ` ${number.format(count)}`;
-        const room = Math.max(1, width - 2 - displayWidth(right));
-        const inTree = place.kind === "notebook" || place.kind === "tag";
-        const mark = trees && inTree ? FOLD[folded === undefined ? "none" : folded ? "folded" : "open"] : "";
-        // Deep ones keep enough room for a name.
-        const indent = "  ".repeat(Math.min(depth, Math.floor(room / 6)));
-        const left = truncate(`${indent}${mark}${name}`, room);
-        return <text key={row} width={width} height={1} wrapMode="none" content={styled(chunk(isSelected ? "› " : "  ", look), chunk(padEnd(left, room), look), chunk(right, theme.dim))} />;
+        // Room for the triangles, only when there's something to fold.
+        const mark = trees && (place.kind === "notebook" || place.kind === "tag") ? FOLD[folded === undefined ? "none" : folded ? "folded" : "open"] : "";
+        // There's no room for this one's own level, so say that it's deeper than it looks.
+        const indent = depth <= deepest ? " ".repeat(depth * step) : `${" ".repeat(Math.max(0, deepest * step - 1))}…`;
+        return (
+          <box key={at} width={width} height={1} flexShrink={0}>
+            <text position="absolute" left={0} width={2 + room} height={1} wrapMode="none" content={styled(chunk(isSelected ? "› " : "  ", look), chunk(truncate(`${indent}${mark}${name}`, room), look))} />
+            <text position="absolute" left={Math.max(0, width - counts)} width={counts} height={1} wrapMode="none" content={styled(chunk(number.format(count).padStart(counts), theme.dim))} />
+          </box>
+        );
       })}
-      {places.some(({ place }) => place.kind === "notebook" || place.kind === "tag") ? null : (
-        <box paddingTop={1}>
-          <Empty lines={["No notebooks yet.", "Press N to make one."]} width={width} theme={theme} />
-        </box>
-      )}
     </box>
   );
 });

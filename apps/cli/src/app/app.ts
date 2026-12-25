@@ -10,7 +10,7 @@ import { tagCounter, type TagCount } from "../tags.js";
 import type { Context } from "./commands.js";
 import { EditSession } from "./edit-session.js";
 import { clamp, type Layout, layoutFor, type Pane, PANES, scrollTop } from "./layout.js";
-import { filterOf, insideOf, keyOf, notesIn, type PlaceRow, placeRows } from "./places.js";
+import { filterOf, insideOf, keyOf, notesIn, type PlaceLine, placeLines, type PlaceRow, placeRows, placesTop } from "./places.js";
 import { matchingOptions, type Option, optionsFrom, OUTSIDE, type Prompt } from "./prompt.js";
 import { Overlay, type OverlayKind } from "./overlay.js";
 
@@ -90,6 +90,9 @@ export class App {
   /** The left pane's rows, and the index of the chosen one. */
   places: readonly PlaceRow[] = [];
   place = 0;
+  /** The same rows with the headings between them. */
+  placeLines: readonly PlaceLine[] = [];
+  /** The first of those lines on screen. */
   placesTop = 0;
   /** Index into `listed`. */
   selected = 0;
@@ -909,6 +912,7 @@ export class App {
   #placeRows(): void {
     const chosen = this.places[this.place]?.key;
     this.places = placeRows(this.all, this.notebooks, this.#tags, this.#flipped);
+    this.placeLines = placeLines(this.places);
     this.place = Math.max(0, this.places.findIndex(({ key }) => key === chosen));
   }
   /** Counts the tags a few milliseconds at a time. The old counts stay until the new ones are in. */
@@ -1033,7 +1037,7 @@ export class App {
   #keepOnScreen(): void {
     const rows = this.layout.height;
     this.top = scrollTop(this.top, this.selected, rows, this.listed.length);
-    this.placesTop = scrollTop(this.placesTop, this.place, rows, this.places.length);
+    this.placesTop = placesTop(this.placesTop, this.placeLines, this.place, rows);
     this.scroll = Math.min(this.scroll, this.maxScroll);
   }
 }

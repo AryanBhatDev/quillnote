@@ -1,6 +1,7 @@
 import type { ListedNote } from "../note.js";
 import type { Filter, Notebook } from "../store/notes.js";
 import type { TagCount } from "../tags.js";
+import { scrollTop } from "./layout.js";
 
 /** Something in the left pane that notes can be in. */
 export type Place = { kind: "all" | "recent" | "favorites" | "archive" } | { kind: "notebook"; seq: number } | { kind: "tag"; tag: string };
@@ -45,6 +46,26 @@ export function placeRows(all: readonly ListedNote[], notebooks: readonly Notebo
     ...open(notebooks.map(({ seq, name, depth, notes }) => ({ place: { kind: "notebook", seq }, name, depth, count: notes })), false, flipped),
     ...open(tagTree(tags), true, flipped),
   ];
+}
+
+/** A line of the left pane: one of its rows, a heading over some, or what to do when there's nothing under it. */
+export type PlaceLine = { row: number } | { heading: string } | { hint: string };
+
+export function placeLines(rows: readonly PlaceRow[]): PlaceLine[] {
+  const lines = rows.map((_, row): PlaceLine => ({ row }));
+  const first = (kind: Place["kind"]) => rows.findIndex(({ place }) => place.kind === kind);
+  const [notebook, tag] = [first("notebook"), first("tag")];
+  if (tag >= 0) lines.splice(tag, 0, { heading: "Tags" });
+  if (notebook >= 0) lines.splice(notebook, 0, { heading: "Notebooks" });
+  else lines.splice(tag >= 0 ? tag : lines.length, 0, { heading: "Notebooks" }, { hint: "N makes one." });
+  return lines;
+}
+
+/** The first line to show, so the chosen row is among the `height` on screen, with the heading over it when there's room. */
+export function placesTop(top: number, lines: readonly PlaceLine[], selected: number, height: number): number {
+  const line = lines.findIndex((one) => "row" in one && one.row === selected);
+  const next = scrollTop(top, Math.max(0, line), height, lines.length);
+  return next === line && next > 0 && height > 1 && "heading" in lines[next - 1]! ? next - 1 : next;
 }
 
 type Entry = Pick<PlaceRow, "place" | "name" | "depth" | "count">;

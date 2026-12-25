@@ -44,7 +44,7 @@ export interface Command {
   run(app: App): void | Promise<void>;
 }
 
-const needsNotebook = (app: App) => (app.notebook ? undefined : "Choose a notebook in the left pane first.");
+const needsNotebook = (app: App) => (app.notebook ? undefined : "Choose a notebook in the Library first.");
 /** Left out of the footer in the left pane, where the keys for notebooks need the room. */
 const noteHint = (word: string) => (app: App) => (app.focus === "notebooks" ? undefined : word);
 const FOLDS: Record<string, string> = { true: "unfold", false: "fold" };
@@ -56,9 +56,9 @@ const needsScroll = (app: App) => (app.maxScroll > 0 ? undefined : "There's noth
 /** In the footer's order. */
 export const COMMANDS: readonly Command[] = [
   { id: "note.new", title: "New note", description: "Writes a new note, starting with its title.", also: "create add", keys: panes("n"), hint: "new", leavesEditor: true, run: (app) => app.newNote() },
-  { id: "note.edit", title: "Edit note", description: "Opens the note in quill's own editor, which saves by itself.", also: "write change", keys: { ...panes("e"), notes: ["e", "return"], preview: ["e", "return"] }, hint: "edit", unavailable: needsNote, run: (app) => app.startEditing() },
-  { id: "note.delete", title: "Delete note", description: "Deletes the note, after asking.", also: "remove trash", keys: panes("d"), hint: "delete", unavailable: needsNote, leavesEditor: true, run: (app) => app.deleteNote() },
-  { id: "note.copy", title: "Copy note text", description: "Copies the note's whole text to the clipboard.", also: "clipboard yank", keys: panes("y"), hint: "copy", unavailable: needsNote, leavesEditor: true, run: (app) => app.copyNote() },
+  { id: "note.edit", title: "Edit note", description: "Opens the note in quill's own editor, which saves by itself.", also: "write change", keys: { ...panes("e"), notes: ["e", "return"], preview: ["e", "return"] }, hint: noteHint("edit"), unavailable: needsNote, run: (app) => app.startEditing() },
+  { id: "note.delete", title: "Delete note", description: "Deletes the note, after asking.", also: "remove trash", keys: panes("d"), hint: noteHint("delete"), unavailable: needsNote, leavesEditor: true, run: (app) => app.deleteNote() },
+  { id: "note.copy", title: "Copy note text", description: "Copies the note's whole text to the clipboard.", also: "clipboard yank", keys: panes("y"), hint: noteHint("copy"), unavailable: needsNote, leavesEditor: true, run: (app) => app.copyNote() },
   { id: "search.start", title: "Search notes", description: "Shows only the notes that match what you type.", also: "find filter", keys: panes("/"), hint: "search", leavesEditor: true, run: (app) => app.startSearch() },
   { id: "note.find", title: "Go to note", description: "Jumps to a note in any notebook by its title, text or tags.", also: "open switch quick", keys: { ...panes("ctrl+p"), search: ["ctrl+p"], ...writing("ctrl+p"), ...overlays("ctrl+p") }, hint: (app) => (app.overlay?.kind === "finder" ? undefined : "go to"), run: (app) => app.toggleOverlay("finder") },
   { id: "move.up", title: "Move up", description: "Goes to the row above, or scrolls the note up.", keys: { ...panes("up", "k"), search: ["up"], choose: ["up"], ...overlays("up") }, hint: "move", run: (app) => app.move(-1) },
@@ -83,9 +83,9 @@ export const COMMANDS: readonly Command[] = [
   { id: "editor.tags", title: "Edit the tags", description: "Moves the cursor to the tags, which are separated by commas.", also: "label tag", keys: { title: ["tab", "ctrl+t"] }, hint: "tags", everywhere: true, run: (app) => app.editField("tags") },
   { id: "editor.text", title: "Edit the text", description: "Moves the cursor to the text.", keys: { title: ["return", "down"], tags: ["return", "down", "tab", "ctrl+t"] }, hint: "text", run: (app) => app.editField("text") },
   { id: "editor.undo", title: "Undo", description: "Takes back the last change to the text.", keys: writing("ctrl+z"), hint: "undo", run: (app) => app.undo() },
-  { id: "editor.redo", title: "Redo", description: "Makes the change again that was undone.", keys: writing("ctrl+y"), hint: "redo", run: (app) => app.redo() },
-  { id: "editor.cut", title: "Cut", description: "Moves the selected text to the clipboard.", keys: writing("ctrl+x"), hint: "cut", run: (app) => app.cut() },
-  { id: "editor.paste", title: "Paste", description: "Puts the clipboard's text at the cursor.", also: "insert", keys: writing("ctrl+v"), hint: "paste", run: (app) => app.paste() },
+  { id: "editor.redo", title: "Redo", description: "Makes the change again that was undone.", keys: writing("ctrl+y"), run: (app) => app.redo() },
+  { id: "editor.cut", title: "Cut", description: "Moves the selected text to the clipboard.", keys: writing("ctrl+x"), hint: (app) => (app.selecting ? "cut" : undefined), run: (app) => app.cut() },
+  { id: "editor.paste", title: "Paste", description: "Puts the clipboard's text at the cursor.", also: "insert", keys: writing("ctrl+v"), run: (app) => app.paste() },
   { id: "editor.selectAll", title: "Select all", description: "Selects all of the text, the title or the tags.", keys: writing("ctrl+a"), run: (app) => app.selectAll() },
   { id: "overlay.run", title: "Run the chosen command", description: "Does what's chosen in the command palette or in help.", keys: { palette: ["return"], help: ["return"] }, hint: "run", run: (app) => runChosen(app) },
   { id: "note.open", title: "Open the found note", description: "Shows the note that's chosen in the finder.", keys: { finder: ["return"] }, hint: "open", run: (app) => app.openFound() },
@@ -100,7 +100,7 @@ export const COMMANDS: readonly Command[] = [
   { id: "move.pageUp", title: "Page up", description: "Moves up by a whole screen.", keys: { ...panes("pageup"), search: ["pageup"], ...overlays("pageup") }, run: (app) => app.page(-1) },
   { id: "move.first", title: "Go to the top", description: "Goes to the first row or line.", also: "first start home", keys: panes("g", "home"), run: (app) => app.move(-Infinity) },
   { id: "move.last", title: "Go to the bottom", description: "Goes to the last row or line.", also: "last end", keys: panes("G", "end"), run: (app) => app.move(Infinity) },
-  { id: "note.editOutside", title: "Edit note in your own editor", description: "Opens the note in the program that EDITOR names.", also: "external vim", keys: panes("E"), hint: "your editor", unavailable: needsNote, leavesEditor: true, run: (app) => app.editOutside() },
+  { id: "note.editOutside", title: "Edit note in your own editor", description: "Opens the note in the program that EDITOR names.", also: "external vim", keys: panes("E"), unavailable: needsNote, leavesEditor: true, run: (app) => app.editOutside() },
   { id: "editor.copy", title: "Copy the selected text", description: "Copies what's selected to the clipboard.", keys: writing("ctrl+c"), hint: "copy", passes: true, unavailable: (app) => (app.selecting ? undefined : "No text is selected."), run: (app) => void app.copySelection() },
   { id: "quit", title: "Quit", description: "Saves everything and closes quill.", also: "exit close leave", keys: { ...panes("q", "ctrl+c"), search: ["ctrl+c"], name: ["ctrl+c"], choose: ["ctrl+c"], confirm: ["ctrl+c"], ...writing("ctrl+c"), ...overlays("ctrl+c") }, hint: (app) => (!app.overlay && app.selecting ? undefined : "quit"), run: (app) => app.quit() },
 ];
@@ -127,7 +127,7 @@ export function whyNot(command: Command, app: App): string | undefined {
       return `Stop editing first${esc === undefined ? "" : `, with ${label(esc)}`}.`;
     }
     const panes = places.filter((place) => PANE_CONTEXTS.includes(place));
-    if (!command.everywhere && panes.length > 0 && !panes.includes(app.pane)) return panes.includes("notebooks") ? "Only in the left pane." : panes.includes("notes") ? "Only in the list of notes." : "Only while reading a note.";
+    if (!command.everywhere && panes.length > 0 && !panes.includes(app.pane)) return panes.includes("notebooks") ? "Only in the Library." : panes.includes("notes") ? "Only in the list of notes." : "Only while reading a note.";
     return command.unavailable?.(app);
   }
   if (command.everywhere && writing) return command.unavailable?.(app);

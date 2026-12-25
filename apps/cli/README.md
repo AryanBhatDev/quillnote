@@ -25,25 +25,29 @@ To change it later, run `quill config --dir <folder>`.
 
 ## The notes view
 
-Run `quill` with no arguments in a terminal to open your notebooks, your notes and the selected note side by side. In a terminal narrower than 76 columns, you see one of them at a time. The heavy line marks where your keys go, and the bottom lines show the keys that work there.
+Run `quill` with no arguments in a terminal to open your Library (lists, notebooks and tags), its notes and the selected note side by side. In a terminal narrower than 76 columns, you see one of them at a time. The heavy line marks where your keys go, and the bottom lines show the keys that work there.
 
 While the new view is being finished, `quill --classic` opens the older one.
 
 | Key | Does |
 | --- | --- |
 | `Tab`, `←` `→` or `h` `l` | Go to another pane |
-| `↑` `↓` or `j` `k` | Move through notebooks or notes, or scroll the note |
+| `↑` `↓` or `j` `k` | Move through the Library or the notes, or scroll the note |
 | `PgUp` `PgDn`, `g` `G` | Move a page, jump to the first or last note |
 | `J` `K` or `Shift+↓` `Shift+↑` | Scroll a long note from any pane |
 | `y` | Copy the selected note's text to the clipboard |
 | `Ctrl+K` or `:` | Find and run any command by typing part of its name, also while you edit. `Esc` takes you back to where you were |
 | `Ctrl+P` | Go to a note in any notebook: type part of its title, its text or a tag. Works while you edit, too |
 | `?` or `F1` | Help: what this screen is for, and every key. Type to search it. In the editor `?` is text, so use `F1` |
-| `/` | Search titles, text and tags as you type, with typos allowed in titles. `Enter` to keep the matches, `Esc` to clear it |
+| `/` | Search the chosen list, notebook or tag as you type, with typos allowed in titles. From All notes, archived notes are found too. `Enter` to keep the matches, `Esc` to clear it |
 | `n` | Write a short note: a title, then one line of body |
 | `e`, or `Enter` on a note | Edit the selected note, right there (see below) |
 | `E` | Open the selected note in your own editor |
 | `d` | Delete the selected note (asks first) |
+| `m` | Move the note to a notebook: type part of the notebook's name |
+| `f` `p` `a` | Add the note to Favorites, pin it to the top of its lists, or archive it. The same key undoes it |
+| `N` | New notebook, inside the chosen one |
+| `Space` `R` `M` `D` in the Library | Fold or unfold, rename, move, or delete a notebook. Deleting one keeps its notes |
 | `q` or `Ctrl+C` | Quit |
 
 ### Editing a note
@@ -53,7 +57,7 @@ There's no save key: quill saves a moment after you stop typing, and at least ev
 | Key | Does |
 | --- | --- |
 | `Esc` | Stop editing |
-| `Ctrl+T`, or `↑` on the first line | Edit the title. `Enter` or `↓` goes back to the text |
+| `Ctrl+T` | Go from the text to the title, then the tags, then back. `↑` on the first line goes to the title too |
 | `Shift` with the arrows, `Home` or `End` | Select text. `Ctrl+A` selects all of it |
 | `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy, cut and paste. With nothing selected, `Ctrl+C` saves and quits |
 | `Ctrl+Z` `Ctrl+Y` | Undo and redo, a word at a time |

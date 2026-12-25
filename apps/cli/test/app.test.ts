@@ -78,7 +78,7 @@ describe("the app at each size", () => {
     const screen = await t.waitFor(/Note +\d+\/\d+/);
     expect(screen).toContain("wrapped words");
     expectWhole(screen, columns, height);
-    expect(rows(screen)[0]).toMatch(/Notebooks +1\/\d+ │ Notes +1\/60 │ Note +\d+\/\d+/);
+    expect(rows(screen)[0]).toMatch(/Library +1\/\d+ │ Notes +1\/60 │ Note +\d+\/\d+/);
     expect(rows(screen)[2]).toMatch(/› All notes +60 │ › A title much.*… .* │ n00001 · 2025-12-31.* · #/);
     for (const hint of ["n new", "e edit", "d delete", "y copy", "/ search", "↑↓ move", "tab next pane", "q quit"]) expect(screen).toContain(hint);
     await quit(t);
@@ -100,7 +100,7 @@ describe("the app at each size", () => {
       for (const line of lines) expect(displayWidth(line)).toBeLessThanOrEqual(columns);
     }
     t.resize(60, 20);
-    expect(await t.waitFor("› Title 31")).not.toContain("Notebooks");
+    expect(await t.waitFor("› Title 31")).not.toContain("Library");
     await t.press(KEY.tab);
     await t.waitFor("Text of 31");
     t.resize(80, 24);
@@ -163,7 +163,7 @@ describe("focus, position and keys", () => {
     await t.press("j");
     const screen = await t.waitFor("Text of 2");
     // With the note of the notebook inside it.
-    expect(rows(screen)[0]).toMatch(/Notebooks +6\/7 │ Notes +1\/3/);
+    expect(rows(screen)[0]).toMatch(/Library +6\/7 │ Notes · \S+ +1\/3/);
     expect(screen).not.toContain("Title 1");
     await t.press("j");
     await t.waitFor("Text of 5");
@@ -300,7 +300,7 @@ describe("the 0.2 list keys", () => {
     await t.waitFor(/Notes +1\/50\+/);
     // Recent, Favorites and Archive are above it.
     await t.press(KEY.enter, "h", "j", "j", "j", "j");
-    await t.waitFor(/Notes +1\/2 /);
+    await t.waitFor(/Notes · Work +1\/2 /);
     await t.press(KEY.escape);
     await t.waitFor(NO_SEARCH);
     await quit(t);
@@ -390,7 +390,7 @@ describe("the 0.2 list keys", () => {
 describe("empty states", () => {
   it.each(SIZES)("%i×%i: with no notes, each pane says what to do next, and only keys that work are shown", async (columns, height) => {
     const { t } = await open([], { columns, rows: height });
-    expect(pane(t.screen(), 0)).toContain("No notebooks yet. Press N to make one.");
+    expect(pane(t.screen(), 0)).toContain("N makes one.");
     expect(pane(t.screen(), 1)).toContain("No notes yet. Press n to write one.");
     expect(pane(t.screen(), 2)).toContain("No note to show. The note you select in the list opens here.");
     expect(t.screen()).not.toContain("e edit");
