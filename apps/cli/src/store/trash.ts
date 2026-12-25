@@ -63,10 +63,13 @@ export function expired(db: Db, now: Date): number[] {
 /** Deletes a few at a time, so another program that wants to save never waits long. Stopped halfway, the rest is still in Trash. */
 export async function deleteForever(store: Notes, ids: readonly string[]): Promise<number> {
   const AT_ONCE = 50;
+  // SQLite has no queue for the write lock: a program that waits only looks now and then.
+  // Without a real gap it can miss every one, and on Linux it did.
+  const PAUSE_MS = 3;
   let deleted = 0;
   for (let i = 0; i < ids.length; i += AT_ONCE) {
     deleted += store.deleteForever(ids.slice(i, i + AT_ONCE));
-    await new Promise((resolve) => setImmediate(resolve));
+    if (i + AT_ONCE < ids.length) await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
   }
   return deleted;
 }

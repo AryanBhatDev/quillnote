@@ -11,4 +11,6 @@ for (;;) {
   if (Math.random() < 0.5) notes.trash(some);
   else notes.restore(some);
   notes.cleanTrash(5);
+  // Nothing in quill writes without a gap, and the other program could wait for one until it gives up.
+  Bun.sleepSync(3);
 }
