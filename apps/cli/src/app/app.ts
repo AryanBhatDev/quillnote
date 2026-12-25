@@ -829,8 +829,8 @@ export class App {
     this.#forget([id]);
     this.#show(show ? id : undefined);
     const note = this.store.get(id);
-    const place = note?.notebook ? `to ${note.notebook.path}` : "outside any notebook";
-    return { kind: "done", text: `Restored ${note ? named(note) : id} ${place}` };
+    const place = note?.notebook ? ` to ${note.notebook.path}` : ", outside any notebook";
+    return { kind: "done", text: `Restored ${note ? named(note) : id}${place}${note?.archivedAt ? ", in Archive" : ""}` };
   }
   #forget(ids: readonly string[]): void {
     const gone = new Set(ids);
