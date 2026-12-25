@@ -14,6 +14,48 @@ export interface Step {
 /** `PRAGMA application_id`, so another program's database is never mistaken for notes ("quil"). */
 export const APPLICATION_ID = 0x7175696c;
 
+/**
+ * What made the text in the search index. Taking a note out of the index needs exactly
+ * the text that was put in, so an index made by other rules is made again. Raise the
+ * number when `indexed` in search-text.ts changes. The rest is Unicode's version, which
+ * decides what a letter is and can change with Bun.
+ */
+export const SEARCH_MADE_BY = `1/${process.versions.unicode ?? process.versions.icu ?? ""}`;
+
+/**
+ * The full-text index. It holds nothing that can't be made again from the notes.
+ * A rebuild makes the next generation under new names, because SQLite can't always
+ * drop a damaged table; so other steps must take the names from search_state.
+ *
+ * search: one row per note, whose rowid is notes.seq.
+ * - content='' : the index is given text prepared by `indexed`, and keeps no copy of it.
+ *   Reading the notes themselves (content=view) took a 100 KB save 4 to 6 ms; this takes 2.
+ * - remove_diacritics 0 : `indexed` has done that, and more than SQLite knows how to.
+ * - categories: marks are part of a word (Hindi vowels), and U+E000 begins an emoji's number.
+ * - prefix '1 2' : one- and two-letter searches while typing. One letter took 6 ms without
+ *   it and 1 ms with it, and it adds nothing measurable to a save. Longer prefixes match few enough words.
+ * - detail is left at full, because phrases need positions.
+ * Tags aren't here: tags.path finds them, and renaming a tag would otherwise re-index
+ * every note that has it.
+ *
+ * words: every word in the index, for quill find, which also matches inside words.
+ * A trigram index does that too, but took a 100 KB save from 4 to 8 ms at best.
+ * Words no longer in any note stay until a rebuild; they cost a little time and no wrong results.
+ */
+export const searchTables = (generation: number): string => {
+  const { search, words } = searchNames(generation);
+  return `
+CREATE VIRTUAL TABLE ${search} USING fts5 (
+  title, body, content = '',
+  tokenize = "unicode61 remove_diacritics 0 categories 'L* N* M* Co'", prefix = '1 2'
+);
+CREATE TABLE ${words} (word TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+`;
+};
+
+export const searchNames = (generation: number) =>
+  generation === 1 ? { search: "search", words: "words" } : { search: `search_${generation}`, words: `words_${generation}` };
+
 export const STEPS: readonly Step[] = [
   {
     version: 2,
@@ -153,21 +195,15 @@ CREATE TABLE moved_notes (
   PRIMARY KEY (id, digest)
 ) STRICT, WITHOUT ROWID;
 
--- The full-text index.
--- content= : it reads the text from this view and keeps no second copy, and
---   INSERT INTO search (search) VALUES ('rebuild') remakes it without touching notes.
--- remove_diacritics 2 : cafe finds café, including letters with two marks.
--- prefix '2' : two-letter searches while typing. In #33, more prefix lengths took
---   a 100 KB save from 8 ms to 11 ms; longer prefixes scan few enough words without one.
--- detail is left at full, because phrases and excerpts need positions.
--- Tags aren't here: tags.path finds them, and renaming a tag would otherwise
---   re-index every note that has it.
-CREATE VIEW search_text (rowid, title, body) AS
-  SELECT notes.seq, notes.title, bodies.body FROM notes JOIN bodies ON bodies.note_seq = notes.seq;
-CREATE VIRTUAL TABLE search USING fts5 (
-  title, body, content = 'search_text', content_rowid = 'rowid',
-  tokenize = "unicode61 remove_diacritics 2", prefix = '2'
-);
-`,
+-- Which search tables are in use, and what made them. See searchTables and search.ts.
+-- made_by is empty while the index is known to be damaged, and "outdated" once this version saved
+-- without another version's index. Saves then leave it alone.
+CREATE TABLE search_state (
+  only INTEGER PRIMARY KEY CHECK (only = 1),
+  generation INTEGER NOT NULL,
+  made_by TEXT NOT NULL
+) STRICT;
+INSERT INTO search_state VALUES (1, 1, '${SEARCH_MADE_BY}');
+${searchTables(1)}`,
   },
 ];

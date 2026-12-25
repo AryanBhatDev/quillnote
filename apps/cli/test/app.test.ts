@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { TextAttributes } from "@opentui/core";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
+import { openDatabase } from "../src/store/open.js";
 import { openNotes } from "../src/store/notes.js";
 import { displayWidth } from "../src/ui/format.js";
 import { seed, tempDir } from "./helpers.js";
@@ -34,6 +35,8 @@ function saved(dir: string): Note[] {
   return notes;
 }
 const rows = (screen: string) => screen.replace(/\n$/, "").split("\n");
+/** Esc and a key right after it would be read as Alt and that key. */
+const NO_SEARCH = /^(?![\s\S]*esc clear)/;
 const quit = async (t: Awaited<ReturnType<typeof terminal>>) => {
   await t.press("q");
   expect((await t.result).code).toBe(0);
@@ -250,6 +253,74 @@ describe("the 0.2 list keys", () => {
     expect(await t.waitFor('No notes match "qqq".')).toContain("Press esc to clear the search.");
     await t.press(KEY.escape);
     await t.waitFor(/Notes +1\/4/);
+    await quit(t);
+  });
+
+  it("underlines what matched in the list and the note, without colour too, and shows where a long text matched", async () => {
+    const { t } = await open([note(1, { title: "Zebra plan", body: "nothing" }), note(2, { title: "Far", body: `${long(80)}\nthe last zebra of all` }), note(3, { title: "Other", body: "nothing" })], { env: { NO_COLOR: "1" } });
+    const underlined = () => t.spans().flatMap((line) => line.spans).filter((span) => span.attributes & TextAttributes.UNDERLINE).map((span) => span.text);
+    await t.press("/", ..."zeb");
+    // Two of the three notes match, so this is only on screen once the search has answered.
+    await t.waitFor(/Notes +1\/2/);
+    expect(underlined()).toEqual(["Zeb"]);
+    await t.press(KEY.down);
+    expect(pane(await t.waitFor(/Match: /), 2)).toContain("zebra");
+    expect(underlined()).toEqual(expect.arrayContaining(["Zeb", "zeb"]));
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await quit(t);
+  });
+
+  it("opens a match in the editor, and then finds what was typed there", async () => {
+    const { t } = await open([note(1, { title: "Alpha" }), note(2, { title: "Beta" })]);
+    // The letters are also keys of the list and the editor.
+    await t.press("/", ..."alpha");
+    await t.waitFor(/Notes +1\/1/);
+    await t.press(KEY.enter);
+    await t.waitFor("e edit");
+    await t.press("e");
+    await t.waitFor("esc");
+    await t.press(..."quendy ");
+    await t.waitFor("quendy ");
+    await t.press(KEY.escape);
+    await t.waitFor("e edit");
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await t.press("/", ..."quendy");
+    await t.waitFor(/Notes +1\/1/);
+    expect(await t.waitFor("Match: ")).toContain("› Alpha");
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await quit(t);
+  });
+
+  it("searches only the chosen notebook, and says when there are more matches than it lists", async () => {
+    const { t } = await open(many(250), { columns: 120, rows: 40, notebooks: { Work: ["n00240", "n00250"] } });
+    await t.press("/", ..."title");
+    await t.waitFor(/Notes +1\/50\+/);
+    // Recent, Favorites and Archive are above it.
+    await t.press(KEY.enter, "h", "j", "j", "j", "j");
+    await t.waitFor(/Notes +1\/2 /);
+    await t.press(KEY.escape);
+    await t.waitFor(NO_SEARCH);
+    await quit(t);
+  });
+
+  it("says that the search index was made again once the search field is done with, and loses no key", async () => {
+    const dir = await tempDir();
+    seed(dir, [note(1, { title: "Zebra" }), note(2)]);
+    const db = openDatabase(dir, false)!;
+    db.run("UPDATE search_state SET made_by = 'another version'");
+    db.close();
+    const t = await terminal([], { env: { NOTE_DIR: dir } });
+    await t.waitFor("q quit");
+    await t.press("/", ..."zebra");
+    expect(await t.waitFor(/Notes +1\/1/)).toContain("/ zebra");
+    await t.press(KEY.enter);
+    const screen = await t.waitFor("The search index came from another version of quill, so it was made again.");
+    expect(screen).toContain("The notes are fine.");
+    await t.press(KEY.escape);
+    await t.waitFor("q quit");
     await quit(t);
   });
 

@@ -37,8 +37,9 @@ While the new view is being finished, `quill --classic` opens the older one.
 | `J` `K` or `Shift+↓` `Shift+↑` | Scroll a long note from any pane |
 | `y` | Copy the selected note's text to the clipboard |
 | `Ctrl+K` or `:` | Find and run any command by typing part of its name, also while you edit. `Esc` takes you back to where you were |
+| `Ctrl+P` | Go to a note in any notebook: type part of its title, its text or a tag. Works while you edit, too |
 | `?` or `F1` | Help: what this screen is for, and every key. Type to search it. In the editor `?` is text, so use `F1` |
-| `/` | Search: type to filter by approximate match, `Enter` to keep the filter, `Esc` to clear it |
+| `/` | Search titles, text and tags as you type, with typos allowed in titles. `Enter` to keep the matches, `Esc` to clear it |
 | `n` | Write a short note: a title, then one line of body |
 | `e`, or `Enter` on a note | Edit the selected note, right there (see below) |
 | `E` | Open the selected note in your own editor |
@@ -76,6 +77,7 @@ pbpaste | quill new                   # its first line becomes the title
 quill list                            # most recently edited first
 quill list --tag work                 # only notes tagged work
 quill find milk                       # notes with "milk" in the title, body or tags
+quill find --ranked oat grcries      # the best matches, in any order and with typos in titles
 quill show k3f9a2                     # print a whole note
 quill edit k3f                        # open it in your editor
 quill rm k3f9a2                       # delete, after asking

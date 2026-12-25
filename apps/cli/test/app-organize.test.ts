@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/note.js";
 import { openNotes, type Notes } from "../src/store/notes.js";
+import { filterOf } from "../src/app/places.js";
 import { seed, tempDir } from "./helpers.js";
 import { putInNotebooks } from "./notebooks.js";
 import { KEY, terminal, type TerminalOptions } from "./terminal.js";
@@ -229,4 +230,53 @@ it("quill new -n asks for the note, then saves it in that notebook", async () =>
   await t.press("text", KEY.enter);
   expect((await t.result).code).toBe(0);
   expect(disk((store) => store.list()[0])).toMatchObject({ title: "Asked", notebook: { path: "Job" } });
+});
+
+describe("a search", () => {
+  const NOTES = [note(1, ["work/api"]), note(2, ["work"]), note(3), note(4), ...Array.from({ length: 25 }, (_, i) => note(i + 5))];
+  const before = (store: Notes) => {
+    store.mark(["n00003", "n00004"], { favorite: true });
+    store.mark(["n00004"], { archived: true });
+  };
+
+  it("stays inside the chosen place, and from All notes finds archived notes too, marked", () => {
+    const filters: [string, Parameters<Notes["search"]>[2], number[]][] = [
+      ["All notes", undefined, NOTES.map((_, i) => i + 1)],
+      ["Recent", filterOf({ kind: "recent" }), [1, 2, 3, ...Array.from({ length: 17 }, (_, i) => i + 5)]],
+      ["Favorites", filterOf({ kind: "favorites" }), [3]],
+      ["Archive", filterOf({ kind: "archive" }), [4]],
+      ["#work", filterOf({ kind: "tag", tag: "work" }), [1, 2]],
+    ];
+    return open(NOTES, { before }).then(async ({ t, disk }) => {
+      disk((store) => {
+        // Each word is looked for in another way: in titles, in texts, and by near spelling.
+        for (const query of ["title", "text", "tilte"]) {
+          for (const [name, filter, found] of filters) {
+            expect(store.search(query, 100, filter).map((hit) => Number(hit.note.id.slice(1))).sort((a, b) => a - b), `${query} in ${name}`).toEqual(found);
+          }
+        }
+      });
+      await t.press("/", "title 4", KEY.enter);
+      await t.waitFor(/› Title 4 +archived/);
+      await t.press(KEY.escape, "q");
+    });
+  });
+
+  it("looks in the notebooks inside the chosen one", async () => {
+    const { t } = await open(NOTES, { notebooks: { Job: ["n00001"], "Job/Deep": ["n00002"] } });
+    await t.press(KEY.left, "j", "j", "j", "j", "/", "title", KEY.enter);
+    await expect.poll(() => titles(t)).toEqual(["Title 1", "Title 2"]);
+  });
+
+  it("goes on after an archived match was edited", async () => {
+    const { t, disk } = await open(NOTES, { before });
+    await t.press("/", "title 4", KEY.enter);
+    await t.waitFor(/› Title 4 +archived/);
+    await t.press("e", "New ");
+    await t.waitFor("New Text of 4");
+    await t.press(KEY.escape);
+    await expect.poll(() => disk((store) => store.get("n00004")?.body)).toBe("New Text of 4");
+    await t.waitFor(/› Title 4 +archived/);
+    expect(t.screen()).toContain("/ title 4");
+  });
 });

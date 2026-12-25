@@ -1,5 +1,5 @@
 import type { ListedNote } from "../note.js";
-import type { Notebook } from "../store/notes.js";
+import type { Filter, Notebook } from "../store/notes.js";
 import type { TagCount } from "../tags.js";
 
 /** Something in the left pane that notes can be in. */
@@ -94,6 +94,24 @@ export function notesIn(place: Place, all: readonly ListedNote[], notebooks: rea
       const seqs = insideOf(place.seq, notebooks);
       return pinnedFirst(kept.filter((note) => note.notebook !== null && seqs.has(note.notebook.seq)));
     }
+  }
+}
+
+/** The same notes for a search, except that one from All notes finds archived ones too. */
+export function filterOf(place: Place): Filter | undefined {
+  switch (place.kind) {
+    case "all":
+      return undefined;
+    case "recent":
+      return { archived: false, limit: RECENT };
+    case "favorites":
+      return { archived: false, favorite: true };
+    case "archive":
+      return { archived: true };
+    case "tag":
+      return { archived: false, tag: place.tag };
+    case "notebook":
+      return { archived: false, notebook: place.seq };
   }
 }
 

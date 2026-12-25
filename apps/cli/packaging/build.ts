@@ -30,7 +30,7 @@ export async function compile(target: Platform, outfile: string, mode: Mode = "b
   const native = await nativeLibrary(target);
   const { metafile } = await Bun.build({
     // A worker is a program of its own, which the main one finds by its path.
-    entrypoints: [join(cli, "src/bin.ts"), join(cli, "src/store/save-worker.ts")],
+    entrypoints: [join(cli, "src/bin.ts"), join(cli, "src/store/search-worker.ts"), join(cli, "src/store/save-worker.ts")],
     root: join(cli, "src"),
     ...build,
     format: "esm",
@@ -45,6 +45,7 @@ export async function compile(target: Platform, outfile: string, mode: Mode = "b
     } as Bun.CompileBuildOptions,
     define: {
       "process.env.NODE_ENV": '"production"',
+      "process.env.QUILL_SEARCH_WORKER": '"/$bunfs/root/store/search-worker.js"',
       "process.env.QUILL_SAVE_WORKER": '"/$bunfs/root/store/save-worker.js"',
       ...(target.os === "linux" ? { "process.env.OPENTUI_LIBC": JSON.stringify(target.libc) } : {}),
     },
