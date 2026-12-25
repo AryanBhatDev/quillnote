@@ -244,9 +244,10 @@ describe("the 0.2 list keys", () => {
   });
 
   it("underlines what matched in the list and the note, without colour too, and shows where a long text matched", async () => {
-    const { t } = await open([note(1, { title: "Zebra plan", body: "nothing" }), note(2, { title: "Far", body: `${long(80)}\nthe last zebra of all` })], { env: { NO_COLOR: "1" } });
+    const { t } = await open([note(1, { title: "Zebra plan", body: "nothing" }), note(2, { title: "Far", body: `${long(80)}\nthe last zebra of all` }), note(3, { title: "Other", body: "nothing" })], { env: { NO_COLOR: "1" } });
     const underlined = () => t.spans().flatMap((line) => line.spans).filter((span) => span.attributes & TextAttributes.UNDERLINE).map((span) => span.text);
     await t.press("/", ..."zeb");
+    // Two of the three notes match, so this is only on screen once the search has answered.
     await t.waitFor(/Notes +1\/2/);
     expect(underlined()).toEqual(["Zeb"]);
     await t.press(KEY.down);
