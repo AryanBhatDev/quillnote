@@ -9,6 +9,7 @@ import type { Saver } from "../store/saver.js";
 import type { Context } from "./commands.js";
 import { EditSession } from "./edit-session.js";
 import { clamp, type Layout, layoutFor, type Pane, PANES, scrollTop } from "./layout.js";
+import { Overlay, type OverlayKind } from "./overlay.js";
 
 export interface Draft {
   title: string;
@@ -36,6 +37,7 @@ export interface TextArea {
   readonly plainText: string;
   hasSelection(): boolean;
   getSelectedText(): string;
+  selectAll(): boolean;
   undo(): boolean;
   redo(): boolean;
   cut(): string;
@@ -100,6 +102,10 @@ export class App {
   /** The line the cursor is on, and how many there are. */
   cursor = { line: 1, lines: 1 };
   message: Message | undefined;
+  /** The palette or help, over everything else, which stays as it is. */
+  overlay: Overlay | undefined;
+  /** Commands run from the palette or help, the last one first. */
+  recent: readonly string[] = [];
 
   /** The notes in the chosen notebook. */
   #inNotebook: readonly NoteSummary[] = [];
@@ -164,8 +170,16 @@ export class App {
   }
   /** What the keys go to. */
   get context(): Context {
+    return this.overlay?.kind ?? this.under;
+  }
+  /** What the keys go to once no overlay is open. */
+  get under(): Context {
     if (this.editing) return this.area && this.area === this.#fields?.title ? "title" : "editor";
     if (this.search?.typing) return "search";
+    return this.pane;
+  }
+  /** The focused pane, for when no text field has the keys. */
+  get pane(): "notebooks" | "notes" | "preview" {
     return this.focus === "note" ? "preview" : this.focus;
   }
   /** Whether another program has the terminal, or a question is open. */
@@ -200,6 +214,7 @@ export class App {
 
   /** Moves in the focused pane by rows (±Infinity: to an end). */
   move(by: number): void {
+    if (this.overlay) return this.overlay.move(by), this.#changed();
     if (this.focus === "note") return this.scrollNote(by);
     if (this.focus === "notebooks") {
       const next = clamp(this.notebook + by, 0, this.notebooks.length);
@@ -214,6 +229,7 @@ export class App {
     this.#changed();
   }
   page(direction: 1 | -1): void {
+    if (this.overlay) return this.move(direction * this.overlay.rows);
     this.move(direction * (this.focus === "note" ? this.noteRows : this.layout.height));
   }
   scrollNote(by: number): void {
@@ -258,8 +274,56 @@ export class App {
   }
   /** Esc: drops the search, or goes back a pane. */
   back(): void {
-    if (this.search) this.clearSearch();
+    if (this.overlay) this.closeOverlay();
+    else if (this.search) this.clearSearch();
     else this.focusBy(-1);
+  }
+
+  /** Opens the palette or help, or closes it when it's the one that's open. */
+  toggleOverlay(kind: OverlayKind): void {
+    if (this.overlay?.kind === kind) return this.closeOverlay();
+    this.overlay?.close();
+    this.overlay = new Overlay(kind, this);
+    this.#changed();
+  }
+  /** Gives the keys back to what had them. */
+  closeOverlay(): void {
+    this.overlay?.close();
+    this.overlay = undefined;
+    this.area?.focus();
+    this.#changed();
+  }
+  setOverlayQuery(query: string): void {
+    this.overlay?.setQuery(query);
+    this.#changed();
+  }
+  /** Searches every notebook for the finder, whatever the list shows. */
+  find(query: string, found: (results: Results) => void): () => void {
+    return this.host.search(query, undefined, (results) => {
+      this.#notice = results.notice ?? this.#notice;
+      found(results);
+      this.#changed();
+    }, "finder");
+  }
+  /** Shows the note that's chosen in the finder, once its matches are in. */
+  openFound(): void {
+    this.overlay?.choose((note) => {
+      this.closeOverlay();
+      this.leaveField();
+      if (this.#indexOf(note.id) === undefined && this.search) this.clearSearch();
+      this.#show(note.id);
+      this.focusOn("note");
+      if (this.selectedNote?.id !== note.id) this.say({ kind: "error", text: `The note ${note.id} was deleted by another program.`, hint: "The list is up to date now." });
+      else this.#sayNotice();
+    });
+  }
+  ran(id: string): void {
+    this.recent = [id, ...this.recent.filter((other) => other !== id)];
+  }
+  /** Ends the typing in the editor or a search, so the panes have the keys. */
+  leaveField(): void {
+    if (this.editing) this.stopEditing();
+    else if (this.search?.typing) this.finishSearch();
   }
 
   async newNote(): Promise<void> {
@@ -355,6 +419,10 @@ export class App {
   }
   redo(): void {
     if (this.area?.redo() === false) this.say({ kind: "info", text: "Nothing to redo." });
+  }
+  selectAll(): void {
+    this.area?.selectAll();
+    this.#changed();
   }
   /** False when nothing is selected. */
   copySelection(): boolean {
@@ -538,6 +606,7 @@ export class App {
   }
 
   close(): void {
+    this.overlay?.close();
     clearTimeout(this.#messageTimer);
     this.#cancelSearch();
     this.#listeners.clear();

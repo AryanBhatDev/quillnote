@@ -21,7 +21,7 @@ The first run asks where to keep your notes, then opens the notes view.
 
 ## Use
 
-In the notes view, move with the arrow keys or `j`/`k`. Press `/` to search, `n` to write a note, `e` to edit one (it's saved as you type), `E` to use your own editor, `y` to copy it, `d` to delete it and `q` to quit.
+In the notes view, move with the arrow keys or `j`/`k`. Press `/` to search, `n` to write a note, `e` to edit one (it's saved as you type), `E` to use your own editor, `y` to copy it, `d` to delete it and `q` to quit. `Ctrl+K` finds any command by name, and `?` shows every key.
 
 Or skip the view and use commands:
 

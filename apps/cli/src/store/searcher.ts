@@ -23,18 +23,22 @@ export interface Searcher {
   /** Gets ready, so the first search is as fast as the rest. */
   warm(): void;
   /**
-   * Calls `found` once, and never at once, unless there's a newer search or the returned
+   * Calls `found` once, and never at once, unless `asker` has a newer search or the returned
    * function is called first. `notebook` is the seq of the only one to look in.
    */
-  search(query: string, notebook: number | undefined, found: (results: Results) => void): () => void;
+  search(query: string, notebook: number | undefined, found: (results: Results) => void, asker?: Asker): () => void;
   /** Closes the notes. Nothing is searched after this. */
   close(): Promise<void>;
 }
+
+/** Who wants the results. The list can search again behind the finder, and neither may end the other's search. */
+export type Asker = "list" | "finder";
 
 export type Request = { dir: string; query?: string; notebook?: number | undefined } | { close: true };
 export type Answer = Results | { closed: true };
 
 interface Job {
+  asker: Asker;
   query: string;
   notebook: number | undefined;
   found(results: Results): void;
@@ -48,8 +52,8 @@ export function openSearcher(dir: string): Searcher {
   let worker: Worker | undefined;
   /** The one the worker has. Only one at a time, so what's typed meanwhile never queues up. */
   let running: Job | undefined;
-  /** The newest one, if its answer is still wanted. */
-  let wanted: Job | undefined;
+  /** The newest one of each asker, if its answer is still wanted. */
+  let wanted: Job[] = [];
   let notice: string | undefined;
   let closed: (() => void) | undefined;
   /** Closing has begun, so nothing may start any more. */
@@ -60,7 +64,7 @@ export function openSearcher(dir: string): Searcher {
     (worker ??= start()).postMessage({ dir, query: job.query, notebook: job.notebook } satisfies Request);
   };
   const deliver = (job: Job, results: Results) => {
-    wanted = undefined;
+    wanted = wanted.filter((other) => other !== job);
     const said = notice;
     notice = undefined;
     job.found({ ...results, ...(said === undefined ? {} : { notice: said }) });
@@ -73,9 +77,9 @@ export function openSearcher(dir: string): Searcher {
       notice = data.notice ?? notice;
       const done = running;
       running = undefined;
-      if (!wanted) return;
-      if (done === wanted) deliver(done, data);
-      else send(wanted);
+      if (done && wanted.includes(done)) deliver(done, data);
+      // Taking the results in can have started another.
+      if (!running && wanted[0]) send(wanted[0]);
     };
     const stopped = (why: string) => {
       if (worker !== started) return;
@@ -83,7 +87,7 @@ export function openSearcher(dir: string): Searcher {
       worker = undefined;
       started.terminate();
       running = undefined;
-      if (wanted) deliver(wanted, { hits: [], more: false, error: { message: `Search stopped: ${why}`, hint: "Your notes are fine. Search again to retry." } });
+      for (const job of wanted) deliver(job, { hits: [], more: false, error: { message: `Search stopped: ${why}`, hint: "Your notes are fine. Search again to retry." } });
       closed?.();
     };
     started.onerror = (event) => {
@@ -98,18 +102,18 @@ export function openSearcher(dir: string): Searcher {
     warm: () => {
       if (!worker && !over) (worker = start()).postMessage({ dir } satisfies Request);
     },
-    search(query, notebook, found) {
+    search(query, notebook, found, asker = "list") {
       if (over) return () => {};
-      const job = { query, notebook, found };
-      wanted = job;
+      const job = { asker, query, notebook, found };
+      wanted = [...wanted.filter((other) => other.asker !== asker), job];
       if (!running) send(job);
       return () => {
-        if (wanted === job) wanted = undefined;
+        wanted = wanted.filter((other) => other !== job);
       };
     },
     async close() {
       over = true;
-      wanted = undefined;
+      wanted = [];
       if (!worker) return;
       const done = new Promise<void>((resolve) => (closed = resolve));
       worker.postMessage({ close: true } satisfies Request);
