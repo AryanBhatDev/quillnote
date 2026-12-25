@@ -13,7 +13,8 @@ export async function parseArgs<T>(command: string, args: string[], build: (y: A
     .help(false)
     .version(false)
     .strictOptions()
-    .parserConfiguration({ "camel-case-expansion": false })
+    // An id such as 5918e3 is text, not 5918000.
+    .parserConfiguration({ "camel-case-expansion": false, "parse-numbers": false, "parse-positional-numbers": false })
     .fail((message, error) => {
       // yargs reports some input mistakes as a YError instead of a message; anything else is a real bug.
       if (error && error.name !== "YError") throw error;
