@@ -365,14 +365,9 @@ export class App {
       });
       // If this fails, the next new note starts from the draft.
       const { place } = this.places[this.place]!;
-      let note: OpenNote;
-      try {
-        note = this.store.create({ ...this.#draft, tags: [], notebook: place.kind === "notebook" ? place.seq : null });
-      } catch (error) {
-        // The notebook may be gone, and would be in the way of the next try too.
-        this.#load();
-        throw error;
-      }
+      // Another program may have deleted the notebook while this was being written.
+      const notebook = place.kind === "notebook" && this.store.notebooks().some(({ seq }) => seq === place.seq) ? place.seq : null;
+      const note = this.store.create({ ...this.#draft, tags: [], notebook });
       this.#draft = undefined;
       this.#show(note.id);
       return { kind: "done", text: `Saved ${note.notebook ? `in ${truncate(note.notebook.path, MAX_TITLE)}: ` : ""}${named(note)}` };

@@ -308,6 +308,19 @@ describe("when another program deleted the notebook", () => {
     expect(t.screen()).not.toContain("Delete the notebook");
   });
 
+  it("n still saves the note that was being written, outside every notebook", async () => {
+    const { t, disk } = await open([note(1)], { notebooks: { Job: ["n00001"], Zoo: [] } });
+    await t.press(...JOB, "n");
+    await t.waitFor(/[Tt]itle/);
+    disk((store) => drop(store, "Job"));
+    await t.press("Precious", KEY.enter);
+    await t.waitFor(/Precious[\s\S]*/);
+    await t.press("words", KEY.enter);
+    await t.waitFor("Saved");
+    expect(disk((store) => store.list().find(({ title }) => title === "Precious"))).toMatchObject({ notebook: null });
+    expect(left(t)).toEqual(["All notes 2", "Recent 2", "Favorites 0", "Archive 0", "Zoo 0"]);
+  });
+
   it("leaves it out of the choices, and the question stays open", async () => {
     const { t, disk } = await open([note(1)], { notebooks: { Job: [], Zoo: [] } });
     await t.press("m", "job");
