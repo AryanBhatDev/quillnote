@@ -1,7 +1,7 @@
 import type { EditResult } from "../editor.js";
 import { Cancelled, QuillError } from "../errors.js";
 import type { ListedNote, NoteSummary } from "../note.js";
-import type { Marks, Notebook, Notes, OpenNote } from "../store/notes.js";
+import type { Marks, Notebook, NotebookContents, Notes, OpenNote } from "../store/notes.js";
 import type { Hit } from "../store/search.js";
 import type { Results, Searcher } from "../store/searcher.js";
 import { MAX_TITLE, truncate } from "../ui/format.js";
@@ -392,6 +392,7 @@ export class App {
     this.#ask({
       kind: "name",
       title: parent ? `New notebook in ${short(parent.path)}` : "New notebook",
+      about: parent?.seq,
       text: "",
       submit: (name) => {
         const seq = this.store.createNotebook(name, parent?.seq ?? null);
@@ -407,6 +408,7 @@ export class App {
     this.#ask({
       kind: "name",
       title: `Rename ${short(notebook.name)} to`,
+      about: notebook.seq,
       text: notebook.name,
       submit: (name) => {
         this.store.renameNotebook(notebook.seq, name);
@@ -426,6 +428,7 @@ export class App {
     this.#ask({
       kind: "choose",
       title: `Move ${short(notebook.name)} into`,
+      about: notebook.seq,
       text: "",
       options,
       selected: 0,
@@ -442,12 +445,21 @@ export class App {
     const { notebook } = this;
     if (!notebook) return;
     const parent = this.#parent(notebook);
-    const { notes, notebooks } = this.store.notebookContents(notebook.seq);
+    let contents: NotebookContents;
+    try {
+      contents = this.store.notebookContents(notebook.seq);
+    } catch (error) {
+      if (!(error instanceof QuillError)) throw error;
+      this.#readAgain();
+      return this.say({ kind: "error", text: error.message, hint: error.hint });
+    }
+    const { notes, notebooks } = contents;
     const held = [...(notes ? [count(notes, "note")] : []), ...(notebooks ? [count(notebooks, "notebook")] : [])].join(" and ");
     const target = parent ? `to ${truncate(parent.path, 24)}` : "out of it";
     this.#ask({
       kind: "confirm",
       title: `Delete the notebook ${short(notebook.path)}?`,
+      about: notebook.seq,
       detail: held ? `${held} will be kept, and move ${target}.` : "It's empty.",
       submit: () => {
         const { renamed } = this.store.removeNotebook(notebook.seq);
@@ -537,9 +549,24 @@ export class App {
       else this.say(message);
     } catch (error) {
       if (!(error instanceof QuillError)) throw error;
-      this.prompt = { ...prompt, problem: `${error.message} ${error.hint}` };
+      // Another program may have changed the notebooks since the question was asked.
+      this.#readAgain();
+      const there = (seq: number | null | undefined) => seq == null || this.notebooks.some((notebook) => notebook.seq === seq);
+      if (!there(prompt.about)) {
+        this.prompt = undefined;
+        return this.say({ kind: "error", text: error.message, hint: error.hint });
+      }
+      const problem = `${error.message} ${error.hint}`;
+      this.prompt = prompt.kind === "choose" ? { ...prompt, problem, options: prompt.options.filter(({ seq }) => there(seq)), selected: 0 } : { ...prompt, problem };
       this.#changed();
     }
+  }
+  /** Reads everything again, with the same note selected. */
+  #readAgain(): void {
+    const id = this.selectedNote?.id;
+    this.#load();
+    if (this.search) this.#searchAgain(id);
+    else this.#select(this.#indexOf(id) ?? this.selected);
   }
 
   /** The edit of the note on screen, in the editor or just left. */

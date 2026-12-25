@@ -12,7 +12,12 @@ export interface Option {
  * answered. `submit` does the work and says how it went. When it fails, the
  * question stays, with the answer as typed and the reason in `problem`.
  */
-export type Prompt = { title: string; problem?: string | undefined } & (
+export type Prompt = {
+  title: string;
+  problem?: string | undefined;
+  /** The key of the notebook it's about. Without that notebook there's nothing left to ask. */
+  about?: number | undefined;
+} & (
   | { kind: "name"; text: string; submit(name: string): Message }
   | { kind: "choose"; text: string; options: readonly Option[]; selected: number; submit(option: Option): Message }
   | { kind: "confirm"; detail: string; submit(): Message }

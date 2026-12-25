@@ -280,3 +280,42 @@ describe("a search", () => {
     expect(t.screen()).toContain("/ title 4");
   });
 });
+
+describe("when another program deleted the notebook", () => {
+  const JOB = [KEY.left, "j", "j", "j", "j"];
+  const drop = (store: Notes, name: string) => store.removeNotebook(store.notebooks().find((notebook) => notebook.name === name)!.seq);
+
+  it.each([["R", "Rename", "ob"], ["M", "Move Job", ""], ["D", "Delete the notebook", "y"]])("%s closes its question and says so", async (key, question, answer) => {
+    const { t, disk } = await open([note(1)], { notebooks: { Job: ["n00001"], Zoo: [] } });
+    await t.press(...JOB, key);
+    await t.waitFor(question);
+    disk((store) => drop(store, "Job"));
+    await t.press(...(answer ? [answer] : []), ...(key === "D" ? [] : [KEY.enter]));
+    await t.waitFor(/Job.*(isn't there|deleted)|notebook.*(isn't there|deleted)/);
+    expect(t.screen()).not.toContain(question);
+    expect(left(t)).toEqual(["All notes 1", "Recent 1", "Favorites 0", "Archive 0", "Zoo 0"]);
+    expect(titles(t)).toEqual(["Title 1"]);
+  });
+
+  it("D says so when it's gone before the question", async () => {
+    const { t, disk } = await open([note(1)], { notebooks: { Job: ["n00001"], Zoo: [] } });
+    await t.press(...JOB);
+    disk((store) => drop(store, "Job"));
+    await t.press("D");
+    await t.waitFor(/notebook.*(isn't there|deleted)/);
+    expect(left(t)).not.toContain("Job 1");
+    expect(t.screen()).not.toContain("Delete the notebook");
+  });
+
+  it("leaves it out of the choices, and the question stays open", async () => {
+    const { t, disk } = await open([note(1)], { notebooks: { Job: [], Zoo: [] } });
+    await t.press("m", "job");
+    await t.waitFor("› Job");
+    disk((store) => drop(store, "Job"));
+    await t.press(KEY.enter, KEY.ctrlU);
+    await t.waitFor("› Zoo");
+    await t.press(KEY.enter);
+    await t.waitFor("into Zoo");
+    expect(disk((store) => store.list()[0]!.notebook?.path)).toBe("Zoo");
+  });
+});
