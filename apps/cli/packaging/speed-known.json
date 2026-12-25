@@ -1,7 +1,7 @@
 {
   "startup": "#33's final run decides; launching the program, loading OpenTUI and reading 10,000 rows for the list are the largest parts",
   "move": "#33's final run decides between React and OpenTUI Core for the list: most of a move is spent in React and OpenTUI, not in quill",
-  "memory": "#37 replaces reading every text to search, the largest part; moving alone peaked at 170 MB, which #33's final run decides",
-  "search": "#37 adds full-text search",
+  "search": "one character (東, or t) takes a median of 9.5 to 11.6 ms from key to screen on a busy Mac, too close to the limit to say it holds; #33's final run decides",
+  "memory": "an idle app peaks at about 110 MB; moving through 1,000 notes adds about 55, mostly drawing, and searching about 45, a part of it the search thread; #33's final run decides",
   "type": "#40 moves the title field to OpenTUI, #45 adds the editor"
 }

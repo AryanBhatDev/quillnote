@@ -40,7 +40,7 @@ The [user guide](apps/cli/README.md) covers every command, key and setting.
 
 - **CLI:** TypeScript, compiled with [Bun](https://bun.sh) into one program per platform, with [Ink](https://github.com/vadimdemedes/ink) (React for the terminal) drawing the interactive screens.
 - **Storage:** one SQLite database, through Bun's built-in driver, with a full-text index.
-- **Search:** the notes view has its own fzf-style fuzzy matcher, in [`fuzzy.ts`](apps/cli/src/fuzzy.ts).
+- **Search:** a full-text index in the same SQLite file, searched on a thread of its own so typing never waits. See [`store/search.ts`](apps/cli/src/store/search.ts).
 - **Website:** Next.js and Tailwind CSS, with a Rive animation in the hero.
 - **Tests:** Vitest for the CLI and site, plus Playwright for the site in a real browser.
 

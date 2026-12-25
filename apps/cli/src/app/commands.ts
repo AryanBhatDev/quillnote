@@ -14,8 +14,8 @@ const panes = (...keys: string[]): Keys => ({ notebooks: keys, notes: keys, prev
 /** The same keys in the note's text and its title. */
 const writing = (...keys: string[]): Keys => ({ editor: keys, title: keys });
 
-/** The same keys in the palette and in help. */
-const overlays = (...keys: string[]): Keys => ({ palette: keys, help: keys });
+/** The same keys in the palette, in help and in the finder. */
+const overlays = (...keys: string[]): Keys => ({ palette: keys, help: keys, finder: keys });
 
 /**
  * Everything the user can do, once. Which key does what, the hints in the
@@ -53,6 +53,7 @@ export const COMMANDS: readonly Command[] = [
   { id: "note.delete", title: "Delete note", description: "Deletes the note, after asking.", also: "remove trash", keys: panes("d"), hint: "delete", unavailable: needsNote, leavesEditor: true, run: (app) => app.deleteNote() },
   { id: "note.copy", title: "Copy note text", description: "Copies the note's whole text to the clipboard.", also: "clipboard yank", keys: panes("y"), hint: "copy", unavailable: needsNote, leavesEditor: true, run: (app) => app.copyNote() },
   { id: "search.start", title: "Search notes", description: "Shows only the notes that match what you type.", also: "find filter", keys: panes("/"), hint: "search", leavesEditor: true, run: (app) => app.startSearch() },
+  { id: "note.find", title: "Go to note", description: "Jumps to a note in any notebook by its title, text or tags.", also: "open switch quick", keys: { ...panes("ctrl+p"), search: ["ctrl+p"], ...writing("ctrl+p"), ...overlays("ctrl+p") }, hint: (app) => (app.overlay?.kind === "finder" ? undefined : "go to"), run: (app) => app.toggleOverlay("finder") },
   { id: "move.up", title: "Move up", description: "Goes to the row above, or scrolls the note up.", keys: { ...panes("up", "k"), search: ["up"], ...overlays("up") }, hint: "move", run: (app) => app.move(-1) },
   { id: "move.down", title: "Move down", description: "Goes to the row below, or scrolls the note down.", keys: { ...panes("down", "j"), search: ["down"], ...overlays("down") }, hint: "move", run: (app) => app.move(1) },
   { id: "note.scrollDown", title: "Scroll the note down", description: "Scrolls the note without leaving the list.", keys: panes("J", "shift+down"), hint: (app) => scrolls(app), unavailable: needsScroll, run: (app) => app.scrollNote(1) },
@@ -67,7 +68,8 @@ export const COMMANDS: readonly Command[] = [
   { id: "editor.cut", title: "Cut", description: "Moves the selected text to the clipboard.", keys: writing("ctrl+x"), hint: "cut", run: (app) => app.cut() },
   { id: "editor.paste", title: "Paste", description: "Puts the clipboard's text at the cursor.", also: "insert", keys: writing("ctrl+v"), hint: "paste", run: (app) => app.paste() },
   { id: "editor.selectAll", title: "Select all", description: "Selects the whole text, or the whole title.", keys: writing("ctrl+a"), run: (app) => app.selectAll() },
-  { id: "overlay.run", title: "Run the chosen command", description: "Does what's chosen in the command palette or in help.", keys: overlays("return"), hint: "run", run: (app) => runChosen(app) },
+  { id: "overlay.run", title: "Run the chosen command", description: "Does what's chosen in the command palette or in help.", keys: { palette: ["return"], help: ["return"] }, hint: "run", run: (app) => runChosen(app) },
+  { id: "note.open", title: "Open the found note", description: "Shows the note that's chosen in the finder.", keys: { finder: ["return"] }, hint: "open", run: (app) => app.openFound() },
   { id: "palette.open", title: "Show commands", description: "Finds and runs anything quill can do.", also: "palette menu actions", keys: { ...panes("ctrl+k", ":"), search: ["ctrl+k"], ...writing("ctrl+k"), ...overlays("ctrl+k") }, hint: (app) => (app.overlay?.kind === "palette" ? undefined : "commands"), run: (app) => app.toggleOverlay("palette") },
   { id: "help.open", title: "Help", description: "Explains this screen and lists every key.", also: "keys shortcuts keyboard", keys: { ...panes("?", "f1"), search: ["f1"], ...writing("f1"), ...overlays("f1") }, hint: (app) => (app.overlay?.kind === "help" ? undefined : "help"), run: (app) => app.toggleOverlay("help") },
   { id: "pane.next", title: "Next pane", description: "Goes to the next pane, and from the last to the first.", also: "switch focus", keys: panes("tab"), hint: "next pane", run: (app) => app.focusBy(1, { around: true }) },
@@ -111,6 +113,7 @@ export function whyNot(command: Command, app: App): string | undefined {
   if (places.includes("editor")) return writing ? "Only in the note's text." : "Only while editing a note.";
   if (places.includes("title")) return "Only while editing the title.";
   if (places.includes("search")) return "Only while typing a search.";
+  if (places.includes("finder")) return "Only while finding a note.";
   return "Choose another command to run.";
 }
 
@@ -150,7 +153,9 @@ export function hints(app: App): ReadonlyArray<readonly [string, string]> {
     const before = shown.get(word);
     shown.set(word, before === undefined ? label(key) : label(key).length > 1 || before.length > 1 ? `${before}/${label(key)}` : `${before}${label(key)}`);
   }
-  return [...shown].map(([word, keys]) => [keys, word]);
+  const all = [...shown].map(([word, keys]) => [keys, word] as const);
+  // With a search on there's one line for them, and the way out of it has to fit.
+  return app.search && !app.overlay ? [...all.filter(([, word]) => word === "clear"), ...all.filter(([, word]) => word !== "clear")] : all;
 }
 
 const LABELS: Record<string, string> = { pageup: "pgup", pagedown: "pgdn", "shift+up": "shift+↑", "shift+down": "shift+↓", f1: "F1", up: "↑", down: "↓", left: "←", right: "→", return: "enter", escape: "esc", tab: "tab" };

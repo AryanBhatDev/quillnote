@@ -17,6 +17,26 @@ const SIGNALS = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as cons
 /** What a terminal answers when OpenTUI asks what it can do. OpenTUI has read these already. */
 const REPLIES = /\x1b(?:[P_][^\x1b]*\x1b\\|\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[?>=]?[\d;:]*\$?[cRnuyt])/g;
 
+/** How often in a row nothing may come from the terminal after a signal, how far apart quill looks, and how long it waits at most. */
+const SILENT_LOOKS = 5;
+const LOOK_MS = 5;
+const LONGEST_MS = 500;
+
+/** Resolves once what was typed before a signal has been read: the signal can overtake keys that are still waiting in the terminal. */
+async function typedBefore(): Promise<void> {
+  let silent = 0;
+  const read = () => void (silent = 0);
+  process.stdin.on("data", read);
+  const end = performance.now() + LONGEST_MS;
+  // One long wait isn't enough: on a busy machine its timer can be late, and run before the terminal is looked at.
+  while (silent < SILENT_LOOKS && performance.now() < end) {
+    silent++;
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  process.stdin.off("data", read);
+}
+
 /** Opens the app's screen on the real terminal. */
 export const openScreen: OpenScreen = async () => {
   // Before anything slow, so a key pressed while starting isn't echoed or held for a whole line.
@@ -52,7 +72,7 @@ export const openScreen: OpenScreen = async () => {
   const handlers = Object.entries(SIGNALS).map(([name, code]) => {
     const signal = name as NodeJS.Signals;
     const handler = () => {
-      if (renderer.controlState !== "explicit_suspended") return resolve(code);
+      if (renderer.controlState !== "explicit_suspended") return void typedBefore().then(() => resolve(code));
       // Ctrl+C in an editor reaches quill too, and is the editor's. Anything else ends quill as it would any program, once there's no text left to save.
       if (signal === "SIGINT") return;
       whileLent = signal;
